@@ -33,7 +33,7 @@ def _require_batch(frames, source):
 class QGBatchSplit(io.ComfyNode):
     """按 1 起算的帧号把批次切成两段：1..index 出 a，其余出 b。"""
 
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Loop"
     DESCRIPTION = (
         "Split an IMAGE batch in two after a one-based frame index: frames 1 "
         "through index come out of a, the rest out of b. Send a clip's halves "
@@ -48,7 +48,7 @@ class QGBatchSplit(io.ComfyNode):
         return io.Schema(
             node_id="QG_BatchSplit",
             display_name="Batch Split",
-            category="QG-tools/Image",
+            category="QG-tools/Loop",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

@@ -160,7 +160,7 @@ def _measure_latent(samples):
 
 
 class QGImageOrLatentSize(io.ComfyNode):
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Size"
     DESCRIPTION = (
         "Read the width, height and count of whatever you connect: an IMAGE, a "
         "MASK or a LATENT. A Latent stores dimensions divided by 8, so they are "
@@ -178,7 +178,7 @@ class QGImageOrLatentSize(io.ComfyNode):
         return io.Schema(
             node_id="QG_ImageOrLatentSize",
             display_name="Image or Latent Size",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

@@ -1,21 +1,38 @@
-# ComfyUI-QG-tools
+<div align="center">
 
-一个 ComfyUI 自定义节点包，目前包含八十四个节点：
+# ComfyUI-QG-tools ✨ QG 工具箱
+
+[![Stars](https://img.shields.io/github/stars/live1617/ComfyUI-QG-tools?style=flat-square&logo=github)](https://github.com/live1617/ComfyUI-QG-tools/stargazers)
+[![详细文档](https://img.shields.io/badge/详细文档-blue?style=flat-square)](https://github.com/live1617/ComfyUI-QG-tools/tree/main/docs)
+[![下载安装](https://img.shields.io/badge/下载安装-brightgreen?style=flat-square)](https://github.com/live1617/ComfyUI-QG-tools/releases)
+[![Bug 反馈](https://img.shields.io/badge/Bug%20反馈-orange?style=flat-square)](https://github.com/live1617/ComfyUI-QG-tools/issues/new/choose)
+
+**简体中文** | [English（浏览器翻译）](https://github.com/live1617/ComfyUI-QG-tools#readme)
+
+</div>
+
+---
+
+> 🎉 **持续更新中** —— 88 个节点覆盖图像、遮罩、文本、逻辑、数值、加载器与工作流辅助；裁剪恢复已按常见工具口径重做，新增批次取帧、图像文件夹加载、智能锐化与色阶等常用节点。
+
+> 一个 ComfyUI 自定义节点包，目前包含八十八个节点：
+
+---
 
 | 分类 | 节点 |
 |---|---|
 | **加载器** | 模型加载器、LoRA 加载器、QG LoRA堆 |
 | **画布编辑** | 图像裁剪 + 旋转 + 补边、扩图画板（可视化）、图像对比、加载图像、导出图像、采样预览、图像与遮罩预览 |
 | **遮罩** | 按遮罩抠图、遮罩混合运算、遮罩分析、遮罩检测、遮罩精修、遮罩裁剪、裁剪恢复、遮罩对齐、遮罩上色、遮罩拼接、遮罩次序过滤、重绘裁剪、重绘缝合 |
-| **图像** | 图像缩放、图像适配缩放、批次拆分、批次合并、批次抽帧、图像批次组合、图像合成、编辑对位回源、切块超分、切块超分拼回、图片标准化、添加水印、颜色校正、颜色匹配、颜色匹配 Pro、宫格图像拼接、图像合并（遮罩）、纯色图像、图像缩放（范围） |
+| **图像** | 图像缩放、图像适配缩放、批次拆分、批次合并、批次抽帧、批次取帧、加载图像文件夹、图像智能锐化、色阶、图像批次组合、图像合成、编辑对位回源、切块超分、切块超分拼回、图片标准化、添加水印、颜色校正、颜色匹配、颜色匹配 Pro、宫格图像拼接、图像合并（遮罩）、纯色图像、图像缩放（范围） |
 | **颜色** | 取色器、双色取色器、颜色转换、自定义颜色、主色提取 |
 | **文本** | 提示词行、文本、字符串常量、字符串常量（多行）、文本合并、文本替换、文本按分隔符分割、字符串选择、加载文档 |
 | **逻辑** | 任意切换、展示任意、路由阻断、是否判断、存在判断、字符串切换、布尔开关、布尔到整数、批次计数、循环开始、循环结束 |
 | **数值** | 数值、数值滑条、数学运算、双式数学运算、长短边、种子、尺寸选择器、空 Latent 分辨率、图像或 Latent 尺寸、比例与分辨率、释放显存 |
 | **工作流** | 工作流说明卡、工作流开关、运行计时器、注释、设置点、获取点 |
 
-> 上表按**用途**分组，节点菜单里按 `QG-tools` 下的九个子分类（Loaders / Text / Logic /
-> Display / Workflow / Mask / Inpaint / Image / Color）排列，两者不是一一对应。
+> 上表按**用途**分组，节点菜单里按 `QG-tools` 下的十一个子分类（Loaders / Text / Logic /
+> Display / Workflow / Mask / Image / Color / Tiling / Size / Loop）排列，两者不是一一对应。
 
 > 哪些是**本插件原创**、哪些**搬自别的插件**（连上游节点名和许可证）：见
 > [NODE-ORIGINS.md](NODE-ORIGINS.md) 的完整来源清单，每个节点章节标题下也单独标了一行。
@@ -196,12 +213,14 @@
 - 指针离开后自动停在「结果」那张图上——哪一路是结果按连线判断（B 通常是从 A 改出来的那张）
 - A 原样从输出送出，所以这个节点可以夹在流程中间，不影响下游
 
-- **当前版本**：v0.9.24（支持 Nodes 2.0 / Vue 渲染）
-- **节点**：76 个（完整清单见开头那张按用途分组的表；这里不再重复列一遍 ——
+- **当前版本**：v0.10.0（支持 Nodes 2.0 / Vue 渲染）
+- **节点**：88 个（完整清单见开头那张按用途分组的表；这里不再重复列一遍 ——
   复制两份清单的结果是两份都会漂）
-- **分类**：全部在 `QG-tools` 下，八个子分类
-  `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Inpaint` / `Image`
-  （中文界面上显示为 加载器 / 文本 / 逻辑 / 展示 / 工作流 / 遮罩 / 重绘 / 图像）
+- **分类**：全部在 `QG-tools` 下，十一个子分类
+  `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
+  `Tiling` / `Size` / `Loop`
+  （中文界面显示为 加载器 / 文本 / 逻辑 / 展示 / 工作流 / 遮罩 / 图像 / 颜色 /
+  分块处理 / 尺寸 / 循环与批处理）
 - **依赖**：无额外 pip 包。只用 ComfyUI 运行期自带的模块（torch / numpy / PIL / PyAV / folder_paths / comfy.*）；
   `scipy`、`pymatting` 用到了才用，缺了有内置回退，不报错。
 - **许可证**：[GPL-3.0-or-later](LICENSE)
@@ -236,20 +255,85 @@ git clone https://github.com/live1617/ComfyUI-QG-tools
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.9.24  |  84 nodes loaded  |  9 categories
+  QG-tools v0.10.0  |  88 nodes loaded  |  11 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
 
-无需 `pip install` 任何东西。八十四个节点都在 `QG-tools` 分类下
-（细分：Loaders / Text / Logic / Display / Workflow / Mask / Inpaint / Image，
-中文界面显示为 加载器 / 文本 / 逻辑 / 展示 / 工作流 / 遮罩 / 重绘 / 图像），
+无需 `pip install` 任何东西。八十八个节点都在 `QG-tools` 分类下
+（细分：Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
+Tiling / Size / Loop，中文界面显示为 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
+遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理），
 节点标题按界面语言显示（中文界面 `添加水印`、英文界面 `Add Watermark`），
 搜索 `lora`、`crop`、`note`、`switch`、`timer`、`text`、`load`、
 `watermark`、`mask`、`size`、`compare` 这些英文词一样找得到（见下面「中英文搜索」）。
 
 ---
 
+
+---
+
+## 色阶（黑白场 + 中间调）
+
+<!-- QG-ORIGIN:BEGIN -->
+> **来源**：原创（`QG_Levels`）· 参考 ComfyUI_LayerStyle（MIT）「LayerColor: Levels」的用法，代码自写
+<!-- QG-ORIGIN:END -->
+
+经典 Photoshop 色阶：先重映射输入的黑点和白点，再用灰点（gamma）调中间调，最后重映射到输出的黑白点。通道可选 RGB 或单个红/绿/蓝通道。
+
+```
+图像 + RGB + 黑点 0 / 白点 255 / 灰点 1.00 / 输出 0~255  →  原样（仅 8 位量化）
+黑点 40 / 白点 200  →  拉伸对比度，暗部压黑、亮部提白
+灰点 0.6  →  提亮中间调；1.5  →  压暗中间调
+输出黑点 20 / 输出白点 230  →  把结果压进 20~230 的范围
+```
+
+- **通道**：RGB 调整全部三通道；red / green / blue 只调整对应通道。
+- **灰点**：中间调 gamma；1.0 不变，大于 1 压暗、小于 1 提亮。
+- **量化**：按 8 位口径处理，结果与同类色阶工具逐像素一致。纯 torch 实现，不需要 cv2。
+
+---
+
+## 图像智能锐化（护边去噪 + 锐化）
+
+<!-- QG-ORIGIN:BEGIN -->
+> **来源**：原创（`QG_ImageSmartSharpen`）· 参考 ComfyUI_essentials（MIT）「ImageSmartSharpen+」的用法，代码自写
+<!-- QG-ORIGIN:END -->
+
+先把噪波滤掉、同时保住边缘，再把细节锐化回来，两路按比率混合。四个参数和常见的智能锐化工具一致。
+
+```
+图像 + 噪波半径 7 / 避开边缘 0.75 / 锐化 5.0 / 比率 0.5  →  锐化后的图像
+噪波半径 1  →  关闭双边滤波（只锐化）
+锐化 0  →  关闭锐化（只去噪）
+```
+
+- **噪波半径**：双边滤波邻域直径，越大去噪范围越广；填 1 关闭去噪。
+- **避开边缘**：去噪时保护边缘的强度，越高越不容易把边缘磨糊。
+- **锐化**：3×3 锐化核强度；0 关闭、1 中性、大于 1 增强。
+- **比率**：0 只留去噪结果，1 只留锐化结果，0.5 各占一半。
+- 逐帧处理图像批次，输出帧数与输入一致。
+
+---
+
+## 加载图像文件夹（批量读图成批次）
+
+<!-- QG-ORIGIN:BEGIN -->
+> **来源**：原创（`QG_LoadImageFolder`）· 参考 ComfyUI-KJNodes（GPL-3.0-or-later）「LoadImagesFromFolderKJ」的用法，代码自写
+<!-- QG-ORIGIN:END -->
+
+把一个文件夹里的图片一次性读成图像批次。手填文件夹绝对路径，按宽高用 crop / pad / stretch 缩放；输出图像、遮罩、实际数量和路径列表。
+
+```
+文件夹 D:\photos + 宽 1024 / 高 1024 + crop  →  图像批次 + 遮罩批次 + 数量 N + 路径清单
+加载上限 8 + 起始编号 2  →  从第 3 张开始最多取 8 张
+```
+
+- **路径**：填绝对路径；UNC 网络路径（\\server\share）会被拒绝。只认 jpg/jpeg/png/webp/tga/bmp。
+- **缩放**：crop 居中裁切填满、pad 等比缩放居中补中性底色、stretch 拉伸；宽高都填 -1 时用第一张图的尺寸作整批尺寸。
+- **遮罩**：取图片 alpha 通道，无 alpha 的图对应遮罩全零。
+- **自动刷新**：文件夹里增删图片或图片被改写后，节点自动重新执行，不用手动点。
+- 和「加载图像」的分工：那个加载单张、带遮罩编辑器；这个批量读整个文件夹。
 
 ---
 
@@ -428,11 +512,11 @@ git clone https://github.com/live1617/ComfyUI-QG-tools
 <!-- QG-ORIGINS-LINK:START -->
 ## 节点来源（原创 / 搬运）
 
-84 个节点 = **78 原创**（其中 43 个参考上游思路重写、25 个搬自作者自有插件） + **6 搬运**。
+88 个节点 = **82 原创**（其中 47 个参考上游思路重写、25 个搬自作者自有插件） + **6 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**逐节点的来源见各章节标题下的徽标行。
 
-84 个节点的**完整来源清单**（ID / 显示名 / 类型 / 上游与许可证 / 修改说明）见 [NODE-ORIGINS.md](NODE-ORIGINS.md)。机器可读版见 `ORIGINS.json`，第三方声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+88 个节点的**完整来源清单**（ID / 显示名 / 类型 / 上游与许可证 / 修改说明）见 [NODE-ORIGINS.md](NODE-ORIGINS.md)。机器可读版见 `ORIGINS.json`，第三方声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 <!-- QG-ORIGINS-LINK:END -->
 
 ---
@@ -2543,6 +2627,26 @@ A（3 帧）+ B（2 帧）  →  5 帧
 
 ---
 
+## 批次取帧（整数索引取一帧 + 索引字符串）
+
+<!-- QG-ORIGIN:BEGIN -->
+> **来源**：原创（`QG_BatchFrame`）· 参考 ComfyUI-KJNodes（GPL-3.0-or-later）「GetImagesFromBatchIndexed」的用法，代码自写
+<!-- QG-ORIGIN:END -->
+
+按整数索引从图像批次里取**一帧**，同时把索引原样转成字符串输出。为循环设计：直接把循环递增的索引接进来，一帧一帧取，字符串可拿去按序号命名文件。
+
+```
+图像批次(5 帧) + 索引 2  →  第 2 帧 + "2"
+索引 -1  →  最后一帧 + "-1"
+索引 7 + 索引绕回开  →  第 2 帧（7 mod 5）+ "7"
+```
+
+- **负数倒数**：-1 是最后一帧，-2 是倒数第二帧。
+- **越界**：默认报错并提示批次长度，方便发现循环次数配错；打开「索引绕回」改为取模，循环永远不会因索引越界中断。
+- 两个输出各管一件事：「图像」给采样/保存，「索引字符串」给文件名；不接也互不影响。
+
+---
+
 ## 批次抽帧
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -3117,7 +3221,7 @@ STOP 调的是 ComfyUI 自己的中断接口，和工具栏上那个「取消」
 
 节点抽取来源：
 
-84 个节点里 **6 个搬运**（改名 + 汉化 + 少量修上游 bug）、**78 个原创** —— 其中 43 个
+88 个节点里 **6 个搬运**（改名 + 汉化 + 少量修上游 bug）、**82 个原创** —— 其中 47 个
 参考了别人的思路但代码自己重写、25 个来自作者自有旧插件，另外 10 个从零写。
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的** ——
 参考过别人的思路但代码自己实现，仍记原创（参考对象照样写明）；整段照抄上游、只改名字

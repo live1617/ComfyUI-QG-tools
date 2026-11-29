@@ -37,22 +37,22 @@
 // 滑条顶在右端、输出却是 80，看着就像坏了。
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202611251300";
-import { roundHalfAway } from "../shared/scrub_input.mjs?v=202611251300";
-import { BRAND, chainCallback, chainHandler, notifyQgChange, zhPair } from "../shared/index.mjs?v=202611251300";
-import { mountWidgetCard } from "../shared/widget_card.mjs?v=202611251300";
-import { hideWidget } from "../shared/widget_visibility.mjs?v=202611251300";
+import { sizeFor } from "../shared/node_width.mjs?v=202611291200";
+import { roundHalfAway } from "../shared/scrub_input.mjs?v=202611291200";
+import { BRAND, chainCallback, chainHandler, notifyQgChange, zhPair } from "../shared/index.mjs?v=202611291200";
+import { mountWidgetCard } from "../shared/widget_card.mjs?v=202611291200";
+import { hideWidget } from "../shared/widget_visibility.mjs?v=202611291200";
 import {
   detachDomWidget,
   installModeWatcher,
   onRenderModeSwitch,
   vueNodesEnabled,
-} from "../shared/vue_mode.mjs?v=202611251300";
+} from "../shared/vue_mode.mjs?v=202611291200";
 import {
   closeSettingsMenu,
   gearIconSvg,
   openSettingsMenu,
-} from "../shared/settings_menu.mjs?v=202611251300";
+} from "../shared/settings_menu.mjs?v=202611291200";
 
 const NODE_CLASS = "QG_Slider";
 // kind 的历史取值，必须和 nodes/qg_slider.py 的 KINDS 逐字一致。

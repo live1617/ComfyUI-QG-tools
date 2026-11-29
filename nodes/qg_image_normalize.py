@@ -174,7 +174,7 @@ def match_bucket(source_ratio: float, model: str) -> tuple[str, int, int]:
 class QGImageNormalize(io.ComfyNode):
     """Scale onto the nearest standard bucket, center-crop, report the fit."""
 
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Size"
     DESCRIPTION = (
         "Scale an image onto the resolution bucket a model was trained on "
         "(Qwen-Image 1K / 2K, SDXL 1K, SD 1.5 512 / 768, Flux 1MP / 2MP) and "
@@ -193,7 +193,7 @@ class QGImageNormalize(io.ComfyNode):
         return io.Schema(
             node_id="QG_ImageNormalize",
             display_name="Image Normalize",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

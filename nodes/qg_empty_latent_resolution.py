@@ -93,7 +93,7 @@ def make_latent(width, height, batch_size=1):
 # V1 挂 @combo_legacy("QG_EmptyLatentResolution")：LEGACY 表有此项但只供前端生成中文标签，
 # coerce 对英文选项是空操作。V3 仍保留 coerce 调用，与 V1 装饰器行为完全等价。
 class QG_EmptyLatentResolution(io.ComfyNode):
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Size"
     DESCRIPTION = (
         "Turns an aspect ratio and a megapixel target into an empty latent that is "
         "ready to sample, and returns the final pixel width and height too. The size "
@@ -114,7 +114,7 @@ class QG_EmptyLatentResolution(io.ComfyNode):
         return io.Schema(
             node_id="QG_EmptyLatentResolution",
             display_name="Empty Latent Resolution",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             inputs=[
                 io.Combo.Input(

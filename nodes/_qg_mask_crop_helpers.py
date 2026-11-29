@@ -435,7 +435,7 @@ def fade_mask_at_crop_edges(
         return mask
 
     flat = mask.ndim == 2
-    out = mask.unsqueeze(0) if flat else mask.clone()
+    out = mask.unsqueeze(0).clone() if flat else mask.clone()
     valid = out[..., vy0:vy1, vx0:vx1]
 
     def window(length: int, low: bool, high: bool) -> torch.Tensor:
@@ -478,6 +478,20 @@ def _colour_detail(gray: torch.Tensor) -> torch.Tensor:
     box = sum(padded[..., dy:dy + gray.shape[-2], dx:dx + gray.shape[-1]]
               for dy in range(5) for dx in range(5))
     return gray - box / 25.0
+
+
+def _erode_candidate(candidate: torch.Tensor) -> torch.Tensor:
+    """Keep only True pixels whose full 3x3 neighbourhood is True.
+
+    max_pool on ``~candidate`` is a portable negation of min_pool: a pixel
+    survives only when no neighbour was rejected.
+    """
+    if not bool(candidate.any()):
+        return candidate
+    dirty = functional.max_pool2d(
+        (~candidate).to(torch.float32).unsqueeze(1), kernel_size=3, stride=1, padding=1
+    ).squeeze(1) > 0.5
+    return candidate & ~dirty
 
 
 def match_colour(patch: torch.Tensor, reference: torch.Tensor, strength: float) -> torch.Tensor:
@@ -523,11 +537,7 @@ def match_colour(patch: torch.Tensor, reference: torch.Tensor, strength: float) 
         & ((src_gray - ref_gray).abs() <= COLOUR_LUMA_CAP)
 
     # 3×3 腐蚀：贴着重绘边界的像素混了两边的颜色，不能拿来估算。
-    if bool(candidate.any()):
-        near = functional.max_pool2d(
-            candidate.to(torch.float32).unsqueeze(1), kernel_size=3, stride=1, padding=1
-        ).squeeze(1) > 0.5
-        candidate = candidate & near
+    candidate = _erode_candidate(candidate)
 
     sample_count = int(candidate.sum().item())
     frames = int(src.shape[0])
@@ -601,6 +611,8 @@ def stitch_back(
     not quantise the feather into a visible ring.
     """
     x, y, width, height = rect
+    if mask.ndim == 2:
+        mask = mask.unsqueeze(0)
     _, dst_h, dst_w, _ = background.shape
     if patch.shape[1] != height or patch.shape[2] != width:
         patch = resize_image_aa(patch, height, width)
@@ -620,6 +632,15 @@ def stitch_back(
                 "crop and stitch have to agree on the frame count"
                 % (patch.shape[0], background.shape[0])
             )
+
+    if mask.shape[0] == 1 and background.shape[0] > 1:
+        mask = mask.expand(background.shape[0], -1, -1)
+    elif mask.shape[0] != background.shape[0]:
+        raise ValueError(
+            "the mask has %d frames but the picture has %d; connect a mask "
+            "with the same batch size (or a single frame)"
+            % (mask.shape[0], background.shape[0])
+        )
 
     x_start, y_start = max(0, x), max(0, y)
     x_end, y_end = min(dst_w, x + width), min(dst_h, y + height)

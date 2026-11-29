@@ -15,7 +15,7 @@ from comfy_api.latest import io
 
 
 class QGForLoopEnd(io.ComfyNode):
-    CATEGORY = "QG-tools/Logic"
+    CATEGORY = "QG-tools/Loop"
     DESCRIPTION = (
         "For-loop end: closes the loop, advances the index and carries values back. "
         "Pair with QG For Loop Start. IMPORTANT: connect one of this node's outputs to a final output "

@@ -82,7 +82,7 @@ class QGPromptLine(io.ComfyNode):
 
     @classmethod
     def execute(cls, prompt, start_index, max_rows, remove_empty_lines=True):
-        lines = str(prompt).split("\n")
+        lines = ("" if prompt is None else str(prompt)).split("\n")
 
         if remove_empty_lines:
             lines = [line for line in lines if line.strip()]

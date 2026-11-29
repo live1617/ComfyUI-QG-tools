@@ -297,7 +297,7 @@ def _pad_to(output, left, top, right, bottom, rgb):
 class QGImageFitResize(io.ComfyNode):
     """图像 + 遮罩一起缩放到目标预算/边长/宽高，输出缩放图、遮罩与最终宽高。"""
 
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Size"
     DESCRIPTION = (
         "Resize an image and an optional mask together to a pixel budget, an edge length, "
         "a width+height box or a scale factor. Pick how to meet a mismatched box: stretch, "
@@ -322,7 +322,7 @@ class QGImageFitResize(io.ComfyNode):
         return io.Schema(
             node_id="QG_ImageFitResize",
             display_name="Image Fit Resize",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

@@ -68,7 +68,7 @@ def _spec_to_input(name, spec, *, upload=False, image_folder=None):
 
 
 class QGImageCropRotatePad(io.ComfyNode):
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Tiling"
     DESCRIPTION = (
         "Loads an image and applies one visual rotate, crop, and pad transform. "
         "The mask marks what to paint: new padding, the corners a turn leaves "
@@ -107,7 +107,7 @@ class QGImageCropRotatePad(io.ComfyNode):
         return io.Schema(
             node_id="QG_ImageCropRotatePad",
             display_name="Image Crop + Rotate + Pad",
-            category="QG-tools/Image",
+            category="QG-tools/Tiling",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=inputs,

@@ -94,7 +94,7 @@ def _seam(seam) -> dict:
 # V3 去装饰器，crop→execute 开头 coerce 两值，与 V1 等价。
 # 同文件的 QGCropRestore 已是 V3，本类迁 V3 后两节点同属 V3。
 class QGMaskCrop(io.ComfyNode):
-    CATEGORY = "QG-tools/Mask"
+    CATEGORY = "QG-tools/Tiling"
     DESCRIPTION = (
         "Cuts the painted area out of a picture with room to spare, in a size a "
         "sampler will accept. pad_* are multipliers of the painted area's short "
@@ -122,7 +122,7 @@ class QGMaskCrop(io.ComfyNode):
         return io.Schema(
             node_id="QG_MaskCrop",
             display_name="Mask Crop",
-            category="QG-tools/Mask",
+            category="QG-tools/Tiling",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[
@@ -229,7 +229,7 @@ class QGCropRestore(io.ComfyNode):
         return io.Schema(
             node_id="QG_CropRestore",
             display_name="Crop Restore",
-            category="QG-tools/Image",
+            category="QG-tools/Tiling",
             description=(
                 "Pastes a processed crop back where Mask Crop took it from. The crop is "
                 "resized back to the rectangle it was cut at, then blended over the "

@@ -22,7 +22,7 @@ def _as_int(value):
 
 
 class QGForLoopStart(io.ComfyNode):
-    CATEGORY = "QG-tools/Logic"
+    CATEGORY = "QG-tools/Loop"
     DESCRIPTION = (
         "For-loop start: total iterations plus four carried values; outputs flow, index, value1, value2, value3 and value4. "
         "Pair with QG For Loop End. Index starts at 0. IMPORTANT: connect the end node's output to a "

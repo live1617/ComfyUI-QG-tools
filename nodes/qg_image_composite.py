@@ -66,7 +66,9 @@ def _fit_channels(patch, channels):
         return np.repeat(patch, channels, axis=2)
     if patch.shape[2] > channels:
         return patch[:, :, :channels]
-    pad = np.repeat(patch[:, :, -1:], channels - patch.shape[2], axis=2)
+    # Added channels are opaque, not a copy of the blue channel: padding RGB
+    # to RGBA with the last channel would turn alpha into blue.
+    pad = np.ones(patch.shape[:2] + (channels - patch.shape[2],), dtype=patch.dtype)
     return np.concatenate((patch, pad), axis=2)
 
 

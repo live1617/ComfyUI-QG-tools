@@ -326,6 +326,18 @@ export const NODE_ALIASES = {
     QG_ImageMaskPreview: [
         "image mask preview", "mask preview", "mask overlay", "mask tint", "mask index", "图像与遮罩预览", "遮罩预览", "遮罩上色", "遮罩序号", "qg",
     ],
+    QG_BatchFrame: [
+        "batch frame", "get frame", "frame from batch", "image from batch", "index image", "batch index", "pick frame", "select frame", "批次取帧", "取帧", "从批次取图", "按索引取图", "帧", "qg",
+    ],
+    QG_LoadImageFolder: [
+        "load image folder", "folder images", "load folder", "image batch load", "batch from folder", "load images", "directory images", "加载图像文件夹", "加载文件夹", "文件夹图片", "批量加载", "目录图片", "qg",
+    ],
+    QG_ImageSmartSharpen: [
+        "smart sharpen", "image sharpen", "sharpen", "bilateral sharpen", "noise reduction sharpen", "智能锐化", "锐化", "噪波锐化", "护边锐化", "qg",
+    ],
+    QG_Levels: [
+        "levels", "color levels", "adjust levels", "tone levels", "black point white point", "gamma levels", "色阶", "调整色阶", "图层色阶", "黑白场", "qg",
+    ],
 };
 
 export const NODE_ALIAS_COUNT = Object.keys(NODE_ALIASES).length;

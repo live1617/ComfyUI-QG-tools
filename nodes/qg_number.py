@@ -91,6 +91,9 @@ class QGNumber(io.ComfyNode):
         except (TypeError, ValueError):
             number = 0.0
         if kind == KIND_FLOAT:
+            if not math.isfinite(number):
+                # NaN 归零，±inf 收到 schema 的 1e12 边界。
+                number = 0.0 if number != number else math.copysign(1e12, number)
             return io.NodeOutput(number)
         # 整数模式：四舍五入后夹到 INT32，免得下游拿到 1e12 这种非法值。
         # 用 round_half_away 而不是内置 round()：后者是银行家舍入（2.5 → 2），

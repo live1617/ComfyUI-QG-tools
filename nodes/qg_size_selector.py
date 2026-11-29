@@ -238,7 +238,7 @@ def _size_for_megapixels(rx, ry, target_mp, step):
 # V1 @combo_legacy("QG_SizeSelector")：ratio 有中文遗留值需 coerce。
 # V3 去装饰器，_execute 实例方法体逐字不动，execute 包装 coerce + cls() 调用。
 class QGSizeSelector(io.ComfyNode):
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Size"
     DESCRIPTION = (
         "Builds an empty latent from a preset resolution and returns its width "
         "and height as integers. Optional width/height inputs override the "
@@ -268,7 +268,7 @@ class QGSizeSelector(io.ComfyNode):
         return io.Schema(
             node_id="QG_SizeSelector",
             display_name="Size Selector",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

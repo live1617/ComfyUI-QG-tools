@@ -16,7 +16,7 @@ from ._qg_tile_image_helpers import STITCHER_KIND, _model_enlarge, _resample, _r
 class QGTiledUpscale(io.ComfyNode):
     """按目标兆像素把图切成模型能逐块重绘的 tiles。"""
 
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Tiling"
     DESCRIPTION = (
         "Sets the size of the finished picture in megapixels and cuts your "
         "picture into tiles a model can redraw one at a time. A picture "
@@ -37,7 +37,7 @@ class QGTiledUpscale(io.ComfyNode):
         return io.Schema(
             node_id="QG_TiledUpscale",
             display_name="Tiled Upscale",
-            category="QG-tools/Image",
+            category="QG-tools/Tiling",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

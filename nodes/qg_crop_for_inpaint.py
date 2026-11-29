@@ -41,7 +41,7 @@ class QGCropForInpaint(io.ComfyNode):
         return io.Schema(
             node_id="QG_CropForInpaint",
             display_name="Crop For Inpaint",
-            category="QG-tools/Inpaint",
+            category="QG-tools/Tiling",
             description=(
                 "Cuts the painted area out with room around it, at a size the sampler "
                 "accepts, and emits a stitcher that Stitch Inpaint uses to paste the "

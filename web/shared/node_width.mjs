@@ -5,7 +5,7 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**76 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**88 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
@@ -30,7 +30,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202611251300";
+import { chainCallback } from "./index.mjs?v=202611291200";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -199,6 +199,15 @@ export const SIZES = {
     QG_ImageComposite: { w: 300, minW: 270, h: 172, minH: 172 },
     QG_MaskOrderFilter: { w: 330, minW: 300, h: 224, minH: 224 },
     QG_ImageMaskPreview: { w: 320, minW: 290, h: 248, minH: 248 },
+    // 批次取帧：h 已按实测 computeSize=102 回填
+    QG_BatchFrame: { w: 270, minW: 240, h: 102, minH: 102 },
+    // 加载图像文件夹：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    // 加载图像文件夹：h 已按实测 computeSize=262 回填
+    QG_LoadImageFolder: { w: 300, minW: 260, h: 262, minH: 262 },
+    // 图像智能锐化：实测 computeSize=210x130（6 槽 / 4 控件），h 取实测值。
+    QG_ImageSmartSharpen: { w: 300, minW: 260, h: 130, minH: 120 },
+    // 色阶：实测 computeSize=210x178（8 槽 / 6 控件），h 取实测值。
+    QG_Levels: { w: 300, minW: 260, h: 178, minH: 140 },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */

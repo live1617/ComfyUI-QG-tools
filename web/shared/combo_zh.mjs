@@ -12,8 +12,8 @@
 //
 // 数据源：nodes/_qg_combo_legacy.py 的 LEGACY 表（Python 侧执行期兜底用的是同一张表）。
 
-import { wantsChinese } from "./zh.mjs?v=202611251300";
-import { chainCallback } from "./index.mjs?v=202611251300";
+import { wantsChinese } from "./zh.mjs?v=202611291200";
+import { chainCallback } from "./index.mjs?v=202611291200";
 
 export const COMBO_ZH = {
     QG_ImageScaleRange: {
@@ -389,10 +389,6 @@ export const COMBO_ZH = {
             "black": "黑色",
         },
     },
-    // ---- 2026-11-25 从 Multipack v2.22.13 搬入的 9 个节点 ----
-    // 键必须与 nodes/_qg_combo_legacy.py 的 LEGACY 表逐字一致：LEGACY 管
-    // 「老存档中文值 → 英文」，这里管「英文值 → 中文显示」，两处对不上就会
-    // 出现「存进去能跑、界面显示英文」或反过来。
     QG_ColorPicker: {
         mode: {
             "HEX": "十六进制",
@@ -445,6 +441,21 @@ export const COMBO_ZH = {
         index_scale: {
             "follow_mask": "跟随遮罩缩放",
             "fixed": "固定大小",
+        },
+    },
+    QG_LoadImageFolder: {
+        keep_aspect_ratio: {
+            "crop": "裁切填满",
+            "pad": "补边适配",
+            "stretch": "拉伸",
+        },
+    },
+    QG_Levels: {
+        channel: {
+            "RGB": "全通道",
+            "red": "红",
+            "green": "绿",
+            "blue": "蓝",
         },
     },
 };

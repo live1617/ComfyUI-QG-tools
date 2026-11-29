@@ -76,7 +76,11 @@ def _shape_size(value):
     shape = tuple(value.shape)
     if len(shape) >= 4:   # IMAGE [B,H,W,C] 或 [B,C,H,W]
         return int(shape[2]), int(shape[1])
-    if len(shape) == 3:   # MASK [B,H,W]（单帧 [H,W,C] 也按此读）
+    if len(shape) == 3:
+        # 单帧 IMAGE [H,W,C] 与 MASK [B,H,W] 都是三维，靠最后一维区分：
+        # 只有 1/3/4 通道且首维不是通道数时才按 HWC 读。
+        if shape[-1] in (1, 3, 4) and shape[0] not in (1, 3, 4):
+            return int(shape[1]), int(shape[0])
         return int(shape[2]), int(shape[1])
     if len(shape) == 2:   # 单帧 MASK [H,W]
         return int(shape[1]), int(shape[0])

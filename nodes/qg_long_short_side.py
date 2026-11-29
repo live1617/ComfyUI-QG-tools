@@ -33,7 +33,7 @@ def _as_int(value):
 
 
 class QGLongShortSide(io.ComfyNode):
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Size"
     DESCRIPTION = (
         "Report the long side, the short side and the width / height ratio of "
         "a picture. A connected IMAGE wins over the width and height inputs, "
@@ -55,7 +55,7 @@ class QGLongShortSide(io.ComfyNode):
         return io.Schema(
             node_id="QG_LongShortSide",
             display_name="Long / Short Sides",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

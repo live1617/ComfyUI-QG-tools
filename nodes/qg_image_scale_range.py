@@ -157,7 +157,7 @@ def _as_mask_bhw(mask):
 
 
 class QGImageScaleRange(io.ComfyNode):
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Size"
 
     DESCRIPTION = (
         "Scales an image and its mask so the chosen dimension stays inside a "
@@ -183,7 +183,7 @@ class QGImageScaleRange(io.ComfyNode):
         return io.Schema(
             node_id="QG_ImageScaleRange",
             display_name="Image Scale (Range)",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[
@@ -284,8 +284,8 @@ class QGImageScaleRange(io.ComfyNode):
             out_image = torch.stack([process(image[i], False) for i in range(image.shape[0])], dim=0)
 
         out_mask = None
-        if mask is not None and _is_black(mask):
-            mask = None  # 全黑遮罩跳过缩放，后面按输出图尺寸直接造黑遮罩
+        if mask is not None and image is not None and _is_black(mask):
+            mask = None  # 有图时全黑遮罩可直接按输出图尺寸造，省一次缩放
         if mask is not None:
             out_mask = torch.stack([process(mask[i], True) for i in range(mask.shape[0])], dim=0)
 

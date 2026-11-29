@@ -44,7 +44,7 @@ _UNSET_PASTE_ONTO = ("", None)
 
 
 class QGStitchInpaint(io.ComfyNode):
-    CATEGORY = "QG-tools/Inpaint"
+    CATEGORY = "QG-tools/Tiling"
     DESCRIPTION = (
         "Pastes an inpainted crop back into the picture it came from. Wire the "
         "stitcher from Crop For Inpaint, or from Crop + Rotate + Pad when "
@@ -78,7 +78,7 @@ class QGStitchInpaint(io.ComfyNode):
         return io.Schema(
             node_id="QG_StitchInpaint",
             display_name="Stitch Inpaint",
-            category="QG-tools/Inpaint",
+            category="QG-tools/Tiling",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

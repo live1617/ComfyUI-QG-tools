@@ -8,7 +8,7 @@
 
 - 本插件：ComfyUI-QG-tools · GPL-3.0-or-later · https://github.com/live1617/ComfyUI-QG-tools
 - 依据：`ORIGINS.json`（更新于 2026-11-25）
-- 规模：84 个节点 = **6 个搬运** + **78 个原创**
+- 规模：88 个节点 = **6 个搬运** + **82 个原创**
 
 ## 口径
 
@@ -129,6 +129,10 @@
 | `QG_ImageComposite` | 图像合成 | ComfyUI-QG-Multipack v2.22.13「QG 图像合成」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
 | `QG_MaskOrderFilter` | 遮罩次序过滤 | ComfyUI-QG-Multipack v2.22.13「QG 遮罩次序过滤」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
 | `QG_ImageMaskPreview` | 图像与遮罩预览 | ComfyUI-QG-Multipack v2.22.13「QG 图像与遮罩预览」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
+| `QG_BatchFrame` | 批次取帧 | ComfyUI-KJNodes「GetImagesFromBatchIndexed」 | GPL-3.0-or-later | 参考思路，代码自行实现 |
+| `QG_LoadImageFolder` | 加载图像文件夹 | ComfyUI-KJNodes「LoadImagesFromFolderKJ」 | GPL-3.0-or-later | 参考思路，代码自行实现 |
+| `QG_ImageSmartSharpen` | 图像智能锐化 | ComfyUI_essentials「ImageSmartSharpen+」 | MIT | 参考思路，代码自行实现 |
+| `QG_Levels` | 色阶 | ComfyUI_LayerStyle「LayerColor: Levels」 | MIT | 参考思路，代码自行实现 |
 
 ## 完全原创（无上游参考）
 

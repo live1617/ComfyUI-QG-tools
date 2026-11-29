@@ -97,7 +97,7 @@ class QGRatioResolution(io.ComfyNode):
         "aspect", "latent size", "比例", "分辨率", "比例与分辨率",
         "宽高", "百万像素", "尺寸", "倍数取整", "qg",
     ]
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Size"
 
     @classmethod
     def validate_inputs(cls, ratio=None, mode=None):
@@ -109,7 +109,7 @@ class QGRatioResolution(io.ComfyNode):
         return io.Schema(
             node_id="QG_RatioResolution",
             display_name="Ratio Resolution",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

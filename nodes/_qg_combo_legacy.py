@@ -504,6 +504,21 @@ LEGACY = {
             "fixed": "固定大小",
         },
     },
+    "QG_LoadImageFolder": {
+        "keep_aspect_ratio": {
+            "crop": "裁切填满",
+            "pad": "补边适配",
+            "stretch": "拉伸",
+        },
+    },
+    "QG_Levels": {
+        "channel": {
+            "RGB": "全通道",
+            "red": "红",
+            "green": "绿",
+            "blue": "蓝",
+        },
+    },
 }
 
 

@@ -226,7 +226,11 @@ def _fit_mask(mask, batch, h, w, device):
     if m.shape[0] == 1 and batch > 1:
         m = m.expand(batch, h, w)
     elif m.shape[0] != batch:
-        m = m[:1].expand(batch, h, w)
+        raise ValueError(
+            "Outpaint Board: the mask has %d frame(s) but the picture has %d; "
+            "connect a mask with the same batch size (or a single frame)."
+            % (int(m.shape[0]), int(batch))
+        )
     return m.clamp(0.0, 1.0)
 
 

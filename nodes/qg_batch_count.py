@@ -13,7 +13,7 @@ from comfy_api.latest import io
 
 
 class QGBatchCount(io.ComfyNode):
-    CATEGORY = "QG-tools/Logic"
+    CATEGORY = "QG-tools/Loop"
     DESCRIPTION = (
         "Count the number of items in a batch: shape[0] for tensors and images, "
         "samples.shape[0] for a LATENT, len() for lists, tuples, dicts and strings. "
@@ -29,7 +29,7 @@ class QGBatchCount(io.ComfyNode):
         return io.Schema(
             node_id="QG_BatchCount",
             display_name="Batch Count",
-            category="QG-tools/Logic",
+            category="QG-tools/Loop",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

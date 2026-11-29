@@ -127,7 +127,7 @@ def align_frames(frames, mode="first"):
 class QGImageBatchBuilder(io.ComfyNode):
     """Combine up to 24 image inputs into one batch."""
 
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Loop"
     DESCRIPTION = (
         "Wire up to 24 images and get one batch, in slot order, empty slots "
         "skipped — no need to chain a dozen batch-merge nodes. Each slot may "

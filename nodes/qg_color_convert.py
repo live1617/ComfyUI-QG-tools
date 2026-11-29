@@ -103,7 +103,7 @@ def rgb_to_hsl360(r, g, b):
 
 def to_hex(r, g, b, with_hash=True):
     """0-1 浮点 RGB 转小写十六进制，with_hash 控制是否带 # 前缀。"""
-    channels = [int(min(max(v * 255.0, 0.0), 255.0)) for v in (r, g, b)]
+    channels = [int(min(max(v * 255.0 + 0.5, 0.0), 255.0)) for v in (r, g, b)]
     code = "%02x%02x%02x" % tuple(channels)
     return ("#" + code) if with_hash else code
 

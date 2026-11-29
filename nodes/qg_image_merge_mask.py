@@ -55,10 +55,10 @@ def _as_image(value):
     return image.clamp(0.0, 1.0)
 
 
-def _as_mask(value, height, width):
+def _as_mask(value, height, width, device=None):
     """MASK -> float32 ``[B,H,W]``；None 表示整幅画布全选。"""
     if value is None:
-        return torch.ones((1, height, width), dtype=torch.float32)
+        return torch.ones((1, height, width), dtype=torch.float32, device=device)
     mask = value.to(torch.float32)
     if mask.dim() == 2:
         mask = mask.unsqueeze(0)
@@ -208,7 +208,7 @@ class QGImageMergeMask(io.ComfyNode):
         elif (overlay.shape[1], overlay.shape[2]) != (height, width):
             overlay = _place_centered(overlay, height, width)
 
-        alpha = _as_mask(mask, height, width)
+        alpha = _as_mask(mask, height, width, device=bg.device)
         alpha = _align_frames(resize_mask(alpha, height, width), frames)
         if int(mask_grow) != 0:
             alpha = grow_shrink_mask(alpha, int(mask_grow))

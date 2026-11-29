@@ -30,21 +30,21 @@
 // Pure decisions (which rows show, how tall the card is, how a number
 // scrubs, where a socket sits) live in widget_card_math.mjs for node:test;
 // this file is the DOM.
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, zhPair } from "./index.mjs?v=202611251300";
-import { zh } from "./zh.mjs?v=202611251300";
-import { keepKeyInField } from "./canvas_passthrough.mjs?v=202611251300";
-import { createMediaPicker } from "./media_picker.mjs?v=202611251300";
-import { ensureNodeMinHeight, fillNodeHeight, holdNodeMinWidth, nodeHeightAfterCardChange, pinVuePanelHeight } from "./panel_layout.mjs?v=202611251300";
-import { makeScrubInput, roundHalfAway } from "./scrub_input.mjs?v=202611251300";
-import { hideWidget } from "./widget_visibility.mjs?v=202611251300";
-import { fitNodeToPanelHeight, pinPanelToNodeHeight, unwatchVueShell, watchVueShell } from "./vue_panel_fit.mjs?v=202611251300";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, zhPair } from "./index.mjs?v=202611291200";
+import { zh } from "./zh.mjs?v=202611291200";
+import { keepKeyInField } from "./canvas_passthrough.mjs?v=202611291200";
+import { createMediaPicker } from "./media_picker.mjs?v=202611291200";
+import { ensureNodeMinHeight, fillNodeHeight, holdNodeMinWidth, nodeHeightAfterCardChange, pinVuePanelHeight } from "./panel_layout.mjs?v=202611291200";
+import { makeScrubInput, roundHalfAway } from "./scrub_input.mjs?v=202611291200";
+import { hideWidget } from "./widget_visibility.mjs?v=202611291200";
+import { fitNodeToPanelHeight, pinPanelToNodeHeight, unwatchVueShell, watchVueShell } from "./vue_panel_fit.mjs?v=202611291200";
 import {
   CARD_PADDING, GROUP_HEIGHT, ROW_GAP, ROW_HEIGHT, SECTION_HEIGHT, SLOT_OFFSET, UNIT_SLOT_WIDTH,
   cardHeight, commitWidgetValue, comboValues, rowHeight, rowKind, rowMuted, rowTops, scrubSteps, socketWidgetY, visibleRows,
   widgetTooltip,
-} from "./widget_card_math.mjs?v=202611251300";
+} from "./widget_card_math.mjs?v=202611291200";
 
-export * from "./widget_card_math.mjs?v=202611251300";
+export * from "./widget_card_math.mjs?v=202611291200";
 
 const CSS_ID = "qgtools-widget-card-css";
 export const CARD_WIDGET = "qg_widget_card";

@@ -7,8 +7,8 @@
     "ported": "搬运 —— 整段照抄上游代码，只改类名 / 节点 ID / 分类 / 显示名 / 中文文案，逻辑一行没动"
   },
   "counts": {
-    "total": 84,
-    "original": 78,
+    "total": 88,
+    "original": 82,
     "ported": 6
   },
   "upstreams": {
@@ -1200,6 +1200,62 @@
         "relation": "own"
       },
       "note": "2026-11-25 从作者自有插件 ComfyUI-QG-Multipack v2.22.13 搬入（源文件与 v2.22.13 发布包 md5 逐字节一致，不是 2.18.4 旧版）。V3 迁移（io.ComfyNode + define_schema + io.NodeOutput）；CATEGORY「QG 工具」→ 本包子分类；显示名 / DESCRIPTION / tooltip 英化。🔴 字体来源换掉：源包读自己 assets/fonts/NotoSansSC-VF.ttf（随包 54 MB，其中含商业授权字体，不能进公开仓库），改为与 QG_AddWatermark 同一套系统字体发现 —— 插件 fonts/ 目录优先，其后用户字体目录与系统字体目录；字体名用不带扩展名的 stem，老存档里存的 xxx.ttf 由 _resolve_font 的 stem 兜底接住。index_scale 下拉值英化（跟随遮罩缩放/固定大小 → follow_mask/fixed），中文值登记 LEGACY。上色算术（多帧按 over 运算累积 alpha，只占一张全图缓冲）、序号绘制口径（跟随遮罩/固定大小两种字号）、遮罩 0.5 二值化阈值均未改。"
+    },
+    {
+      "id": "QG_BatchFrame",
+      "display": "批次取帧",
+      "file": "nodes/qg_batch_frame.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户截图给出两个节点（整数转字符串 + 按索引从批次取图），要求合并成一个用于循环取帧的节点；代码完全自己实现，零行复制。仅借功能形态：整数索引取一帧、负数倒数、索引回传字符串。项目内 QG_BatchCount 只数批次不取帧、QG_BatchEveryNth 按间隔抽样、QG_BatchSplit 切分，都不重复。为循环场景加 wrap_index 开关：默认越界报错便于暴露循环次数配错，打开后取模绕回保证循环不中断。自带 tools/_check_batch_frame.py 32 项（正向/负数/越界/wrap/空批次/单帧）收进 regress。",
+      "reference": {
+        "plugin": "ComfyUI-KJNodes",
+        "node": "GetImagesFromBatchIndexed",
+        "license": "GPL-3.0-or-later",
+        "relation": "idea"
+      }
+    },
+    {
+      "id": "QG_LoadImageFolder",
+      "display": "加载图像文件夹",
+      "file": "nodes/qg_load_image_folder.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户截图给出 KJNodes 的「加载图像文件夹」，要求写一个；代码完全自己实现，零行复制，只按确认的功能形态做：手填绝对路径 + 宽高 + crop/pad/stretch + 加载上限 + 起始编号 + 含子文件夹，输出 图像/遮罩/数量/图像路径。项目内 QG_LoadImage 只加载单张 input 图片，不重复。安全口径：拒绝 UNC 网络路径、只认常见图片扩展名、fingerprint 用文件 mtime+size 列表稳定 hash 让文件夹变化后重跑。-1/-1 取第一张图尺寸作为整批尺寸（与参考形态一致，否则无法 cat 成批）。自带 tools/_check_load_image_folder.py 21 项（四种缩放/mask/上限/起始/子目录/错误/指纹）收进 regress。",
+      "reference": {
+        "plugin": "ComfyUI-KJNodes",
+        "node": "LoadImagesFromFolderKJ",
+        "license": "GPL-3.0-or-later",
+        "relation": "idea"
+      }
+    },
+    {
+      "id": "QG_ImageSmartSharpen",
+      "display": "图像智能锐化",
+      "file": "nodes/qg_image_smart_sharpen.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户截图给出 essentials 的「图像智能锐化」，要求写一个等价节点；代码完全自己实现，只用 torch + 可选 cv2，不依赖 kornia，零行复制。四参数口径与参考形态一致：噪波半径（双边直径，1 关闭）/避开边缘（反转为双边 sigmaColor，下限 0.05）/锐化（3x3 核 [[1,1,1],[1,5,1],[1,1,1]]/13 卷积 + 边界填原图 + factor 混合，factor=1 为中性）/比率（锐化与双边的混合权重）。逐帧处理，输出 clamp 0..1。自带 tools/_check_image_smart_sharpen.py 16 项，其中 7 组参数与 essentials 原节点逐像素对照 MAD=0（完全一致），已收进 regress。",
+      "reference": {
+        "plugin": "ComfyUI_essentials",
+        "node": "ImageSmartSharpen+",
+        "license": "MIT",
+        "relation": "idea"
+      }
+    },
+    {
+      "id": "QG_Levels",
+      "display": "色阶",
+      "file": "nodes/qg_levels.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户截图给出 LayerStyle 的「图层颜色：色阶」，要求写一个等价节点；代码完全自己实现，只用 torch，不依赖 cv2/PIL，零行复制。参数口径对齐：图像+通道(RGB/red/green/blue)+黑点+白点+灰点+输出黑点+输出白点，范围/默认值完全一致。算法为经典 Photoshop 色阶：输入重映射 255*(x-black)/(white-black) → gamma 255*(x/255)^(1/gamma) → 输出重映射，每步 clamp 0-255，最后 uint8 截断。为逐像素等价，量化口径照参考实现：float 先 uint8(clip(255*x)) 量化，运算在 float64 上做，再 uint8 截断 /255。参考实现的反向端点交换、black==white 或 out_black==out_white 返回灰图、RGBA 透传等语义都保留（本节点仅处理 RGB 三通道，与参考对 RGB 输入净结果一致）。tools/_check_levels.py 15 项含 11 组与 LayerStyle 原节点逐像素对照 MAD=0，收进 regress。",
+      "reference": {
+        "plugin": "ComfyUI_LayerStyle",
+        "node": "LayerColor: Levels",
+        "license": "MIT",
+        "relation": "idea"
+      }
     }
   ],
   "sections": [
@@ -1685,6 +1741,30 @@
       "anchor": "## 循环结束（配合循环开始）",
       "nodes": [
         "QG_ForLoopEnd"
+      ]
+    },
+    {
+      "anchor": "## 批次取帧（整数索引取一帧 + 索引字符串）",
+      "nodes": [
+        "QG_BatchFrame"
+      ]
+    },
+    {
+      "anchor": "## 加载图像文件夹（批量读图成批次）",
+      "nodes": [
+        "QG_LoadImageFolder"
+      ]
+    },
+    {
+      "anchor": "## 图像智能锐化（护边去噪 + 锐化）",
+      "nodes": [
+        "QG_ImageSmartSharpen"
+      ]
+    },
+    {
+      "anchor": "## 色阶（黑白场 + 中间调）",
+      "nodes": [
+        "QG_Levels"
       ]
     }
   ]

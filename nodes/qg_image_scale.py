@@ -689,7 +689,7 @@ class QGImageScale(io.ComfyNode):
         return io.Schema(
             node_id="QG_ImageScale",
             display_name="Image Scale",
-            category="QG-tools/Image",
+            category="QG-tools/Size",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

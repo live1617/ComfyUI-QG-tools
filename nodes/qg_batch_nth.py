@@ -21,7 +21,7 @@ from comfy_api.latest import io
 class QGBatchEveryNth(io.ComfyNode):
     """每 n 帧抽一张，先跳过 offset 帧；顺带把 fps 除以 n。"""
 
-    CATEGORY = "QG-tools/Image"
+    CATEGORY = "QG-tools/Loop"
     DESCRIPTION = (
         "Keeps every nth frame of an IMAGE batch — halve a video's frame "
         "count before an expensive stage, or thin a sweep down to samples. "
@@ -38,7 +38,7 @@ class QGBatchEveryNth(io.ComfyNode):
         return io.Schema(
             node_id="QG_BatchEveryNth",
             display_name="Batch Every Nth",
-            category="QG-tools/Image",
+            category="QG-tools/Loop",
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[

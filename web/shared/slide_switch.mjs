@@ -3,7 +3,7 @@
 //
 // 移植自 ComfyUI-AusBoss（MIT，js/shared/slide_switch.mjs）。
 
-import { BRAND } from "./index.mjs?v=202611251300";
+import { BRAND } from "./index.mjs?v=202611291200";
 
 const CSS_ID = "qgtools-slide-switch-css";
 
