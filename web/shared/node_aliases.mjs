@@ -338,6 +338,21 @@ export const NODE_ALIASES = {
     QG_Levels: [
         "levels", "color levels", "adjust levels", "tone levels", "black point white point", "gamma levels", "色阶", "调整色阶", "图层色阶", "黑白场", "qg",
     ],
+    QG_TilePlanner: [
+        "tile planner", "plan tiles", "tile layout", "split into tiles", "tiling grid", "patch grid", "分块规划", "切块计算", "分块布局", "分块网格", "qg",
+    ],
+    QG_TileBlend: [
+        "tile blend", "stitch tiles", "feather blend", "tile stitch", "seamless merge", "image stitch", "tile merge", "分块拼回", "羽化拼接", "无缝拼接", "切块合并", "qg",
+    ],
+    QG_TileSlice: [
+        "tile slice", "slice tiles", "cut tiles", "image tile crop", "split image into tiles", "tile crop", "patch crop", "分块切片", "切块", "图像切块", "按布局切块", "qg",
+    ],
+    QG_TiledVAEEncode: [
+        "tiled vae encode", "per tile encode", "batch vae encode", "tile encode", "分块编码", "逐项编码", "分块 VAE 编码", "qg",
+    ],
+    QG_TiledVAEDecode: [
+        "tiled vae decode", "per tile decode", "batch vae decode", "tile decode", "分块解码", "逐项解码", "分块 VAE 解码", "qg",
+    ],
 };
 
 export const NODE_ALIAS_COUNT = Object.keys(NODE_ALIASES).length;

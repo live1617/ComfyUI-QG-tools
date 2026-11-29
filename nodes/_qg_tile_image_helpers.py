@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import sys
 
+import cv2
+import numpy as np
 import torch
 
 from ._qg_color_helpers import lab_to_rgb, rgb_to_lab
+from ._qg_tile_finish_helpers import colour_transfer, register_tile
 from .qg_image_fit_resize import _resample
 
 STITCHER_KIND = "qg_tile_stitcher"
@@ -114,7 +117,41 @@ def _shared(starts: list[int], size: int, start: int) -> tuple[int, int]:
     return max(0, before), max(0, after)
 
 
-def _join(redrawn: list[torch.Tensor], stitcher: dict, strength: float) -> torch.Tensor:
+def _enhance_tile(tile: torch.Tensor, source: torch.Tensor, align: bool, color_match: str,
+                  strength: float) -> torch.Tensor:
+    """Optional per-tile registration + colour transfer, shared with Tile Blend.
+
+    ``color_match='keep_colors'`` keeps the original LAB straight-line fit and
+    leaves the tile untouched here; the caller still applies ``_keep_colors``.
+    Other modes run the shared numpy transfer at ``strength`` blend, so the
+    old keep_colors slider doubles as the match strength.
+    """
+    if not align and color_match == "keep_colors":
+        return tile
+    ref = source.cpu()
+    if ref.shape[0] not in (1, tile.shape[0]):
+        ref = ref[:1]
+    working = tile.detach().cpu().numpy().astype(np.float32)
+    guide = ref.detach().cpu().numpy().astype(np.float32)
+    frames = []
+    for index in range(working.shape[0]):
+        item = working[index]
+        want = guide[min(index, guide.shape[0] - 1)]
+        if item.shape[:2] != want.shape[:2]:
+            want = cv2.resize(want, (item.shape[1], item.shape[0]), interpolation=cv2.INTER_CUBIC)
+        np.clip(item, 0.0, 1.0, out=item)
+        np.clip(want, 0.0, 1.0, out=want)
+        if align:
+            item = register_tile(want, item, True)
+        if color_match not in ("keep_colors", "none"):
+            matched = colour_transfer(item, want, color_match)
+            item = item + (matched - item) * max(0.0, min(1.0, strength))
+        frames.append(np.clip(item, 0.0, 1.0))
+    return torch.from_numpy(np.stack(frames, axis=0).astype(np.float32))
+
+
+def _join(redrawn: list[torch.Tensor], stitcher: dict, strength: float,
+          align: bool = False, color_match: str = "keep_colors") -> torch.Tensor:
     """One picture from its redrawn tiles, blended at the joins."""
     plan = stitcher["plan"]
     boxes = plan["boxes"]
@@ -130,7 +167,9 @@ def _join(redrawn: list[torch.Tensor], stitcher: dict, strength: float) -> torch
 
     for tile, source, (left, top, right, bottom) in zip(redrawn, sources, boxes):
         tile = _resample(tile.cpu(), tile_width, tile_height, "lanczos")
-        if strength > 0.0:
+        if align or color_match not in ("keep_colors", "none"):
+            tile = _enhance_tile(tile, source, align, color_match, strength)
+        if strength > 0.0 and color_match == "keep_colors":
             reference = source.cpu()
             if reference.shape[0] not in (1, tile.shape[0]):
                 reference = reference[:1]

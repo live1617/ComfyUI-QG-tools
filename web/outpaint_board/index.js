@@ -1,9 +1,9 @@
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
-import { chainCallback, keepDomWidgetWidthAuto, zhPair } from "../shared/index.mjs?v=202611291200";
-import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202611291200";
-import { sizeFor } from "../shared/node_width.mjs?v=202611291200";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202611291200";
+import { chainCallback, keepDomWidgetWidthAuto, zhPair } from "../shared/index.mjs?v=202611291730";
+import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202611291730";
+import { sizeFor } from "../shared/node_width.mjs?v=202611291730";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202611291730";
 
 /* ============================================================
  * QG_OutpaintBoard —— 前端面板

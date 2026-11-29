@@ -1,0 +1,79 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "0.jpg"
+    }
+  },
+  "2": {
+    "class_type": "QG_TilePlanner",
+    "inputs": {
+      "image": [
+        "1",
+        0
+      ],
+      "long_edge": 1536,
+      "tile_size": 1024,
+      "overlap": 128
+    }
+  },
+  "3": {
+    "class_type": "QG_TileSlice",
+    "inputs": {
+      "image": [
+        "1",
+        0
+      ],
+      "plan": [
+        "2",
+        0
+      ],
+      "long_edge": 1536,
+      "tile_size": 1024,
+      "overlap": 128,
+      "resize_to_plan": true,
+      "only_tile": 0
+    }
+  },
+  "4": {
+    "class_type": "QG_TileBlend",
+    "inputs": {
+      "tiles": [
+        "3",
+        0
+      ],
+      "reference": [
+        "1",
+        0
+      ],
+      "plan": [
+        "3",
+        3
+      ],
+      "columns": 2,
+      "rows": 1,
+      "overlap": 128,
+      "feather": 96,
+      "color_match": "none",
+      "align": false
+    }
+  },
+  "5": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "1",
+        0
+      ]
+    }
+  }
+}

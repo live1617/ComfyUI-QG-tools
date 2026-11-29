@@ -9,8 +9,8 @@
 // languages.
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202611291200";
-import { zhPair } from "../shared/zh.mjs?v=202611291200";
+import { sizeFor } from "../shared/node_width.mjs?v=202611291730";
+import { zhPair } from "../shared/zh.mjs?v=202611291730";
 
 const MAX_INPUTS = 16;
 const MIN_INPUTS = 2;

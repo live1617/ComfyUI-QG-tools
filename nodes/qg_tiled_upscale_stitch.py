@@ -12,6 +12,17 @@ from comfy_api.latest import io
 
 from ._qg_tile_image_helpers import STITCHER_KIND, _join, _rgb
 
+_COLOUR_MODES = ("keep_colors", "none", "wavelet", "lab", "adain", "mkl")
+
+
+def _one(value, default):
+    """is_input_list nodes deliver widget values as one-element lists."""
+    if value is None:
+        return default
+    if isinstance(value, (list, tuple)):
+        return value[0] if value else default
+    return value
+
 class QGTiledUpscaleStitch(io.ComfyNode):
     """把采样器重绘的 tiles 拼回成品图：渐变融合 + LAB 保色。"""
 
@@ -64,6 +75,27 @@ class QGTiledUpscaleStitch(io.ComfyNode):
                         "tile of your picture. Lower lets the model's colors through; 0 is off."
                     ),
                 ),
+                io.Boolean.Input(
+                    "align",
+                    optional=True,
+                    default=False,
+                    tooltip=(
+                        "Off keeps the original join. On aligns each redrawn tile to its "
+                        "matching area of your picture with ECC, removing small shifts "
+                        "before the tiles are blended."
+                    ),
+                ),
+                io.Combo.Input(
+                    "color_match",
+                    options=list(_COLOUR_MODES),
+                    default="keep_colors",
+                    optional=True,
+                    tooltip=(
+                        "keep_colors is the original Lab straight-line fit. none skips "
+                        "colour transfer; wavelet / lab / adain / mkl use the shared Tile "
+                        "Blend transfer at the keep_colors strength."
+                    ),
+                ),
             ],
             outputs=[
                 io.Image.Output(
@@ -75,7 +107,7 @@ class QGTiledUpscaleStitch(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, tiles, stitcher, keep_colors=None):
+    def execute(cls, tiles, stitcher, keep_colors=None, align=None, color_match=None):
         # A list of pictures runs Tiled Upscale once per picture: the tiles
         # arrive as one list, picture after picture, with one stitcher each.
         stitchers = list(stitcher) if isinstance(stitcher, (list, tuple)) else [stitcher]
@@ -85,6 +117,10 @@ class QGTiledUpscaleStitch(io.ComfyNode):
             raise ValueError("Tiled Upscale Stitch needs the stitcher from Tiled Upscale.")
         strength = keep_colors[0] if isinstance(keep_colors, (list, tuple)) and keep_colors else keep_colors
         strength = 1.0 if strength is None else max(0.0, min(1.0, float(strength)))
+        do_align = bool(_one(align, False))
+        mode = str(_one(color_match, "keep_colors"))
+        if mode not in _COLOUR_MODES:
+            raise ValueError(f"Tiled Upscale Stitch: unknown colour match mode '{mode}'.")
         counts = [len(item["plan"]["boxes"]) for item in stitchers]
         expected = sum(counts)
 
@@ -103,7 +139,8 @@ class QGTiledUpscaleStitch(io.ComfyNode):
         pictures = []
         start = 0
         for item, count in zip(stitchers, counts):
-            pictures.append(_join(redrawn[start:start + count], item, strength))
+            pictures.append(_join(redrawn[start:start + count], item, strength,
+                                  align=do_align, color_match=mode))
             start += count
         return io.NodeOutput(pictures)
 

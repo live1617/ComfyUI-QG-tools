@@ -7,8 +7,8 @@
     "ported": "搬运 —— 整段照抄上游代码，只改类名 / 节点 ID / 分类 / 显示名 / 中文文案，逻辑一行没动"
   },
   "counts": {
-    "total": 88,
-    "original": 82,
+    "total": 93,
+    "original": 87,
     "ported": 6
   },
   "upstreams": {
@@ -1256,6 +1256,46 @@
         "license": "MIT",
         "relation": "idea"
       }
+    },
+    {
+      "id": "QG_TilePlanner",
+      "display": "分块规划",
+      "file": "nodes/qg_tile_planner.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。按公开的分块几何原理独立实现：等比缩放到目标长边，在目标块尺寸附近枚举 32 对齐候选，要求相邻块重叠不小于 overlap，按「总采样面积 / 块数 / 偏离目标尺寸 / 长宽差」排序选优。纯计算，不加载模型、不读写文件，未复制任何第三方源码。"
+    },
+    {
+      "id": "QG_TileBlend",
+      "display": "羽化拼回",
+      "file": "nodes/qg_tile_blend.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。按公开的羽化拼回原理独立实现：ECC 全局仿射 + 7x7 局部平移网格把每块配准到参考图，四种低频颜色迁移（小波 / Lab / AdaIN / 协方差白化），互补斜坡权重保证相邻块权重之和恒为 1。布局可来自 QG_TilePlanner，也可由块尺寸 + 行列数 + 重叠量推算；不绑定任何生成模型，未复制任何第三方源码。"
+    },
+    {
+      "id": "QG_TileSlice",
+      "display": "分块切片",
+      "file": "nodes/qg_tile_slice.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。按公开的分块切片原理独立实现：接受 QG_TilePlanner 的布局对象，或按长边/块尺寸/重叠现场规划，输出单个 IMAGE batch（不是 LIST），块按行优先排列，与 QG_TileBlend 的拼回口径严格一致。也把实际使用的布局作为输出回传，便于无规划节点时直接闭环。resize_to_plan=False 时按源图像素切。未复制任何第三方源码。"
+    },
+    {
+      "id": "QG_TiledVAEEncode",
+      "display": "分块逐项编码",
+      "file": "nodes/qg_tiled_vae_encode.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。按公开的逐项编码原理独立实现：对 IMAGE batch 逐张调用 vae.encode（每次 batch=1）再拼回，避免视频类 VAE（latent_dim=3，如 Wan 2.1 / Qwen-Image / Flux2）把 batch 当成视频帧打包。纯接口调用，不加载模型、不改像素，未复制任何第三方源码。"
+    },
+    {
+      "id": "QG_TiledVAEDecode",
+      "display": "分块逐项解码",
+      "file": "nodes/qg_tiled_vae_decode.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。与 QG_TiledVAEEncode 对称：对 LATENT batch 逐张调用 vae.decode（每次 batch=1）再拼回，保证帧数与顺序不被视频类 VAE 在时间轴上压缩；顺带把 5 维/RGBA 输出整理成 BHWC 三通道。未复制任何第三方源码。"
     }
   ],
   "sections": [

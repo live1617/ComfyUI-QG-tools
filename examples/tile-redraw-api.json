@@ -1,0 +1,150 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "majicmixRealistic_v7麦橘写实.safetensors"
+    }
+  },
+  "2": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "0.jpg"
+    }
+  },
+  "3": {
+    "class_type": "QG_TilePlanner",
+    "inputs": {
+      "image": [
+        "2",
+        0
+      ],
+      "long_edge": 1536,
+      "tile_size": 1024,
+      "overlap": 128
+    }
+  },
+  "4": {
+    "class_type": "QG_TileSlice",
+    "inputs": {
+      "image": [
+        "2",
+        0
+      ],
+      "plan": [
+        "3",
+        0
+      ],
+      "long_edge": 1536,
+      "tile_size": 1024,
+      "overlap": 128,
+      "resize_to_plan": true,
+      "only_tile": 0
+    }
+  },
+  "5": {
+    "class_type": "QG_TiledVAEEncode",
+    "inputs": {
+      "image": [
+        "4",
+        0
+      ],
+      "vae": [
+        "1",
+        2
+      ]
+    }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "1",
+        1
+      ],
+      "text": "a highly detailed photo, sharp focus, natural light, fine texture"
+    }
+  },
+  "7": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "1",
+        1
+      ],
+      "text": "blurry, low quality, artifacts, seams, watermark"
+    }
+  },
+  "8": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "positive": [
+        "6",
+        0
+      ],
+      "negative": [
+        "7",
+        0
+      ],
+      "latent_image": [
+        "5",
+        0
+      ],
+      "seed": 12345,
+      "steps": 16,
+      "cfg": 6.5,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 0.55
+    }
+  },
+  "9": {
+    "class_type": "QG_TiledVAEDecode",
+    "inputs": {
+      "samples": [
+        "8",
+        0
+      ],
+      "vae": [
+        "1",
+        2
+      ]
+    }
+  },
+  "10": {
+    "class_type": "QG_TileBlend",
+    "inputs": {
+      "tiles": [
+        "9",
+        0
+      ],
+      "reference": [
+        "2",
+        0
+      ],
+      "plan": [
+        "4",
+        3
+      ],
+      "columns": 2,
+      "rows": 1,
+      "overlap": 128,
+      "feather": 96,
+      "color_match": "lab",
+      "align": false
+    }
+  },
+  "11": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "10",
+        0
+      ],
+      "filename_prefix": "QG_TileRedraw"
+    }
+  }
+}
