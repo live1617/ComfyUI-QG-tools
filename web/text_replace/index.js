@@ -20,7 +20,7 @@
  */
 
 import { app } from "/scripts/app.js";
-import { chainCallback, showToast, zhPair } from "../shared/index.mjs?v=202611291730";
+import { chainCallback, showToast, zhPair } from "../shared/index.mjs?v=202611292240";
 
 const NODE_CLASS = "QG_TextReplace";
 const TEXT_SOURCE = "PrimitiveStringMultiline"; // comfy_extras 内置的多行文本

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""分块拼回的共享算法：ECC 几何配准 + 低频颜色匹配。
+"""分块拼回的可选算法：ECC 几何配准 + 低频颜色匹配。
 
-由 QG_TileBlend 与 QG_TiledUpscaleStitch 共用，避免同一套数学维护两遍。
+供 QG_TiledUpscaleStitch 使用。
 纯 numpy / OpenCV，不依赖 ComfyUI，也不加载任何模型。
 
 按原理自写：位移场先在低分辨率估一次，再放大到全分辨率只重采样一遍；

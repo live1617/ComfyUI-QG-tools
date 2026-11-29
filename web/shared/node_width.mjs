@@ -30,7 +30,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202611291730";
+import { chainCallback } from "./index.mjs?v=202611292240";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -209,12 +209,6 @@ export const SIZES = {
     QG_ImageSmartSharpen: { w: 300, minW: 260, h: 130, minH: 120 },
     // 色阶：实测 computeSize=210x178（8 槽 / 6 控件），h 取实测值。
     QG_Levels: { w: 300, minW: 260, h: 178, minH: 140 },
-    QG_TilePlanner: { w: 300, minW: 260, h: 180, minH: 150 },
-    QG_TileBlend: { w: 320, minW: 280, h: 300, minH: 240 },
-    QG_TileSlice: { w: 300, minW: 260, h: 220, minH: 180 },
-    // 逐项编解码：只有 3 个槽输入、无控件，实测 computeSize 140x46。
-    QG_TiledVAEEncode: { w: 210, minW: 140, h: 46, minH: 46 },
-    QG_TiledVAEDecode: { w: 210, minW: 140, h: 46, minH: 46 },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */

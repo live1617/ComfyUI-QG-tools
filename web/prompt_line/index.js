@@ -21,8 +21,8 @@
  * 后端节点：nodes/qg_prompt_line.py。改本文件只需 F5 刷新页面。
  */
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202611291730";
-import { showToast } from "../shared/index.mjs?v=202611291730";
+import { zhPair } from "../shared/zh.mjs?v=202611292240";
+import { showToast } from "../shared/index.mjs?v=202611292240";
 
 const TYPE = "QG_PromptLine";
 

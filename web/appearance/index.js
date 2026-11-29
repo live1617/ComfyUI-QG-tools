@@ -13,19 +13,19 @@ import {
   shouldRecolor,
   titleInk,
   wearsLegacyScheme,
-} from "../shared/appearance.mjs?v=202611291730";
-import { chainCallback, chainHandler, isQgNode } from "../shared/index.mjs?v=202611291730";
+} from "../shared/appearance.mjs?v=202611292240";
+import { chainCallback, chainHandler, isQgNode } from "../shared/index.mjs?v=202611292240";
 import {
   BADGE_RADIUS,
   badgeCenter,
   helpSections,
   hitsBadge,
   showBadge,
-} from "../shared/help_badge.mjs?v=202611291730";
-import { mountHelpBadge, unmountHelpBadge } from "../shared/help_badge_dom.mjs?v=202611291730";
-import { closeSettingsMenu, openInfoCard } from "../shared/settings_menu.mjs?v=202611291730";
-import { zh, zhOn, zhReady, wantsChinese } from "../shared/zh.mjs?v=202611291730";
-import { ZH_NODE_DEFS } from "../shared/zh_node_defs.mjs?v=202611291730";
+} from "../shared/help_badge.mjs?v=202611292240";
+import { mountHelpBadge, unmountHelpBadge } from "../shared/help_badge_dom.mjs?v=202611292240";
+import { closeSettingsMenu, openInfoCard } from "../shared/settings_menu.mjs?v=202611292240";
+import { zh, zhOn, zhReady, wantsChinese } from "../shared/zh.mjs?v=202611292240";
+import { ZH_NODE_DEFS } from "../shared/zh_node_defs.mjs?v=202611292240";
 
 const SETTING_ID = "QG.Appearance.NodeColor";
 const CUSTOM_SETTING_ID = "QG.Appearance.CustomColor";

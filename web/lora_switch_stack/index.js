@@ -21,25 +21,25 @@
 
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
-import { installModeWatcher, onRenderModeSwitch, vueNodesEnabled } from "../shared/vue_mode.mjs?v=202611291730";
-import { zhPair } from "../shared/zh.mjs?v=202611291730";
-import { BRAND, showToast } from "../shared/index.mjs?v=202611291730";
-import { badgeCenter, showBadge } from "../shared/help_badge.mjs?v=202611291730";
+import { installModeWatcher, onRenderModeSwitch, vueNodesEnabled } from "../shared/vue_mode.mjs?v=202611292240";
+import { zhPair } from "../shared/zh.mjs?v=202611292240";
+import { BRAND, showToast } from "../shared/index.mjs?v=202611292240";
+import { badgeCenter, showBadge } from "../shared/help_badge.mjs?v=202611292240";
 import {
     closeSettingsMenu,
     gearIconSvg,
     loadSettings,
     openSettingsMenu,
-} from "../shared/settings_menu.mjs?v=202611291730";
+} from "../shared/settings_menu.mjs?v=202611292240";
 // 与加载器共用同一份齿轮设置表（用户 11-20 确认），别在任一节点另写一份。
 import {
     LORA_SETTINGS_SCOPE,
     LORA_SETTINGS_SCHEMA,
-} from "../shared/lora_settings.mjs?v=202611291730";
+} from "../shared/lora_settings.mjs?v=202611292240";
 import {
     civitaiFailureText,
     pictureErrorText,
-} from "../shared/civitai_lookup.mjs?v=202611291730";
+} from "../shared/civitai_lookup.mjs?v=202611292240";
 // 强度手感 / 触发词 / 选择器过滤 / 读 LoRA 信息只有一份真相源：加载器也在用
 // 同一个 shared 模块，改一次两边同步。🔴 别在这里另写 ±10 / 0.05 或切词正则。
 import {
@@ -73,15 +73,15 @@ import {
     thumbPosition,
     toggleTrigger,
     triggerGroups,
-} from "../shared/lora_stack.mjs?v=202611291730";
+} from "../shared/lora_stack.mjs?v=202611292240";
 // Civitai 查询编排与加载器共用；卡片 note / 缩略图版本由回调注入。
-import { lookupCivitaiInfo } from "../shared/civitai_flow.mjs?v=202611291730";
+import { lookupCivitaiInfo } from "../shared/civitai_flow.mjs?v=202611292240";
 // 建议强度沿用加载器的可拖动数字框，手势与步长只有一份真相源。
-import { makeScrubInput } from "../shared/scrub_input.mjs?v=202611291730";
+import { makeScrubInput } from "../shared/scrub_input.mjs?v=202611292240";
 // ：行归属与「工作流开关」用同一套判据（normalizeSettings +
 // valuePairs），不在这里另写一份比较逻辑；SETTINGS_PROPERTY 也从那里取，
 // 免得存档键在两个文件里各写一遍。
-import { fileKey, normalizeSettings, SETTINGS_PROPERTY, valuePairs } from "../shared/workflow_switches.mjs?v=202611291730";
+import { fileKey, normalizeSettings, SETTINGS_PROPERTY, valuePairs } from "../shared/workflow_switches.mjs?v=202611292240";
 
 const NODE_CLASS = "QG_LoraSwitchStack";
 const SLOT_COUNT = 24;

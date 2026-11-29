@@ -6,7 +6,7 @@
 
 ## 节点来源（原创 / 搬运）
 
-93 个节点 = **87 原创**（其中 47 个参考上游思路重写、25 个搬自作者自有插件） + **6 搬运**。
+88 个节点 = **82 原创**（其中 47 个参考上游思路重写、25 个搬自作者自有插件） + **6 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**
 
@@ -101,11 +101,6 @@
 | `QG_LoadImageFolder` | 加载图像文件夹 | 原创 | 本插件自己写（参考 ComfyUI-KJNodes（GPL-3.0-or-later）「LoadImagesFromFolderKJ」的用法，代码重写）；自写节点。用户截图给出 KJNodes 的「加载图像文件夹」，要求写一个；代码完全自己实现，零行复制，只按确认的功能形态做：手填绝对路径 + 宽高 + crop/pad/stretch + 加载上限 + 起始编号 + 含子文件夹，输出 图像/遮罩/数量/图像路径。项目内 QG_LoadImage 只加载单张 input 图片，不重复。安全口径：拒绝 UNC 网络路径、只认常见图片扩展名、fingerprint 用文件 mtime+size 列表稳定 hash 让文件夹变化后重跑。-1/-1 取第一张图尺寸作为整批尺寸（与参考形态一致，否则无法 cat 成批）。自带 tools/_check_load_image_folder.py 21 项（四种缩放/mask/上限/起始/子目录/错误/指纹）收进 regress。 |
 | `QG_ImageSmartSharpen` | 图像智能锐化 | 原创 | 本插件自己写（参考 ComfyUI_essentials（MIT）「ImageSmartSharpen+」的用法，代码重写）；自写节点。用户截图给出 essentials 的「图像智能锐化」，要求写一个等价节点；代码完全自己实现，只用 torch + 可选 cv2，不依赖 kornia，零行复制。四参数口径与参考形态一致：噪波半径（双边直径，1 关闭）/避开边缘（反转为双边 sigmaColor，下限 0.05）/锐化（3x3 核 [[1,1,1],[1,5,1],[1,1,1]]/13 卷积 + 边界填原图 + factor 混合，factor=1 为中性）/比率（锐化与双边的混合权重）。逐帧处理，输出 clamp 0..1。自带 tools/_check_image_smart_sharpen.py 16 项，其中 7 组参数与 essentials 原节点逐像素对照 MAD=0（完全一致），已收进 regress。 |
 | `QG_Levels` | 色阶 | 原创 | 本插件自己写（参考 ComfyUI_LayerStyle（MIT）「LayerColor: Levels」的用法，代码重写）；自写节点。用户截图给出 LayerStyle 的「图层颜色：色阶」，要求写一个等价节点；代码完全自己实现，只用 torch，不依赖 cv2/PIL，零行复制。参数口径对齐：图像+通道(RGB/red/green/blue)+黑点+白点+灰点+输出黑点+输出白点，范围/默认值完全一致。算法为经典 Photoshop 色阶：输入重映射 255*(x-black)/(white-black) → gamma 255*(x/255)^(1/gamma) → 输出重映射，每步 clamp 0-255，最后 uint8 截断。为逐像素等价，量化口径照参考实现：float 先 uint8(clip(255*x)) 量化，运算在 float64 上做，再 uint8 截断 /255。参考实现的反向端点交换、black==white 或 out_black==out_white 返回灰图、RGBA 透传等语义都保留（本节点仅处理 RGB 三通道，与参考对 RGB 输入净结果一致）。tools/_check_levels.py 15 项含 11 组与 LayerStyle 原节点逐像素对照 MAD=0，收进 regress。 |
-| `QG_TilePlanner` | 分块规划 | 原创 | 本插件自己写；自写节点。按公开的分块几何原理独立实现：等比缩放到目标长边，在目标块尺寸附近枚举 32 对齐候选，要求相邻块重叠不小于 overlap，按「总采样面积 / 块数 / 偏离目标尺寸 / 长宽差」排序选优。纯计算，不加载模型、不读写文件，未复制任何第三方源码。 |
-| `QG_TileBlend` | 羽化拼回 | 原创 | 本插件自己写；自写节点。按公开的羽化拼回原理独立实现：ECC 全局仿射 + 7x7 局部平移网格把每块配准到参考图，四种低频颜色迁移（小波 / Lab / AdaIN / 协方差白化），互补斜坡权重保证相邻块权重之和恒为 1。布局可来自 QG_TilePlanner，也可由块尺寸 + 行列数 + 重叠量推算；不绑定任何生成模型，未复制任何第三方源码。 |
-| `QG_TileSlice` | 分块切片 | 原创 | 本插件自己写；自写节点。按公开的分块切片原理独立实现：接受 QG_TilePlanner 的布局对象，或按长边/块尺寸/重叠现场规划，输出单个 IMAGE batch（不是 LIST），块按行优先排列，与 QG_TileBlend 的拼回口径严格一致。也把实际使用的布局作为输出回传，便于无规划节点时直接闭环。resize_to_plan=False 时按源图像素切。未复制任何第三方源码。 |
-| `QG_TiledVAEEncode` | 分块逐项编码 | 原创 | 本插件自己写；自写节点。按公开的逐项编码原理独立实现：对 IMAGE batch 逐张调用 vae.encode（每次 batch=1）再拼回，避免视频类 VAE（latent_dim=3，如 Wan 2.1 / Qwen-Image / Flux2）把 batch 当成视频帧打包。纯接口调用，不加载模型、不改像素，未复制任何第三方源码。 |
-| `QG_TiledVAEDecode` | 分块逐项解码 | 原创 | 本插件自己写；自写节点。与 QG_TiledVAEEncode 对称：对 LATENT batch 逐张调用 vae.decode（每次 batch=1）再拼回，保证帧数与顺序不被视频类 VAE 在时间轴上压缩；顺带把 5 维/RGBA 输出整理成 BHWC 三通道。未复制任何第三方源码。 |
 | `QG_FreeMemory` | 释放显存 | 搬运 | ComfyUI-AusBoss（MIT）「Free Memory 🆎」 |
 | `QG_LoraLoader` | LoRA 加载器 | 搬运 | ComfyUI-AusBoss（MIT）「LoRA Loader 🆎」 |
 | `QG_WorkflowNote` | 工作流说明卡 | 搬运 | ComfyUI-AusBoss（MIT）「Workflow Note 🆎」 |
