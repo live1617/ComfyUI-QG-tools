@@ -2609,7 +2609,7 @@ ValueError: No mask painted: right-click your picture, choose Open in MaskEditor
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.10.2  |  88 nodes loaded  |  11 categories
+  QG-tools v0.10.3  |  88 nodes loaded  |  11 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 
 from comfy_api.latest import io
@@ -61,6 +62,42 @@ def _sharpen_chw(chw: torch.Tensor, factor: float) -> torch.Tensor:
     else:
         blended = (result + (work - result) * factor).clamp(0.0, 1.0)
     return blended.squeeze(0)
+
+
+def _sharpen_frame(frame, radius, edge, strength, mix, do_bilateral, do_sharpen,
+                   sigma_color, sigma_space):
+    """Sharpen one HWC frame; alpha / extra channels pass through untouched.
+
+    OpenCV's bilateralFilter only accepts CV_32FC1 / CV_32FC3. Feeding it a
+    four-channel RGBA frame (or float16 / a non-contiguous view) makes it
+    abort the process with an assertion, so the colour channels are normalised
+    first and anything beyond channel 3 is carried over unchanged.
+    """
+    source_dtype = frame.dtype
+    work = frame.to(torch.float32)
+    colour = work[..., :3]
+    extra = work[..., 3:] if int(work.shape[-1]) > 3 else None
+
+    if do_bilateral:
+        import cv2
+        np_colour = np.ascontiguousarray(colour.detach().cpu().numpy(), dtype=np.float32)
+        blurred_np = cv2.bilateralFilter(np_colour, radius, sigma_color, sigma_space)
+        if blurred_np.ndim == 2:  # single-channel OpenCV returns HxW
+            blurred_np = blurred_np[..., None]
+        blurred = torch.from_numpy(blurred_np).to(work.device)
+    else:
+        blurred = colour
+
+    if do_sharpen:
+        chw = colour.permute(2, 0, 1)
+        sharpened = _sharpen_chw(chw, strength).permute(1, 2, 0)
+    else:
+        sharpened = colour
+
+    mixed = (mix * sharpened + (1.0 - mix) * blurred).clamp(0.0, 1.0)
+    if extra is not None:
+        mixed = torch.cat([mixed, extra], dim=-1)
+    return mixed.to(source_dtype)
 
 
 class QGImageSmartSharpen(io.ComfyNode):
@@ -135,31 +172,17 @@ class QGImageSmartSharpen(io.ComfyNode):
         # cv2 is optional: only import it when the bilateral filter is actually
         # requested, so radius=1 (sharpen-only) works even without cv2 present.
         if do_bilateral:
-            import cv2
+            import cv2  # noqa: F401
 
         frame_count = int(image.shape[0])
         if frame_count == 0:
             return io.NodeOutput(image)
         outputs = []
         for index in range(frame_count):
-            frame = image[index]
-            if do_bilateral:
-                np_frame = frame.detach().cpu().numpy()
-                blurred_np = cv2.bilateralFilter(
-                    np_frame, radius, sigma_color, sigma_space
-                )
-                blurred = frame.new_tensor(blurred_np)
-            else:
-                blurred = frame
-
-            if do_sharpen:
-                chw = frame.permute(2, 0, 1)
-                sharpened = _sharpen_chw(chw, strength).permute(1, 2, 0)
-            else:
-                sharpened = frame
-
-            mixed = mix * sharpened + (1.0 - mix) * blurred
-            outputs.append(mixed.clamp(0.0, 1.0))
+            outputs.append(_sharpen_frame(
+                image[index], radius, edge, strength, mix,
+                do_bilateral, do_sharpen, sigma_color, sigma_space,
+            ))
 
         return io.NodeOutput(torch.stack(outputs, dim=0))
 
