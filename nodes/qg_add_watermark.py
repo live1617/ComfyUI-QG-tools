@@ -133,6 +133,31 @@ def _font_choices():
     return names or ["Arial"]
 
 
+def _load_face(path, size):
+    """Load a font and put variable fonts on a usable weight.
+
+    🔴 可变字体的默认实例常是最细的一档：Windows 的 NotoSansSC-VF 默认
+    ``Weight=100``（Thin），直接画出来笔画发虚，和「粗体水印」的预期差很远
+    （2026-12-05 用户对比截图）。显式设到 Bold；普通字体没有轴，忽略异常。
+    """
+    font = ImageFont.truetype(path, size)
+    try:
+        axes = font.get_variation_axes()
+        if axes:
+            values = []
+            for axis in axes:
+                name = axis.get("name")
+                if name in (b"Weight", "Weight"):
+                    values.append(700)
+                else:
+                    values.append(axis.get("default", 400))
+            font.set_variation_by_axes(values)
+    except Exception:
+        # 非可变字体 / 不支持的轴组合：保持原样即可，不要因为美化字体而报错
+        pass
+    return font
+
+
 def _resolve_font(name, size):
     """Font face by name, with fallbacks - a stale saved name must not raise."""
     index = _font_index()
@@ -146,7 +171,7 @@ def _resolve_font(name, size):
         path = index.get(candidate)
         if path:
             try:
-                return ImageFont.truetype(path, size)
+                return _load_face(path, size)
             except Exception:
                 pass
     for candidate in ("NotoSansSC-VF", "msyh", "simhei", "Arial", "arial",
@@ -154,12 +179,12 @@ def _resolve_font(name, size):
         path = index.get(candidate)
         if path:
             try:
-                return ImageFont.truetype(path, size)
+                return _load_face(path, size)
             except Exception:
                 pass
     if index:
         try:
-            return ImageFont.truetype(next(iter(index.values())), size)
+            return _load_face(next(iter(index.values())), size)
         except Exception:
             pass
     return ImageFont.load_default()
@@ -234,7 +259,10 @@ def _text_watermark(base, text, font_name, size_pct, opacity, h_pos, v_pos,
                     x_off, y_off, color, tile, angle, spacing):
     """Text watermark: font size from the base height, drawn on its own layer."""
     base_w, base_h = base.size
-    font_size = int(base_h * (size_pct / 100))
+    # 至少 1px：小图（1x1 / 8x8）按百分比算出来会是 0，PIL 建字体时直接抛
+    # "height and width must be > 0"（2026-12-05 边界冒烟实测）。正常尺寸
+    # 下 int(base_h * pct) 远大于 1，这个下限不改变任何既有输出。
+    font_size = max(1, int(base_h * (size_pct / 100)))
     font = _resolve_font(font_name, font_size)
     text_w, text_h, top_offset = _text_bounds(text, font)
 
@@ -274,8 +302,12 @@ def _image_watermark(base, mark_src, size_pct, opacity, h_pos, v_pos,
     """Image watermark: scaled by a percentage of its own size, alpha faded."""
     ratio = size_pct / 100.0
     mark_w, mark_h = mark_src.size
-    mark = mark_src.resize((int(mark_w * ratio), int(mark_h * ratio)),
-                           _RESAMPLE_LANCZOS)
+    # 至少 1px：小水印图 + 小百分比算出来是 0，PIL resize 直接抛
+    # "height and width must be > 0"（2026-12-05 边界冒烟实测）。
+    mark = mark_src.resize(
+        (max(1, int(mark_w * ratio)), max(1, int(mark_h * ratio))),
+        _RESAMPLE_LANCZOS,
+    )
     if mark.mode != "RGBA":
         mark = mark.convert("RGBA")
     alpha = mark.getchannel("A").point(lambda v: int(v * (opacity / 100)))

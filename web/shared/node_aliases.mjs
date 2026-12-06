@@ -106,14 +106,6 @@ export const NODE_ALIASES = {
     QG_WorkflowNote: [
         "workflow note", "workflownote", "note", "comment", "sticky note", "annotation", "workflow", "工作流说明卡", "说明卡", "说明", "注释",
     ],
-    QG_SetPoint: [
-        "set point", "setpoint", "set node", "setnode", "name a link", "named link",
-        "wireless", "reroute", "设置点", "设置节点", "命名连线", "无线连接",
-    ],
-    QG_GetPoint: [
-        "get point", "getpoint", "get node", "getnode", "named link", "wireless",
-        "reroute", "取值", "获取点", "获取节点", "无线连接",
-    ],
     QG_Note: [
         "note", "sticky note", "stickynote", "comment", "annotation", "label", "title",
         "text card", "callout", "便签", "注释", "备注", "标题", "说明卡", "画布便签", "孤海注释",
@@ -337,6 +329,45 @@ export const NODE_ALIASES = {
     ],
     QG_Levels: [
         "levels", "color levels", "adjust levels", "tone levels", "black point white point", "gamma levels", "色阶", "调整色阶", "图层色阶", "黑白场", "qg",
+    ],
+    QG_ClearCache: [
+        "clear cache", "free cache", "purge cache", "unload models", "清理缓存", "清除缓存", "清缓存", "qg",
+    ],
+    QG_SetAlpha: [
+        "alpha", "opacity", "transparent", "rgba", "set alpha", "透明度", "通道", "遮罩", "qg",
+    ],
+    QG_SkinBeauty: [
+        "beauty", "skin", "retouch", "smooth", "whiten", "blemish", "face", "美颜", "磨皮", "美白", "皮肤", "祛斑", "qg",
+    ],
+    QG_ColorCalibrator: [
+        "calibrate", "colour", "match", "reference", "changed", "restore", "校色", "校准", "颜色", "改图", "qg",
+    ],
+    QG_ImageToMask: [
+        "image to mask", "luminance mask", "alpha mask", "color range", "chroma key", "图像转遮罩", "亮度遮罩", "通道遮罩", "抠图", "色差", "qg",
+    ],
+    QG_MaskInvert: [
+        "invert", "invert mask", "reverse mask", "negative mask", "flip mask", "反相", "遮罩反相", "反转遮罩", "选区反选", "qg",
+    ],
+    QG_ImageBlend: [
+        "blend", "blend modes", "multiply", "screen", "overlay", "soft light", "composite", "mix", "混合", "混合模式", "正片叠底", "滤色", "叠加", "qg",
+    ],
+    QG_ChannelMerge: [
+        "channel merge", "merge channels", "combine channels", "rgb merge", "add alpha", "通道合并", "合并通道", "合成通道", "写入透明", "rgba", "qg",
+    ],
+    QG_ChannelSplit: [
+        "channel split", "split channels", "rgb split", "extract alpha", "alpha channel", "通道拆分", "拆分通道", "提取通道", "提取透明", "qg",
+    ],
+    QG_LatentScale: [
+        "latent scale", "latent upscale", "latent resize", "upscale latent", "缩放 latent", "潜空间缩放", "放大潜变量", "qg",
+    ],
+    QG_LatentCrop: [
+        "latent crop", "crop latent", "latent slice", "裁剪 latent", "潜空间裁剪", "裁剪潜变量", "qg",
+    ],
+    QG_TextCondition: [
+        "text condition", "string condition", "text contains", "string match", "regex text", "if text contains", "文本判断", "字符串判断", "包含判断", "正则判断", "qg",
+    ],
+    QG_SaveVideo: [
+        "save video", "export video", "images to video", "frames to mp4", "保存视频", "导出视频", "帧转视频", "图像转视频", "qg",
     ],
 };
 

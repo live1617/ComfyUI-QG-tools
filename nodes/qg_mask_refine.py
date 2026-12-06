@@ -76,6 +76,12 @@ class QGMaskRefine(io.ComfyNode):
                     tooltip="RGB frames the mask belongs to; required when edge_refine is 'guided filter' or 'matting'."),
                 io.Float.Input("max_hole_size", optional=True, default=0.0, min=0.0, max=100.0, step=0.1,
                     tooltip="The biggest hole fill_holes fills, in percent of the picture. 2 fills the gaps a quick brush leaves but keeps a person or pet you left unpainted; 0 fills every hole."),
+                io.Combo.Input("feather_mode", options=["gaussian", "distance"], default="gaussian",
+                    tooltip="Gaussian keeps the original soft blur. Distance feathers both sides of the edge with separate inner / outer widths (binary mask, pure torch)."),
+                io.Int.Input("inner_feather", optional=True, default=0, min=0, max=64, step=1,
+                    tooltip="Distance feather: soften this many pixels inward. Only used in distance mode."),
+                io.Int.Input("outer_feather", optional=True, default=0, min=0, max=64, step=1,
+                    tooltip="Distance feather: soften this many pixels outward. Only used in distance mode."),
             ],
             outputs=[
                 io.Mask.Output("mask", tooltip="The refined BHW mask."),
@@ -98,6 +104,9 @@ class QGMaskRefine(io.ComfyNode):
         guide_image=None,
         preview=True,
         max_hole_size=0.0,
+        feather_mode="gaussian",
+        inner_feather=0,
+        outer_feather=0,
     ):
         refined, inverted = refine_mask(
             mask,
@@ -110,6 +119,9 @@ class QGMaskRefine(io.ComfyNode):
             edge_refine=str(edge_refine),
             guide_image=guide_image,
             max_hole_size=float(max_hole_size),
+            feather_mode=str(feather_mode),
+            inner_feather=int(inner_feather),
+            outer_feather=int(outer_feather),
         )
         if not preview:
             return io.NodeOutput(refined, inverted)

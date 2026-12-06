@@ -69,7 +69,8 @@ class QGColorMatchPro(io.ComfyNode):
         "(per-channel histogram quantiles), reinhard (Lab mean and standard "
         "deviation), mvgd, their three-step chains hm-mvgd-hm and hm-mkl-hm, "
         "reinhard_lab (whole-batch tensor Lab transfer, the fastest), wavelet "
-        "(low frequencies only, texture untouched) and adain (per-channel sRGB "
+        "(the reference's low-frequency band replaces the target's, so its spatial "
+        "color layout lands on the target and texture is untouched) and adain (per-channel sRGB "
         "normalization). All methods are self-written pure-torch implementations "
         "from this plugin; no external color-matcher or kornia is needed. "
         "Strength blends the result with the original and works on every method. "
@@ -101,7 +102,7 @@ class QGColorMatchPro(io.ComfyNode):
                 io.Image.Input("image_target", tooltip="The image to recolor; its composition and detail are kept."),
                 io.Image.Input("image_ref", tooltip="The image supplying the color. Only its first frame is used."),
                 io.Combo.Input("method", options=list(METHODS), default="mkl",
-                    tooltip="mkl / hm-mkl-hm are the safest on photographs; reinhard_lab is the fastest (whole-batch tensors); hm matches the distributions exactly and is the easiest to overdo; wavelet changes low frequencies only and leaves texture alone; adain is the sRGB per-channel version, mostly for stylization."),
+                    tooltip="mkl / hm-mkl-hm are the safest on photographs; reinhard_lab is the fastest (whole-batch tensors); hm matches the distributions exactly and is the easiest to overdo; wavelet replaces the target's low frequencies with the reference's so its spatial color layout follows the reference; adain is the sRGB per-channel version, mostly for stylization."),
                 io.Float.Input("strength", default=1.0, min=0.0, max=2.0, step=0.01,
                     tooltip="How much of the match is mixed in: 0 is the original, 1 is a full match, above 1 pushes past the reference and is clamped at the end. At 0 the image passes straight through with no computation."),
                 io.Mask.Input("mask", optional=True, tooltip="White areas are recolored; black areas keep the original exactly."),

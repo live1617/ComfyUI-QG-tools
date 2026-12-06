@@ -57,20 +57,20 @@ class QGColorCorrect(io.ComfyNode):
             display_name="Color Correct",
             category="QG-tools/Image",
             description=(
-                "Six sliders for the whole colour pass: temperature (cool/warm), hue "
-                "rotation, brightness, contrast, saturation and gamma. They are applied "
-                "in that photographic order, on every frame of the batch at once, "
-                "straight in float -- no 8-bit round-trip, so gradients stay smooth. "
-                "Temperature is brightness-neutral and saturation is a proper "
-                "luma-preserving mix. Push a value back to its default to skip that "
-                "step entirely; gamma 1.0, brightness/contrast/saturation/temperature "
-                "0 and hue 0 all mean untouched."
+                "Twelve sliders for the full colour pass, in photographic order: "
+                "temperature, hue rotation, brightness, contrast, gamma, saturation, "
+                "plus natural saturation, highlights, shadows, whites, blacks and "
+                "light feel. Every pass runs in float on the whole batch at once -- no "
+                "8-bit round-trip, so gradients stay smooth. Temperature is "
+                "brightness-neutral and saturation is a proper luma-preserving mix. "
+                "Set a value back to its default to skip that step entirely."
             ),
             search_aliases=[
                 "color correct", "colour correct", "colorcorrection", "color correction",
                 "colour correction", "grading", "color grade", "color adjust",
                 "temperature", "hue", "brightness", "contrast", "saturation", "gamma",
-                "颜色校正", "调色", "校色",
+                "vibrance", "highlights", "shadows", "light feel",
+                "颜色校正", "调色", "校色", "自然饱和度", "高光", "阴影", "光感",
             ],
             inputs=[
                 io.Image.Input(
@@ -127,6 +127,39 @@ class QGColorCorrect(io.ComfyNode):
                         "keeps it, above 1 darkens the midtones, below 1 lifts them; it "
                         "holds the highlights better than plain brightness does."
                     ),
+                ),
+                io.Float.Input(
+                    "vibrance",
+                    default=0.0, min=-100.0, max=100.0, step=1.0,
+                    tooltip=(
+                        "Natural saturation: boosts muted colours more than already "
+                        "saturated ones, so skin and skies do not clip. 0 keeps it."
+                    ),
+                ),
+                io.Float.Input(
+                    "highlights",
+                    default=0.0, min=-100.0, max=100.0, step=1.0,
+                    tooltip="Highlights: darken (+) or lift (-) the bright part of the frame only.",
+                ),
+                io.Float.Input(
+                    "shadows",
+                    default=0.0, min=-100.0, max=100.0, step=1.0,
+                    tooltip="Shadows: lift (+) or darken (-) the dark part of the frame only.",
+                ),
+                io.Float.Input(
+                    "whites",
+                    default=0.0, min=-100.0, max=100.0, step=1.0,
+                    tooltip="Whites: pull down (+) the brightest pixels without touching midtones.",
+                ),
+                io.Float.Input(
+                    "blacks",
+                    default=0.0, min=-100.0, max=100.0, step=1.0,
+                    tooltip="Blacks: lift (+) the black point without touching midtones.",
+                ),
+                io.Float.Input(
+                    "light_feel",
+                    default=0.0, min=-100.0, max=100.0, step=1.0,
+                    tooltip="Light feel: an S-curve that adds clarity and depth in one move.",
                 ),
             ],
             outputs=[
@@ -236,7 +269,25 @@ class QGColorCorrect(io.ComfyNode):
         contrast=0.0,
         saturation=0.0,
         gamma=1.0,
+        vibrance=0.0,
+        highlights=0.0,
+        shadows=0.0,
+        whites=0.0,
+        blacks=0.0,
+        light_feel=0.0,
     ):
+        # API / old workflows can bypass the front-end slider bounds; reject
+        # out-of-range values instead of silently producing a weird grade.
+        for _name, _value in (
+            ("vibrance", vibrance), ("highlights", highlights),
+            ("shadows", shadows), ("whites", whites), ("blacks", blacks),
+            ("light_feel", light_feel),
+        ):
+            _v = float(_value)
+            if not -100.0 <= _v <= 100.0:
+                raise ValueError(
+                    "Color Correct: %s must be between -100 and 100, got %s"
+                    % (_name, _value))
         # 维度归一化走共享实现：这里原本只认 `dim() == 3`，2 维输入和
         # (B, H, W) 灰度批次都会掉进「应该是 (B, H, W, C)」的报错里。
         x, squeeze = as_image_batch(image, "Color Correct: image")
@@ -257,7 +308,25 @@ class QGColorCorrect(io.ComfyNode):
         if float(contrast) != 0.0:
             rgb = (rgb - 0.5) * (1.0 + float(contrast) / 100.0) + 0.5
 
-        # 伽马要求非负底数，前面三步先收回显示范围
+        # 分区调整：亮部 / 暗部 / 白场 / 黑场，各自用软权重只影响目标区间。
+        # 正值统一表示「往剪映面板右边推」：highlights/whites 压亮，
+        # shadows/blacks 提暗；负值反向。
+        luma = (rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587
+                + rgb[..., 2] * 0.114).unsqueeze(-1)
+        if float(highlights) != 0.0:
+            w = torch.sigmoid((luma - 0.5) / 0.12)
+            rgb = rgb * (1.0 - float(highlights) / 100.0 * w * 0.6)
+        if float(shadows) != 0.0:
+            w = torch.sigmoid((0.5 - luma) / 0.12)
+            rgb = rgb + (1.0 - rgb) * (float(shadows) / 100.0 * w * 0.6)
+        if float(whites) != 0.0:
+            w = torch.sigmoid((luma - 0.85) / 0.07)
+            rgb = rgb * (1.0 - float(whites) / 100.0 * w * 0.4)
+        if float(blacks) != 0.0:
+            w = torch.sigmoid((0.15 - luma) / 0.07)
+            rgb = rgb + (1.0 - rgb) * (float(blacks) / 100.0 * w * 0.4)
+
+        # 伽马要求非负底数，前面几步先收回显示范围
         if float(gamma) != 1.0:
             rgb = rgb.clamp(0.0, 1.0).pow(float(gamma))
         else:
@@ -266,9 +335,21 @@ class QGColorCorrect(io.ComfyNode):
         # 4) 饱和度
         if float(saturation) != 0.0:
             rgb = cls._saturate(rgb, saturation)
+        # 自然饱和度：低饱和像素获得更大的增益，避免已饱和区域先炸掉。
+        if float(vibrance) != 0.0:
+            lum = (rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587
+                   + rgb[..., 2] * 0.114).unsqueeze(-1)
+            chroma = (rgb.max(dim=-1, keepdim=True).values
+                      - rgb.min(dim=-1, keepdim=True).values)
+            gain = 1.0 + float(vibrance) / 100.0 * (1.0 - chroma).clamp(0.0, 1.0)
+            rgb = lum + (rgb - lum) * gain
         # 5) 色相旋转
         if float(hue) != 0.0:
             rgb = cls._rotate_hue(rgb, hue)
+        # 6) 光感：一条温和的 S 曲线，同时提升通透感和层次。
+        if float(light_feel) != 0.0:
+            d = rgb - 0.5
+            rgb = rgb + float(light_feel) / 100.0 * 0.45 * d * (1.0 - 4.0 * d * d)
 
         rgb = rgb.clamp(0.0, 1.0).to(out_dtype)
         if alpha is not None:

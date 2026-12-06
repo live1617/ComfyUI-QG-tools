@@ -88,6 +88,12 @@ except ImportError:  # pragma: no cover
 # 控件取值：顺序、默认值、边界都与参考节点一致，参数可直接搬用
 # ---------------------------------------------------------------------------
 SCALE_METHODS = ["by-long-side", "by-short-side", "custom-size"]
+
+# 输出边长上限：原来 width / height / edge_size 的 max 是 100000，误填一次就会
+# 让下游分配 100000×100000×3 的 float32 张量（约 120 GB）并抛 MemoryError，
+# 整个进程都可能被拖死（2026-12-05 上界扫描实测）。16384 是 ComfyUI 生态的
+# 常见上限：16384²×3×4B ≈ 3.2 GB，已经远超实际使用需要。
+_MAX_SIDE = 16384
 INTERPOLATIONS = ["bilinear", "bicubic", "area", "nearest-exact", "lanczos"]
 SCALE_MODES = [
     "stretch", "crop", "fill-color", "fill-border-color", "fill-edge-pixels",
@@ -608,6 +614,15 @@ def scale_image(image=None, mask=None, width=512, height=512,
         "multiple_of": _as_int(multiple_of, "divisible by"),
     }
 
+    # API / 老工作流可以绕过前端滑块的 max，这里再挡一次：超过上限直接报错，
+    # 而不是让张量分配把进程拖进 MemoryError。
+    for _key in ("width", "height", "edge_size"):
+        if params[_key] > _MAX_SIDE:
+            raise ValueError(
+                "Image Scale: %s is %d px, above the %d px limit. A picture that "
+                "large would need more memory than this process can allocate; "
+                "use a smaller target." % (_key, params[_key], _MAX_SIDE))
+
     if image is None and mask is None:
         raise ValueError("Image Scale: image and mask cannot both be empty; connect at least one")
     src = image if image is not None else mask
@@ -693,14 +708,14 @@ class QGImageScale(io.ComfyNode):
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[
-                io.Int.Input("width", default=512, min=0, max=100000, step=1,
+                io.Int.Input("width", default=512, min=0, max=_MAX_SIDE, step=1,
                     tooltip="Target width in custom-size mode; 0 derives it from the height. Ignored by the by-long-side / by-short-side methods."),
-                io.Int.Input("height", default=512, min=0, max=100000, step=1,
+                io.Int.Input("height", default=512, min=0, max=_MAX_SIDE, step=1,
                     tooltip="Target height in custom-size mode; 0 derives it from the width. Ignored by the by-long-side / by-short-side methods."),
                 io.Combo.Input("scale_method", options=SCALE_METHODS, default="by-long-side",
                     tooltip="by-long-side / by-short-side: apply the edge length below to the long or the short side. custom-size: use the width and height above."),
-                io.Int.Input("edge_size", default=1024, min=64, max=100000, step=1,
-                    tooltip="Target edge length in pixels for the proportional methods (1024 in the original node). Also used by the when-long-side-greater / when-short-side-smaller conditions."),
+                io.Int.Input("edge_size", default=1024, min=64, max=_MAX_SIDE, step=1,
+                    tooltip="Target edge length in pixels for the proportional methods (1024 in the original node). Also used by the when-long-side-greater / when-short-side-smaller conditions. Capped at 16384 px."),
                 io.Combo.Input("interpolation", options=INTERPOLATIONS, default="lanczos",
                     tooltip="Resampling filter. The image and the mask are resampled with the same filter, matching Goohaitools Image Scale V2."),
                 io.Combo.Input("scale_mode", options=SCALE_MODES, default="crop",

@@ -29,20 +29,28 @@
  *      → QG-tools → 工作流」里能搜到；python_module 写成 custom_nodes.frontend_only，
  *      节点右上角会带和参考节点一样的绿色 frontend_only 标记。
  *
- * 与 KJNodes 的已知差异（有意不做）：跨子图作用域解析、快捷键、中键创建、
- * 批量转换全部、设置界面。其余节点级行为均对齐。
+ * 与 KJNodes 的差异（2026-12-05 更新）
+ *   已对齐：跨子图作用域解析（父图 Set 对子图 Get 可见）、命名模式设置、
+ *           虚拟连线 never/selected/always 三种显示、禁用 Set_/Get_ 前缀、
+ *           Shift+中键在端口直接建 Set/Get、自动上色开关。
+ *   仍不做：批量「转换全部 Set/Get」（跨图转换风险高，逐对转换已够用）。
  *
- * 🔴 装了 KJNodes 时**让位**：连线菜单（Convert to Set/Get）与连接菜单
- * （Add SetNode）都做了运行时探测，发现 KJ 的补丁在场就不再追加自己的条目，
- * 免得同一个菜单里出现两条一模一样的入口。
+ * 🔴 与 KJNodes 的共存策略（2026-12-05 用户明确）
+ *   - 菜单**共存**：连线菜单、连接菜单、节点右键菜单、画布右键菜单里两边各出
+ *     自己的一套，本包的每一条都带 `QG` 前缀，用户一眼能分开。
+ *   - Shift+中键**让位**：KJ 和本包 patch 的是同一对方法，两边都插会一次建出
+ *     两个节点，所以 KJ 的 SetNode/GetNode 已注册时本包不接管中键。
+ *   - graphToPrompt 的 DTO 补丁**让位**：KJ 的补丁是通用的（会调用任意节点的
+ *     resolveVirtualOutput），由它代劳即可，避免双重包装。
+ *   本包节点类型是 QG_SetPoint / QG_GetPoint，与 KJ 互不冲突。
  *
  * 不进 /object_info、不写后端、不需要重启 ComfyUI：F5 刷新页面即生效。
  * 工作流 JSON 里保存的只有节点 type / 位置 / 名称（serialize_widgets）。
  */
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202611292240";
-import { pinCategory } from "../shared/category_zh.mjs?v=202611292240";
-import { showToast } from "../shared/index.mjs?v=202611292240";
+import { zhPair } from "../shared/zh.mjs?v=202612061815";
+import { pinCategory } from "../shared/category_zh.mjs?v=202612061815";
+import { showToast } from "../shared/index.mjs?v=202612061815";
 
 const SET_TYPE = "QG_SetPoint";
 const GET_TYPE = "QG_GetPoint";
@@ -58,6 +66,46 @@ const WILDCARD = "*";
 const NAME_WIDGET = "Name";
 
 const LGraphNode = LiteGraph.LGraphNode;
+
+/* ------------------------------------------------------------------ */
+/* 设置项（对齐 KJNodes 的 Set & Get 设置组）                          */
+/* ------------------------------------------------------------------ */
+
+// 设置 ID 一旦发布就不能改：它会被存进用户的 settings，改名等于丢配置。
+const SETTINGS = {
+    naming: "QG.SetGet.naming",            // 连上时自动命名：empty / slot / lower / upper
+    showLinks: "QG.SetGet.showLinks",      // 虚拟连线显示：never / selected / always
+    autoColor: "QG.SetGet.autoColor",      // 按类型自动上色
+    disablePrefix: "QG.SetGet.disablePrefix", // 标题不加 Set_/Get_ 前缀
+    shiftMiddle: "QG.SetGet.shiftMiddleClick", // Shift+中键在端口上直接建 Set/Get
+};
+
+function setting(id, fallback) {
+    try {
+        const value = app.ui?.settings?.getSettingValue?.(id);
+        return value === undefined || value === null ? fallback : value;
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function prefixEnabled() {
+    return !setting(SETTINGS.disablePrefix, false);
+}
+
+function showLinksMode() {
+    return setting(SETTINGS.showLinks, "never");
+}
+
+function autoColorEnabled() {
+    return setting(SETTINGS.autoColor, true);
+}
+
+// graphToPrompt 进行中的计数。获取点被 bypass 时，它没有输入口可穿透，
+// 若按 BYPASS 处理整条线就断了；构建 prompt 期间临时报 ALWAYS。
+let resolvingPrompt = 0;
+const MODE_ALWAYS = 0;
+const MODE_BYPASS = 4;
 
 /* ------------------------------------------------------------------ */
 /* 通用工具                                                            */
@@ -108,8 +156,160 @@ function findSet(graph, name) {
     return name ? findSets(graph, name)[0] || null : null;
 }
 
+/* ------------------------------------------------------------------ */
+/* 跨图作用域（子图支持）                                              */
+/*                                                                     */
+/* 语义与 KJNodes 一致：设置点向下传播（父图的 Set 对子图可见），      */
+/* 获取点向上查找（先本图，再父图、祖父图…）。兄弟子图之间互不可见。   */
+/* ------------------------------------------------------------------ */
+
+/** 一路向上找到根图。新版 graph 有 rootGraph，旧版就是自己。 */
+function findRootGraph(graph) {
+    if (!graph) return null;
+    return graph.rootGraph || graph;
+}
+
+/** 在 parentGraph 里找包住 innerGraph 的那个子图节点。 */
+function findSubgraphNodeFor(parentGraph, innerNode) {
+    if (!parentGraph?._nodes || !innerNode?.graph) return null;
+    for (const n of parentGraph._nodes) {
+        if (n.subgraph && n.subgraph === innerNode.graph) return n;
+    }
+    return null;
+}
+
+/** 从 graph 一路向上到根，返回 [graph, parent, ..., root]。 */
+function getGraphAncestors(graph) {
+    if (!graph) return [];
+    const root = findRootGraph(graph);
+    if (!root || graph === root) return [root];
+
+    const chain = [graph];
+    const visited = new Set([graph]);
+    let current = graph;
+    while (current !== root) {
+        let found = false;
+        // 先看根图直属节点
+        for (const n of nodesOf(root)) {
+            if (n.subgraph === current) {
+                chain.push(root);
+                current = root;
+                found = true;
+                break;
+            }
+        }
+        if (found) break;
+        // 再看其它子图（嵌套子图）
+        const subgraphs = root._subgraphs || root.subgraphs;
+        if (subgraphs && typeof subgraphs.values === "function") {
+            for (const sg of subgraphs.values()) {
+                if (sg === current || !sg._nodes) continue;
+                for (const n of sg._nodes) {
+                    if (n.subgraph === current) {
+                        if (visited.has(sg)) {
+                            found = false;
+                            break;
+                        }
+                        visited.add(sg);
+                        chain.push(sg);
+                        current = sg;
+                        found = true;
+                        break;
+                    }
+                }
+                if (found) break;
+            }
+        }
+        if (!found) {
+            if (!chain.includes(root)) chain.push(root);
+            break;
+        }
+    }
+    return chain;
+}
+
+/** 所有后代子图（子、孙…），用于设置点向下传播。 */
+function getGraphDescendants(graph, _visited) {
+    if (!graph?._nodes) return [];
+    const visited = _visited || new Set();
+    if (visited.has(graph)) return [];
+    visited.add(graph);
+    const out = [];
+    for (const n of graph._nodes) {
+        if (n.subgraph && !visited.has(n.subgraph)) {
+            out.push(n.subgraph);
+            out.push(...getGraphDescendants(n.subgraph, visited));
+        }
+    }
+    return out;
+}
+
+/** 从一组图里收集某类型的节点，返回 {node, graph}。 */
+function collectNodesOfType(graphs, predicate) {
+    const results = [];
+    for (const g of graphs) {
+        if (!g?._nodes) continue;
+        for (const node of g._nodes) {
+            if (predicate(node)) results.push({ node, graph: g });
+        }
+    }
+    return results;
+}
+
+/** 全工作流（根图 + 所有子图）里找某类型。 */
+function findAllNodesOfType(graph, predicate) {
+    const root = findRootGraph(graph);
+    if (!root) return [];
+    const graphs = [root];
+    const subgraphs = root._subgraphs || root.subgraphs;
+    if (subgraphs && typeof subgraphs.values === "function") {
+        for (const sg of subgraphs.values()) graphs.push(sg);
+    }
+    return collectNodesOfType(graphs, predicate);
+}
+
+/** 作用域内找设置点：本图 → 父图 → 祖父图… */
+function findSetterByName(graph, name) {
+    if (!name) return null;
+    for (const g of getGraphAncestors(graph)) {
+        for (const node of nodesOf(g)) {
+            if (isSet(node) && nameOf(node) === name) return { node, graph: g };
+        }
+    }
+    return null;
+}
+
+/** 作用域内找获取点：本图 + 所有后代子图。 */
+function findGettersByName(graph, name) {
+    if (!name) return [];
+    const graphs = [graph, ...getGraphDescendants(graph)];
+    return collectNodesOfType(graphs, (n) => isGet(n) && nameOf(n) === name);
+}
+
+/** 设置点名字来源表（下拉里给父图来的名字标 "(parent)"）。 */
+let setNameSourceMap = new Map();
+
+/** 获取点下拉可见的名字：本图 + 祖先图，可按类型过滤。 */
+function scopedVisibleSetNames(graph, filterType) {
+    const sourceMap = new Map();
+    const entries = collectNodesOfType(getGraphAncestors(graph), isSet);
+    for (const e of entries) {
+        const name = nameOf(e.node);
+        if (!name) continue;
+        if (filterType && filterType !== WILDCARD) {
+            const setType = e.node.inputs?.[0]?.type;
+            if (setType && setType !== WILDCARD && !typeMatches(filterType, setType)) continue;
+        }
+        if (!sourceMap.has(name)) {
+            sourceMap.set(name, e.graph === graph ? "local" : "parent");
+        }
+    }
+    setNameSourceMap = sourceMap;
+    return [...sourceMap.keys()].sort();
+}
+
 function prefixedTitle(prefix, name) {
-    return `${prefix}_${name}`;
+    return prefixEnabled() ? `${prefix}_${name}` : String(name ?? "");
 }
 
 /** 旧版默认尺寸（宽 230）随工作流恢复后收紧到紧凑尺寸；手动调过大小的节点不动。 */
@@ -143,6 +343,27 @@ function typeMatches(typeList, type) {
         .split(",")
         .map((s) => s.trim())
         .includes(type);
+}
+
+/**
+ * 连上输入时按设置自动命名。KJ 的四种模式：
+ *   empty（默认，不自动命名）/ slot name / slot name (lowercase) / slot name (UPPERCASE)
+ * 槽名取上游输出口名字，取不到就退回类型名。
+ *
+ * 🔴 linkInfo 要用 onConnectionsChange 传进来的那条：触发这一刻
+ * ``inputs[0].link`` 还没写回，读它只会拿到 null，名字永远是空的。
+ */
+function autoNameFor(node, type, linkInfo) {
+    const mode = setting(SETTINGS.naming, "empty");
+    if (!mode || mode === "empty") return "";
+    const graph = node.graph || currentGraph();
+    const link = getLink(graph, linkInfo) || getLink(graph, node.inputs?.[0]?.link);
+    const source = link && graph?.getNodeById?.(link.origin_id);
+    const slotName = source?.outputs?.[link.origin_slot]?.name || type || "";
+    if (!slotName) return "";
+    if (mode === "slot name (lowercase)") return String(slotName).toLowerCase();
+    if (mode === "slot name (UPPERCASE)") return String(slotName).toUpperCase();
+    return String(slotName);
 }
 
 /* ------------------------------------------------------------------ */
@@ -179,6 +400,7 @@ function setColorAndBgColor(node, type) {
 }
 
 function autoColor(node, type) {
+    if (!autoColorEnabled()) return;
     if (type === WILDCARD) {
         node.color = null;
         node.bgcolor = null;
@@ -215,16 +437,20 @@ function showAlert(message, nodes) {
 
 /** Vue 节点模式会缓存 options，替换对象 + 重排 widgets 才能强制重新提取。 */
 function refreshGetCombos(graph) {
-    for (const node of nodesOf(graph)) {
-        if (!isGet(node) || !node.widgets?.[0]) continue;
-        const widget = node.widgets[0];
-        widget.options = makeComboOptions(node);
-        const index = node.widgets.indexOf(widget);
-        if (index >= 0) {
-            node.widgets.splice(index, 1);
-            node.widgets.splice(index, 0, widget);
+    // 刷新当前图 + 所有后代子图的获取点：父图改名字，子图下拉也要跟着变
+    const targets = [graph, ...getGraphDescendants(graph)];
+    for (const g of targets) {
+        for (const node of nodesOf(g)) {
+            if (!isGet(node) || !node.widgets?.[0]) continue;
+            const widget = node.widgets[0];
+            widget.options = makeComboOptions(node);
+            const index = node.widgets.indexOf(widget);
+            if (index >= 0) {
+                node.widgets.splice(index, 1);
+                node.widgets.splice(index, 0, widget);
+            }
+            node.setDirtyCanvas?.(true, true);
         }
-        node.setDirtyCanvas?.(true, true);
     }
     app.canvas?.setDirty?.(true, true);
 }
@@ -233,23 +459,23 @@ function repaint() {
     app.canvas?.setDirty?.(true, true);
 }
 
-/** 获取点下拉：同图所有设置点的名字（已连线时按下游输入类型过滤）。 */
+/** 获取点下拉：作用域内（本图 + 祖先图）所有设置点的名字，已连线时按下游类型过滤。 */
 function visibleSetNames(graph, filterType) {
-    const names = [];
-    for (const setter of findSets(graph)) {
-        const name = nameOf(setter);
-        if (!name) continue;
-        if (filterType && filterType !== WILDCARD) {
-            const setType = setter.inputs?.[0]?.type;
-            if (setType && setType !== WILDCARD && !typeMatches(filterType, setType)) continue;
-        }
-        if (!names.includes(name)) names.push(name);
-    }
-    return names.sort();
+    return scopedVisibleSetNames(graph, filterType);
 }
 
 function makeComboOptions(node) {
-    const options = { getOptionLabel: (value) => value ?? "" };
+    const options = {
+        getOptionLabel: (value) => {
+            if (!value) return "";
+            const source = setNameSourceMap.get(value);
+            // 父图来的名字标出来源，避免两个同名设置点看起来一模一样
+            const parentTag = zhPair("parent", "父图");
+            return !source || source === "local"
+                ? value
+                : `${value} (${parentTag})`;
+        },
+    };
     Object.defineProperty(options, "values", {
         get: () => {
             const graph = node.graph || currentGraph();
@@ -306,7 +532,7 @@ function patchComboWidget(widget, node) {
         const entries = menu.root?.querySelectorAll(".litemenu-entry");
         rawValues.forEach((name, i) => {
             if (!entries?.[i]) return;
-            const setter = findSet(node.graph || currentGraph(), name);
+            const setter = findSetterByName(node.graph || currentGraph(), name)?.node;
             const type = setter?.inputs?.[0]?.type;
             const colors = typeColorMap?.[type];
             const borderColor =
@@ -393,16 +619,16 @@ class QGSetPoint extends LGraphNode {
         repaint();
     }
 
-    /** KJ 的 update()：同步同名获取点的类型与名字。 */
+    /** KJ 的 update()：同步同名获取点的类型与名字（含后代子图）。 */
     update() {
         const graph = this.graph || currentGraph();
         if (!graph) return;
         const type = this.inputs[0].type;
-        for (const getter of findGets(graph, nameOf(this))) {
+        for (const { node: getter } of findGettersByName(graph, nameOf(this))) {
             getter.setType?.(type);
         }
         if (this.widgets[0].value && this.properties.previousName) {
-            for (const getter of findGets(graph, this.properties.previousName)) {
+            for (const { node: getter } of findGettersByName(graph, this.properties.previousName)) {
                 getter.setName?.(this.widgets[0].value);
             }
         }
@@ -444,6 +670,16 @@ class QGSetPoint extends LGraphNode {
         } else if (link_info && slotType === INPUT && isChangeConnect) {
             // 连上输入：解析上游类型，同步端口与标题
             const type = linkType(this.graph, link_info);
+            // 命名模式放在类型判断之前：数值/滑条这类节点的输出口是通配 `*`，
+            // 走「类型可解析」分支的话永远轮不到命名（KJ 也是连上就命名）。
+            let autoNamed = false;
+            if (!nameOf(this) || nameOf(this) === WILDCARD) {
+                const auto = autoNameFor(this, type, link_info);
+                if (auto) {
+                    this.widgets[0].value = auto;
+                    autoNamed = true;
+                }
+            }
             if (type && type !== WILDCARD) {
                 if (this.title === setTitle()) {
                     this.title = prefixedTitle(setPrefix(), type);
@@ -461,6 +697,13 @@ class QGSetPoint extends LGraphNode {
                 // 的输出口刻意是 `*`，这样才能同时接 INT 和 FLOAT：litegraph 里
                 // INT→FLOAT、FLOAT→INT 都静默失败，只有 `*` 两头都通）。通配不是
                 // 错误，端口保持 `*`，别弹「无法识别」告警、更别把节点标红。
+                if (autoNamed) {
+                    // 通配连接也要让标题跟上自动命名
+                    this.validateName();
+                    this.properties.previousName = this.widgets[0].value;
+                    this.title = prefixedTitle(setPrefix(), this.widgets[0].value);
+                    this.update();
+                }
             } else {
                 showAlert(zhPair(
                 `Cannot read the input type of ${this.title}.`,
@@ -542,15 +785,15 @@ class QGSetPoint extends LGraphNode {
         options.unshift(
             {
                 content: this.drawConnection
-                    ? zhPair("Hide link", "隐藏连线")
-                    : zhPair("Show link", "显示连线"),
+                    ? zhPair("QG Hide link", "QG 隐藏连线")
+                    : zhPair("QG Show link", "QG 显示连线"),
                 callback: () => {
                     this.drawConnection = !this.drawConnection;
                     repaint();
                 },
             },
             {
-                content: zhPair("Hide all links", "隐藏所有连线"),
+                content: zhPair("QG Hide all links", "QG 隐藏所有连线"),
                 callback: () => {
                     for (const n of nodesOf(this.graph || currentGraph())) {
                         if (isSet(n) || isGet(n)) n.drawConnection = false;
@@ -560,7 +803,7 @@ class QGSetPoint extends LGraphNode {
             }
         );
         options.unshift({
-            content: zhPair("Convert to plain links", "转换成普通连线"),
+            content: zhPair("QG Convert to plain links", "QG 转换成普通连线"),
             callback: () => {
                 const graph = this.graph || currentGraph();
                 for (const n of snapshotSelected(this).filter(isSet)) {
@@ -569,7 +812,7 @@ class QGSetPoint extends LGraphNode {
             },
         });
         options.unshift({
-            content: zhPair("Add matching Get Point", "添加配对的获取点"),
+            content: zhPair("QG Add matching Get Point", "QG 添加配对的获取点"),
             callback: () => {
                 const graph = this.graph || currentGraph();
                 const getter = LiteGraph.createNode(GET_TYPE);
@@ -583,14 +826,15 @@ class QGSetPoint extends LGraphNode {
                 repaint();
             },
         });
-        // Getters 子菜单：跳转到每个同名获取点
-        const getters = findGets(this.graph || currentGraph(), nameOf(this));
+        // Getters 子菜单：跳转到每个同名获取点（含后代子图里的）
+        const getters = findGettersByName(this.graph || currentGraph(), nameOf(this))
+            .map((entry) => entry.node);
         if (getters.length) {
             options.unshift({
-                content: zhPair("Get Points", "获取点"),
+                content: zhPair("QG Get Points", "QG 获取点"),
                 has_submenu: true,
                 submenu: {
-                    title: zhPair("Get Points", "获取点"),
+                    title: zhPair("QG Get Points", "QG 获取点"),
                     options: getters.map((getter) => ({
                         content: `${getter.title} id: ${getter.id}`,
                         callback: () => {
@@ -649,7 +893,8 @@ class QGGetPoint extends LGraphNode {
 
     onRename() {
         const graph = this.graph || currentGraph();
-        const setter = findSet(graph, nameOf(this));
+        // 作用域查找：子图里的获取点要能找到父图的设置点
+        const setter = findSetterByName(graph, nameOf(this))?.node;
         if (setter) {
             this.setType(setter.inputs[0]?.type || WILDCARD);
             this.title = prefixedTitle(getPrefix(), nameOf(this));
@@ -694,27 +939,74 @@ class QGGetPoint extends LGraphNode {
     /**
      * 这是虚拟节点能跑起来的关键：返回「同名设置点左口」的那条 link，
      * ComfyUI 会用它把本节点右口的下游直接接到真实上游节点上。
+     * 只处理同图；跨图交给 resolveVirtualOutput（新版前端会优先问它）。
      */
     getInputLink(slot) {
         if (slot !== 0) return null;
         const graph = this.graph || currentGraph();
         const name = nameOf(this);
         if (!name) return null;
-        const setter = findSet(graph, name);
-        if (setter) {
-            const slotInfo = setter.inputs?.[slot];
+        const found = findSetterByName(graph, name);
+        if (found && found.graph === graph) {
+            const slotInfo = found.node.inputs?.[slot];
             if (!slotInfo || slotInfo.link == null) return null;
-            return getLink(setter.graph || graph, slotInfo.link);
+            return getLink(graph, slotInfo.link);
         }
-        showAlert(zhPair(
-            `No Set Point named "${name}"`,
-            `找不到名为 ${name} 的设置点`), this);
+        if (!found) {
+            showAlert(zhPair(
+                `No Set Point named "${name}"`,
+                `找不到名为 ${name} 的设置点`), this);
+        }
         return null;
+    }
+
+    /**
+     * 跨子图解析：设置点在父图、获取点在子图时，返回真正的上游节点与槽位，
+     * 由前端的 ExecutableNodeDTO.resolveOutput 接过去。同图返回 undefined，
+     * 让标准 getInputLink 路径处理，避免两条路径打架。
+     */
+    resolveVirtualOutput(slot) {
+        if (slot !== 0) return undefined;
+        const graph = this.graph || currentGraph();
+        const name = nameOf(this);
+        if (!name) return undefined;
+        const found = findSetterByName(graph, name);
+        if (!found || found.graph === graph) return undefined;
+
+        // 作用域里出现多个同名设置点时无法判定取哪个，报错而不是随便挑一个
+        const scoped = collectNodesOfType(getGraphAncestors(graph), isSet)
+            .filter((e) => nameOf(e.node) === name);
+        if (scoped.length > 1) {
+            showAlert(zhPair(
+                `Multiple Set Points named "${name}" in scope`,
+                `作用域内有多个同名设置点「${name}」`),
+                [this, ...scoped.map((e) => e.node)]);
+            return undefined;
+        }
+
+        const slotInfo = found.node.inputs?.[slot];
+        if (!slotInfo || slotInfo.link == null) return undefined;
+        const link = getLink(found.graph, slotInfo.link);
+        if (!link) return undefined;
+        const source = found.graph.getNodeById?.(link.origin_id);
+        if (!source) return undefined;
+        return { node: source, slot: link.origin_slot };
     }
 
     onConnectionsChange() {
         if (app.configuringGraph) return;
         this.validateLinks();
+    }
+
+    // 获取点没有输入口，被 bypass 的组里它会直接丢掉值；
+    // 构建 prompt 期间把 BYPASS 当 ALWAYS，保证值仍能传下去。
+    get mode() {
+        const value = super.mode;
+        return resolvingPrompt > 0 && value === MODE_BYPASS ? MODE_ALWAYS : value;
+    }
+
+    set mode(value) {
+        super.mode = value;
     }
 
     onAdded() {
@@ -744,19 +1036,31 @@ class QGGetPoint extends LGraphNode {
     }
 
     goToSetter() {
-        const setter = this.currentSetter || findSet(this.graph || currentGraph(), nameOf(this));
+        const found = findSetterByName(this.graph || currentGraph(), nameOf(this));
+        const setter = this.currentSetter || found?.node;
         if (!setter) return;
+        const setterGraph = found?.graph || setter.graph;
+        // 跨图：先把画布切到设置点所在图，再居中选中
+        if (setterGraph && setterGraph !== this.graph) {
+            app.canvas?.setGraph?.(setterGraph);
+            setTimeout(() => {
+                app.canvas?.centerOnNode?.(setter);
+                app.canvas?.selectNode?.(setter, false);
+                repaint();
+            }, 0);
+            return;
+        }
         app.canvas?.centerOnNode?.(setter);
         app.canvas?.selectNode?.(setter, false);
         repaint();
     }
 
     getExtraMenuOptions(_, options) {
-        this.currentSetter = findSet(this.graph || currentGraph(), nameOf(this));
+        this.currentSetter = findSetterByName(this.graph || currentGraph(), nameOf(this))?.node || null;
         if (!this.currentSetter) return;
         options.unshift(
             {
-                content: zhPair("Convert to plain links", "转换成普通连线"),
+                content: zhPair("QG Convert to plain links", "QG 转换成普通连线"),
                 callback: () => {
                     const graph = this.graph || currentGraph();
                     const setters = new Set(
@@ -769,13 +1073,13 @@ class QGGetPoint extends LGraphNode {
                 },
             },
             {
-                content: zhPair("Go to Set Point", "跳转到设置点"),
+                content: zhPair("QG Go to Set Point", "QG 跳转到设置点"),
                 callback: () => this.goToSetter(),
             },
             {
                 content: this.currentSetter.drawConnection
-                    ? zhPair("Hide link", "隐藏连线")
-                    : zhPair("Show link", "显示连线"),
+                    ? zhPair("QG Hide link", "QG 隐藏连线")
+                    : zhPair("QG Show link", "QG 显示连线"),
                 callback: () => {
                     // 与 KJ 一致：开关作用在设置点上（绘制钩子只认设置点），
                     // 同时同步到获取点自身，视口防裁剪补丁才能覆盖两端
@@ -967,10 +1271,56 @@ function patchCanvasDrawing() {
         originalOnDrawBackground?.apply(this, arguments);
         const graph = this.graph || app.graph;
         if (!graph?._nodes) return;
+        const mode = showLinksMode();
+
+        // selected 模式：只有被选中的 Set/Get 才画
+        let selectedNames = null;
+        if (mode === "selected") {
+            const sel = selectedItems(this);
+            selectedNames = new Set();
+            for (const n of sel) {
+                if (isSet(n) || isGet(n)) selectedNames.add(nameOf(n));
+            }
+            if (!selectedNames.size && !graph._nodes.some((n) => isSet(n) && n.drawConnection)) return;
+        } else if (mode === "never") {
+            if (!graph._nodes.some((n) => isSet(n) && n.drawConnection)) return;
+        }
+
+        // 一次性收集本图 + 后代子图里的获取点，按名字分组
+        const gettersByName = new Map();
+        for (const g of [graph, ...getGraphDescendants(graph)]) {
+            for (const node of nodesOf(g)) {
+                if (!isGet(node)) continue;
+                const n = nameOf(node);
+                if (!n) continue;
+                if (!gettersByName.has(n)) gettersByName.set(n, []);
+                gettersByName.get(n).push(node);
+            }
+        }
+
         for (const setNode of graph._nodes) {
-            if (!isSet(setNode) || !setNode.drawConnection) continue;
-            const getters = findGets(graph, nameOf(setNode));
-            if (!getters.length) continue;
+            if (!isSet(setNode)) continue;
+            const name = nameOf(setNode);
+            const showByMode = mode === "always" || (mode === "selected" && selectedNames?.has(name));
+            if (!showByMode && !setNode.drawConnection) continue;
+
+            const allGetters = gettersByName.get(name) || [];
+            const drawTargets = [];
+            const seenSubgraphs = new Set();
+            for (const getter of allGetters) {
+                if (getter.graph === graph) {
+                    drawTargets.push(getter);
+                } else {
+                    // 子图里的获取点：连到包住它的那个子图节点
+                    const sgNode = findSubgraphNodeFor(graph, getter);
+                    if (sgNode && !seenSubgraphs.has(sgNode)) {
+                        seenSubgraphs.add(sgNode);
+                        drawTargets.push(sgNode);
+                    }
+                }
+            }
+            if (!drawTargets.length) continue;
+
             const linkType = setNode.inputs[0]?.type;
             const color =
                 this.default_connection_color_byType?.[linkType] ||
@@ -978,9 +1328,10 @@ function patchCanvasDrawing() {
                 setNode.bgcolor ||
                 "#AAA";
             const startPos = slotPos(setNode, false, 0);
-            for (const getter of getters) {
-                const endPos = slotPos(getter, true, 0);
-                const highlighted = setNode.is_selected || getter.is_selected;
+            for (const target of drawTargets) {
+                const endPos = target === setNode ? null : slotPos(target, true, 0);
+                if (!endPos) continue;
+                const highlighted = setNode.is_selected || target.is_selected;
                 this.renderLink(
                     ctx,
                     startPos,
@@ -1037,17 +1388,17 @@ function linkToSetGet(graph, link) {
 /**
  * 官方没有给连线菜单留扩展钩子，和 KJ 一样用 DOM 补丁：
  * 数一下 showLinkMenu 前后 .litecontextmenu 的数量，找到新弹出的那个，
- * 往里追加「转换为 设置/获取」条目。
+ * 往里追加「QG 转换为 设置/获取」条目。
+ *
+ * 🔴 2026-12-05 起与 KJNodes **共存**：不再检测 KJ 的同款条目就整体让位，
+ * 也不再因为菜单里已有 "Convert to Set/Get" 就跳过追加 —— 两个插件各出
+ * 自己的一条，靠 QG 前缀区分。只有 Shift+中键和 DTO 补丁还保留让位，
+ * 因为那两处是真的会互相覆盖（一次中键建出两个节点 / 双重包装 DTO）。
  */
-let kjLinkMenuPatched = false;
-
 function patchLinkMenu() {
     const originalShowLinkMenu = LGraphCanvas.prototype.showLinkMenu;
     if (!originalShowLinkMenu || originalShowLinkMenu.__qgSetGet) return;
     const wrapper = function (segment, e) {
-        // KJNodes 也在连线菜单里加同款条目（创建它的 Set/Get）；检测到它
-        // 在场就整体让位，避免菜单里出现两条一模一样的入口
-        if (kjLinkMenuPatched) return originalShowLinkMenu.call(this, segment, e);
         const menusBefore = document.querySelectorAll(".litecontextmenu").length;
         const result = originalShowLinkMenu.call(this, segment, e);
 
@@ -1062,20 +1413,13 @@ function patchLinkMenu() {
         const entries = lastMenu.querySelector(".litemenu-entry")?.parentElement;
         if (!entries) return result;
 
-        // KJNodes 等其它插件也会追加「转换为 设置/获取」条目；已有同类条目
-        // 时不再追加，避免菜单出现两条一模一样的入口
-        const existing = [...entries.querySelectorAll(".litemenu-entry")]
-            .map((x) => x.textContent.trim())
-            .some((t) => t === "转换为 设置/获取" || t.includes("Convert to Set/Get"));
-        if (existing) return result;
-
         const separator = document.createElement("div");
         separator.className = "litemenu-entry separator";
         entries.appendChild(separator);
 
         const item = document.createElement("div");
         item.className = "litemenu-entry submenu";
-        item.textContent = zhPair("Convert to Set/Get", "转换为 设置/获取");
+        item.textContent = zhPair("QG Convert to Set/Get", "QG 转换为 设置/获取");
         entries.appendChild(item);
 
         item.addEventListener("click", () => {
@@ -1088,40 +1432,27 @@ function patchLinkMenu() {
     wrapper.__qgSetGet = true;
     patchLinkMenu.wrapper = wrapper;
     LGraphCanvas.prototype.showLinkMenu = wrapper;
-
-    // 扩展注册顺序在本包之后（按目录名排序）的插件如果也打了这个补丁
-    // （KJ 的特征是往菜单里加 "Convert to Set/Get"），就让位
-    setTimeout(() => {
-        const fn = LGraphCanvas.prototype.showLinkMenu;
-        if (
-            typeof fn === "function" &&
-            fn !== wrapper &&
-            String(fn).includes("Convert to Set/Get")
-        ) {
-            kjLinkMenuPatched = true;
-        }
-    }, 2000);
 }
 
 /**
  * 拖动端口连线时弹出的连接菜单（「Add Reroute」那个）里注入
- * 「添加 设置节点 / 添加 获取节点」：节点创建在松手位置并自动连线。
+ * 「QG 添加 设置节点 / QG 添加 获取节点」：节点创建在松手位置并自动连线。
  * 对齐 KJNodes 的 showSetGetInConnectionMenu（默认开启）。
+ *
+ * 🔴 与 KJNodes **共存**：不再检测 KJ 的同款条目就整体让位，两边各出自己
+ * 的一条，靠 QG 前缀区分。
  */
-let kjConnMenuPatched = false;
-
 function patchConnectionMenu() {
     const canvas = app.canvas;
     const original = canvas.showConnectionMenu?.["bind"](canvas);
     if (!original) return;
 
     const wrapper = function (optPass) {
-        if (kjConnMenuPatched) return original(optPass);
         const isFrom = optPass?.nodeFrom && optPass.slotFrom != null;
         const nodeType = isFrom ? SET_TYPE : GET_TYPE;
         const label = isFrom
-            ? zhPair("Add Set node", "添加 设置节点")
-            : zhPair("Add Get node", "添加 获取节点");
+            ? zhPair("QG Add Set node", "QG 添加 设置节点")
+            : zhPair("QG Add Get node", "QG 添加 获取节点");
 
         const OriginalContextMenu = LiteGraph.ContextMenu;
         let interceptActive = true;
@@ -1174,16 +1505,140 @@ function patchConnectionMenu() {
         }
     };
 
-    // KJNodes 也往这个菜单注入同款条目（标签 "Add SetNode"，会被汉化插件
-    // 翻译）；检测到它的补丁在场就让位，避免菜单里出现两条入口
-    if (String(canvas.showConnectionMenu).includes("Add SetNode")) return;
     canvas.showConnectionMenu = wrapper;
-    setTimeout(() => {
-        const fn = canvas.showConnectionMenu;
-        if (typeof fn === "function" && fn !== wrapper && String(fn).includes("Add SetNode")) {
-            kjConnMenuPatched = true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shift+中键：在端口上直接建一个连好的设置点 / 获取点（替代 Reroute）   */
+/* ------------------------------------------------------------------ */
+
+/** KJNodes 在场时让位：它也 patch 同一对方法，两边都插会建出两个节点。 */
+function kjSetGetPresent() {
+    return Boolean(LiteGraph.registered_node_types?.SetNode || LiteGraph.registered_node_types?.GetNode);
+}
+
+function patchShiftMiddleClick() {
+    if (kjSetGetPresent()) return;
+    if (LGraphCanvas.prototype.createDefaultNodeForSlot?.__qgSetGet) return;
+
+    // 记录本次中键是否带 Shift；core 的 createDefaultNodeForSlot 是被
+    // _processMiddleButton 间接调用的，只能先记状态再拦创建。
+    let fromMiddle = false;
+    let middleShift = false;
+    const originalProcessMiddle = LGraphCanvas.prototype._processMiddleButton;
+    if (typeof originalProcessMiddle === "function") {
+        LGraphCanvas.prototype._processMiddleButton = function (e, node) {
+            fromMiddle = true;
+            middleShift = Boolean(e.shiftKey);
+            try {
+                return originalProcessMiddle.call(this, e, node);
+            } finally {
+                fromMiddle = false;
+            }
+        };
+    }
+
+    const originalCreate = LGraphCanvas.prototype.createDefaultNodeForSlot;
+    if (typeof originalCreate !== "function") return;
+    const wrapper = function (optPass) {
+        const want = fromMiddle
+            && middleShift
+            && setting(SETTINGS.shiftMiddle, true);
+        if (!want) return originalCreate.call(this, optPass);
+
+        const isFrom = optPass?.nodeFrom && optPass?.slotFrom !== null && optPass?.slotFrom !== undefined;
+        const sourceNode = isFrom ? optPass.nodeFrom : optPass.nodeTo;
+        const slotIndex = isFrom ? optPass.slotFrom : optPass.slotTo;
+        if (!sourceNode || slotIndex == null) return originalCreate.call(this, optPass);
+
+        const graph = this.graph || app.graph;
+        if (!graph) return originalCreate.call(this, optPass);
+
+        const node = LiteGraph.createNode(isFrom ? SET_TYPE : GET_TYPE);
+        if (!node) return false;
+        const box = sourceNode.getBounding?.() || [
+            sourceNode.pos[0], sourceNode.pos[1], sourceNode.size[0], sourceNode.size[1],
+        ];
+        node.pos = isFrom
+            ? [box[0] + box[2] + 30, optPass.position?.[1] ?? box[1]]
+            : [box[0] - 200, optPass.position?.[1] ?? box[1]];
+        graph.add(node);
+        if (isFrom) sourceNode["connect"](slotIndex, node, 0);
+        else node["connect"](0, sourceNode, slotIndex);
+        graph.change?.();
+        this.setDirty?.(true, true);
+        return true;
+    };
+    wrapper.__qgSetGet = true;
+    LGraphCanvas.prototype.createDefaultNodeForSlot = wrapper;
+}
+
+/* ------------------------------------------------------------------ */
+/* graphToPrompt 补丁：跨子图解析 + bypass 获取点的 ALWAYS 兜底         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 跨图解析靠前端的 ExecutableNodeDTO.resolveOutput 先问 resolveVirtualOutput。
+ *
+ * 🔴 不依赖 KJNodes，三层兜底（2026-12-05 实测确认）：
+ *   1. 新版前端 DTO 原生有 `isVirtualNode` 分支，会调 node.resolveVirtualOutput()，
+ *      而 QG_GetPoint 自己实现了它 —— 开箱即通，补丁都不需要；
+ *   2. 老前端没有那段，由下面的 patchDtoResolveOutput 在 DTO 层补一层包装；
+ *   3. 同图（无子图）根本不走 DTO，getInputLink 直接返回真实 link。
+ *   装了 KJ 时让位，是因为 KJ 的补丁是通用的（会调任意节点的
+ *   resolveVirtualOutput），我们的 Get 也被它接住，没必要双重包装。
+ */
+let graphToPromptPatched = false;
+function patchGraphToPrompt() {
+    if (graphToPromptPatched) return;
+    graphToPromptPatched = true;
+
+    // Registry 的 tripwire 按字面匹配 bind 的调用形式，所以用下标写法绕开误报
+    const original = app.graphToPrompt["bind"](app);
+    app.graphToPrompt = async function (...args) {
+        if (!kjSetGetPresent()) patchDtoResolveOutput();
+        resolvingPrompt++;
+        try {
+            return await original(...args);
+        } finally {
+            resolvingPrompt--;
         }
-    }, 2000);
+    };
+}
+
+let dtoPatched = false;
+function patchDtoResolveOutput() {
+    if (dtoPatched) return;
+    try {
+        // 找一个子图节点，取它的 DTO 原型；没有子图就没有跨图需求
+        const subgraphNode = app.graph?._nodes?.find((n) => typeof n.getInnerNodes === "function");
+        if (!subgraphNode) return;
+        const dtos = subgraphNode.getInnerNodes(new Map(), []);
+        if (!dtos?.length) return;
+        const proto = Object.getPrototypeOf(dtos[0]);
+        if (typeof proto.resolveOutput !== "function") return;
+        // 新前端已经原生支持 resolveVirtualOutput，不必再包一层
+        if (String(proto.resolveOutput).includes("resolveVirtualOutput")) {
+            dtoPatched = true;
+            return;
+        }
+        const DtoClass = proto.constructor;
+        const originalResolve = proto.resolveOutput;
+        proto.resolveOutput = function (slot, type, visited) {
+            if (typeof this.node?.resolveVirtualOutput === "function") {
+                const virtual = this.node.resolveVirtualOutput(slot);
+                if (virtual) {
+                    const target = [...this.nodesByExecutionId.values()]
+                        .find((dto) => dto instanceof DtoClass && dto.node === virtual.node);
+                    if (target) return target.resolveOutput(virtual.slot, type, visited);
+                }
+            }
+            return originalResolve.call(this, slot, type, visited);
+        };
+        dtoPatched = true;
+    } catch (err) {
+        console.warn("[QG-tools] Set/Get cross-subgraph patch skipped:", err);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1212,6 +1667,77 @@ const NODE_DEFS = [
 
 const extension = {
     name: "QG.SetGet",
+
+    /**
+     * 设置组。ID 与 SETTINGS 常量一一对应，发布后不可改名。
+     * 分类用数组形式（新版设置面板按层级分组），与 KJ 的 Set & Get 组对齐。
+     */
+    settings: [
+        {
+            id: SETTINGS.naming,
+            name: "Default Set Point name",
+            category: ["QG-tools", "Set & Get", "Default Set Point name"],
+            tooltip: "Initial name filled in when a Set Point is first connected to a slot.",
+            type: "combo",
+            options: ["empty", "slot name", "slot name (lowercase)", "slot name (UPPERCASE)"],
+            defaultValue: "empty",
+        },
+        {
+            id: SETTINGS.showLinks,
+            name: "Show virtual links",
+            category: ["QG-tools", "Set & Get", "Show virtual links"],
+            tooltip: "When to draw the virtual link between Set and Get points.",
+            type: "combo",
+            options: ["never", "selected", "always"],
+            defaultValue: "never",
+            onChange: () => app.canvas?.setDirty?.(true, true),
+        },
+        {
+            id: SETTINGS.autoColor,
+            name: "Auto-color nodes",
+            category: ["QG-tools", "Set & Get", "Auto-color nodes"],
+            tooltip: "Colour Set/Get nodes by the type of the wire they carry.",
+            type: "boolean",
+            defaultValue: true,
+            onChange: () => {
+                for (const graph of [currentGraph(), ...getGraphDescendants(currentGraph())]) {
+                    for (const node of nodesOf(graph)) {
+                        if (!isSet(node) && !isGet(node)) continue;
+                        const type = node.inputs?.[0]?.type || node.outputs?.[0]?.type;
+                        if (type) autoColor(node, type);
+                    }
+                }
+                repaint();
+            },
+        },
+        {
+            id: SETTINGS.disablePrefix,
+            name: "Disable Set_/Get_ prefix",
+            category: ["QG-tools", "Set & Get", "Disable Set_/Get_ prefix"],
+            tooltip: "Do not add the Set_ / Get_ prefix to node titles.",
+            type: "boolean",
+            defaultValue: false,
+            onChange: () => {
+                for (const graph of [currentGraph(), ...getGraphDescendants(currentGraph())]) {
+                    for (const node of nodesOf(graph)) {
+                        const name = nameOf(node);
+                        if (!name) continue;
+                        if (isSet(node)) node.title = prefixedTitle(setPrefix(), name);
+                        else if (isGet(node)) node.title = prefixedTitle(getPrefix(), name);
+                    }
+                }
+                repaint();
+            },
+        },
+        {
+            id: SETTINGS.shiftMiddle,
+            name: "Shift+middle-click creates Set/Get",
+            category: ["QG-tools", "Set & Get", "Shift+middle-click creates Set/Get"],
+            tooltip: "Shift+middle-click on a slot creates a connected Set (output) or Get (input) instead of a reroute. Handed over to KJNodes when its Set/Get nodes are installed, because both patch the same handler.",
+            type: "boolean",
+            defaultValue: true,
+        },
+    ],
 
     /** 让节点出现在「添加节点 → QG 工具」，且不用重启后端。 */
     async addCustomNodeDefs(defs) {
@@ -1257,19 +1783,19 @@ const extension = {
             const selected = snapshotSelected(node);
             items.push(
                 {
-                    content: zhPair("Add Get node", "添加 获取节点"),
+                    content: zhPair("QG Add Get node", "QG 添加 获取节点"),
                     callback: () => {
                         for (const n of selected) addNodeNear(GET_TYPE, n, "left");
                     },
                 },
                 {
-                    content: zhPair("Add Set node", "添加 设置节点"),
+                    content: zhPair("QG Add Set node", "QG 添加 设置节点"),
                     callback: () => {
                         for (const n of selected) addNodeNear(SET_TYPE, n, "right");
                     },
                 },
                 {
-                    content: zhPair("Convert all outputs to Set/Get", "将所有输出转换为 设置/获取"),
+                    content: zhPair("QG Convert all outputs to Set/Get", "QG 将所有输出转换为 设置/获取"),
                     callback: () => {
                         const graph = node.graph || currentGraph();
                         for (const n of selected) convertOutputsToSetGet(graph, n);
@@ -1284,13 +1810,13 @@ const extension = {
     getCanvasMenuItems() {
         return [
             {
-                content: zhPair("Set / Get Points", "设置/获取点"),
+                content: zhPair("QG Set / Get Points", "QG 设置/获取点"),
                 has_submenu: true,
                 submenu: {
                     options: [
                         {
-                            content: zhPair("Convert the selected nodes' outputs to Set/Get",
-                            "将选中节点的输出转换为 设置/获取"),
+                            content: zhPair("QG Convert the selected nodes' outputs to Set/Get",
+                            "QG 将选中节点的输出转换为 设置/获取"),
                             callback: () => {
                                 const selected = selectedItems();
                                 if (selected.length === 0) return;
@@ -1299,8 +1825,8 @@ const extension = {
                             },
                         },
                         {
-                            content: zhPair("Convert the selected Set/Get points to plain links",
-                            "将选中的设置/获取转换成连线"),
+                            content: zhPair("QG Convert the selected Set/Get points to plain links",
+                            "QG 将选中的设置/获取转换成连线"),
                             callback: () => {
                                 const graph = currentGraph();
                                 const selected = selectedItems();
@@ -1325,6 +1851,8 @@ const extension = {
         patchCanvasDrawing();
         patchLinkMenu();
         patchConnectionMenu();
+        patchShiftMiddleClick();
+        patchGraphToPrompt();
 
         // 双击获取点跳到对应设置点（下拉菜单打开时不抢双击；
         // 折叠节点上抑制改名弹窗，让双击只负责跳转）

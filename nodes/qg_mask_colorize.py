@@ -188,9 +188,22 @@ class QGMaskColorize(io.ComfyNode):
             # 没接三元组才轮到「内置颜色 + 三个通道」：-1 的通道取预置分量。
             triple = mix_channels(COLOR_MAP.get(color_name, FALLBACK), r, g, b)
         # 直接把 (3,) 广播进混合，省掉一张整幅的纯色图。
+        # 🔴 只对 RGB 上色：RGBA 时 `color (3,) * mask` 会广播成 3 通道，
+        # 与 4 通道 image 相加直接 RuntimeError（2026-12-05 边界冒烟实测：
+        # "size of tensor a (4) must match the size of tensor b (3)"）。
+        # alpha 与其它多出来的通道原样保留，与 Levels / Smart Sharpen 同口径。
+        rgb = image[..., :3]
+        if rgb.shape[-1] == 2:
+            # 2 通道（灰度 + alpha 这类）没法靠广播凑出 3 分量：`(2,) + (3,)`
+            # 在最后一维对撞报 "size of tensor a (2) must match ... (3)"。
+            # 取首通道当灰度复制成三份，与 1 通道的广播结果一致。
+            rgb = rgb[..., :1].expand(-1, -1, -1, 3)
         color = torch.tensor(triple, dtype=image.dtype, device=image.device) / 255.0
-        out = image * (1.0 - mask) + color * mask
-        return io.NodeOutput(out.clamp(0.0, 1.0))
+        out = rgb * (1.0 - mask) + color * mask
+        out = out.clamp(0.0, 1.0)
+        if image.shape[-1] > 3:
+            out = torch.cat([out, image[..., 3:]], dim=-1)
+        return io.NodeOutput(out)
 
 
 NODE_CLASS_MAPPINGS = {"QG_MaskColorize": QGMaskColorize}

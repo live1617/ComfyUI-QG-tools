@@ -1,0 +1,3351 @@
+<div align="center">
+
+# ComfyUI-QG-tools ✨ QG Tools
+
+[![Stars](https://img.shields.io/github/stars/live1617/ComfyUI-QG-tools?style=flat-square&logo=github)](https://github.com/live1617/ComfyUI-QG-tools/stargazers)
+[![Docs](https://img.shields.io/badge/Docs-blue?style=flat-square)](https://github.com/live1617/ComfyUI-QG-tools/tree/main/docs)
+[![Download / Install](https://img.shields.io/badge/Download%20%2F%20Install-brightgreen?style=flat-square)](https://github.com/live1617/ComfyUI-QG-tools/releases)
+[![Report a Bug](https://img.shields.io/badge/Report%20a%20Bug-orange?style=flat-square)](https://github.com/live1617/ComfyUI-QG-tools/issues/new/choose)
+
+**English** | [简体中文](README.md)
+
+</div>
+
+---
+
+> 🎉 **Continuously updated** — 99 nodes covering images, masks, text, logic, numbers, loaders, and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+
+> A ComfyUI custom node pack, currently containing 99 nodes:
+
+---
+
+| Category | Nodes |
+|---|---|
+| **Loaders** | Triple Loader, LoRA Loader, LoRA Switch Stack |
+| **Canvas Editing** | Image Crop + Rotate + Pad, Outpaint Board, Image Compare, Load Image, Export Image, Step Preview, Image Mask Preview |
+| **Masks** | Remove BG by Mask, Mask Blend, Mask Analysis, Mask Detect, Mask Refine, Mask Crop, Crop Restore, Mask Align, Mask Colorize, Mask Concat, Mask Order Filter, Crop For Inpaint, Stitch Inpaint, Mask Invert, Image To Mask |
+| **Images** | Image Scale, Image Fit Resize, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Upscale Stitch, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
+| **Colors** | Color Picker, Dual Color Picker, Color Convert, Custom Color, Dominant Color |
+| **Text** | Prompt Line, Text, String Constant, String Constant Multiline, Text Concat, Text Replace, Text Split, String Select, Load Document |
+| **Logic** | Any Switch, Display Any, Route Blocker, If / Else, Exists, String Switch, Boolean Toggle, Bool To Int, Batch Count, For Loop Start, For Loop End, Text Condition |
+| **Numbers** | Number, Number Slider, Math Expression, Dual Math Expression, Long / Short Sides, Seed, Size Selector, Empty Latent Resolution, Image or Latent Size, Ratio Resolution, Free Memory, Latent Scale, Latent Crop |
+| **Video** | Save Video |
+| **Workflow** | Workflow Note, Workflow Switches, Run Timer, Note, Clear Cache |
+
+> The table above groups nodes by **purpose**; in the node menu they are arranged under thirteen subcategories under `QG-tools` (Loaders / Text / Logic /
+> Display / Workflow / Mask / Image / Color / Tiling / Size / Loop / Latent / Video), which do not correspond one-to-one.
+
+> Which nodes are **original to this plugin** and which are **ported from other plugins** (with the upstream node names and licenses): see
+> [NODE-ORIGINS.md](NODE-ORIGINS.md) for the complete source list; each node section also has a line under its heading.
+
+**Image Crop + Rotate + Pad —— straighten, crop, and pad the canvas right on the node**
+
+- **Edit visually** — the node itself is an editing panel: drag the image to rotate, drag corners to crop, drag edges to pad, no back-and-forth parameter tweaking
+- **Padded areas automatically go into the mask** — newly padded edges, corners left by rotation, and transparent areas in the source all count as "areas to generate" and are output through `mask`
+- **Comes with a stitcher** — the `stitcher` output pastes the generated result back onto the original; just connect it to a downstream stitching node
+- **Can produce regular sizes** — "Divisible by" makes the output width and height divisible by 8/16/32, keeping both model and VAE happy
+
+**Outpaint Board —— expand the canvas outward, with the mask growing along with it**
+
+- **Click where you want to expand** — click outside a border edge to snap that side to the mouse position; click outside the bottom-right corner to change both bottom and right; drag a border for continuous adjustment
+- **Expand and shrink** — edges clicked back or dragged back count too; expanding is not a one-way door
+- **The image doesn't jump when expanding** — zoom is pinned; a click only changes the canvas; to expand further, zoom out with the scroll wheel, and the visible range is the limit
+- **Pixels copied exactly** — no resampling; the original portion of the output is bit-for-bit identical to the input
+- **Controlled size** — the long-side limit only trims padding, not the image; the divisor rounds the canvas up, with the difference added at the bottom and right
+
+**LoRA Loader —— manage a whole stack of LoRAs in one node**
+
+- **Add a batch at once** — every file in the selector has a checkbox: Ctrl-click to check one by one, Shift-click to check a range, add them all at the bottom; files already in the stack are grayed out automatically so you can't check them twice
+- **Auto-fetch Civitai cover images** — while looking up Civitai info, the first image is saved as a preview for hover; the rating is adjustable, and **images you add yourself are never overwritten**
+- **One node manages the whole stack** — a list-style row editor where each row lets you search for a file, drag to adjust strength, toggle on/off at any time, and drag to reorder
+- **Trigger words auto-collected** — trigger words from all enabled rows are deduplicated and joined into one string output, ready to plug into your prompt
+- **Save the stack as a template** — save common LoRA combinations and apply them with one click on any similar node
+- **Absorb LoRAs on the model chain** — merge all other LoRA loaders upstream and downstream on the model chain into this one, with the original nodes automatically bypassed, **without changing the output**
+
+**Triple Loader —— three-in-one: diffusion model + CLIP + VAE selected at once**
+
+- One node replaces the three nodes "UNET Loader + Load CLIP + Load VAE", outputting standard `MODEL` / `CLIP` / `VAE`
+- The dropdown is read live from the local machine, not tied to a model family; only short filenames are shown on the node so it won't widen the canvas
+
+**Workflow Note —— let others know how to use your workflow when they open it**
+
+- Card-style documentation: big title + Markdown body + author + links, drawn right on the node
+- Lists required models and dependent node packs, **automatically checked against local installs**, with "✓ Installed / Missing" marked on each line and a download button
+- One-click "Detect from current workflow" lists all custom node packs used in the graph
+
+**Workflow Switches —— toggle workflow blocks from one card**
+
+- Select several nodes → create a switch to bypass/restore that whole block with one click (e.g. the "upscale + save" set)
+- Can also serve as parameter presets: save one set of selected-node values for "on" and another for "off", and switch with one click
+- When collapsed, only the label and switch remain, taking no canvas space
+
+**Run Timer —— how long this generation took, written right on the canvas**
+
+- Stopwatch for the whole queue: starts counting when a run begins, stops with the total duration when it finishes
+- Right-click to see recent records; after changing settings, compare with the last run
+- Time is saved with the workflow, so others opening your graph know how long the author's run took
+
+**Text —— a scratch text box on the canvas**
+
+- Text typed by hand is output as a single string, ready for any downstream text input
+- Pure Python node, zero dependencies, no model loading
+
+**Load Document —— read a Markdown file as a string**
+
+- Pick a document in the dropdown (.md / .markdown / .txt all work); preview its content right on the node, switch between "rendered view / plain text view", zoom in, and copy with one click
+- Outputs STRING, ready for prompt boxes, CLIP Text Encode, or note cards
+- Plain text mode strips markers like `#`, `*`, and table pipes so it reads like a prompt; raw mode outputs the file exactly as-is
+- Put files in ComfyUI's `input` directory (or the `md` / `prompts` directory next to it), or enter an absolute path directly in `custom_path`
+
+
+- **Any Switch —— merge multiple inputs of the same type into one, outputting the first non-empty, connected one**
+- **Display Any —— preview any input directly on the node (text / image / mask / audio / video) and pass it through unchanged**
+- **If / Else —— boolean branch: true goes to "If True", false to "If False"; the unchosen branch is not evaluated; works with only one branch connected**
+- **Exists —— true if there is a value, false if not, while passing the value through unchanged (works even if the optional input is unconnected)**
+- **Route Blocker —— master switch for a line: passes through when open; when blocked, sets to empty or silently cuts off downstream, and when enabled the upstream isn't evaluated at all**
+- **String Switch —— two prompts written on the node; flip a boolean to switch, no need for two separate text nodes**
+- **Boolean Switch —— the whole node is a switch: large "On / Off" plus a clickable capsule, fanning out to multiple downstream conditions**
+- **Number —— integer and float combined: one draggable number box on a card, type switched in the title bar gear menu**
+- **Number Slider —— pick a number with one slider: defaults to 0–1 in 0.1 steps (perfect for LoRA strength), range adjustable at any time, always outputs a decimal**
+- **Math Expression —— compute a number from a one-line expression: `round(a / b * 2, 2)` written on one card, with a/b/c… connected from upstream**
+- Often used for "fallback": use the hi-res model if available, otherwise the regular one; connect a few and the slots grow/shrink automatically
+- All inputs must be of the same type (mixing IMAGE and LATENT gives a human-readable error); if all are empty it also errors instead of passing `None` downstream
+
+**Image Scale —— scale by pixels or percentage, with crop / pad along the way**
+
+- The measure can be "pixels" or "percentage", with three fit modes: `crop` fills then center-crops, `pad` fits then center-pads, `contain` only shrinks without cropping
+- If width or height is 0, the other dimension is used to compute it proportionally (treated as `contain` in that case)
+- Besides the image, it also outputs the **actual width and height** as integers, ready to feed into downstream size math
+
+**Image or Latent Size —— tells you width and height whatever you connect**
+
+- Input is wildcard: IMAGE / MASK / LATENT all work; latents store internal dimensions divided by 8, which is multiplied back by 8 here
+- Outputs two integers, WIDTH / HEIGHT, for driving nodes that branch by size
+- **Recognizes all mask shapes** — `(B,H,W)`, `(B,1,H,W)`, and `(H,W)` are all read correctly. ComfyUI's
+  `ImageToMask` and `LoadImage` both produce 3D `(B,H,W)`, which is the most common form
+- When nothing is connected, width and height are both 0, no error
+
+> Written in-house. Idea from rgthree-comfy's `Image or Latent Size` (MIT), rewritten 10-30: fixed
+> "only recognizing 4D tensors" — previously connecting the most common 3D mask would give 0×0 with no warning.
+
+**Seed —— one card controls one seed**
+
+- Change the seed directly in the large number box; the "Random / Fixed / Step" segment decides how it changes after each queue (Step changes by −1 with one more click)
+- "New seed" draws one and fixes it; "Use last" fills back the seed actually used in the last run; `▾` holds the 8 most recent seeds used
+- The bottom line shows the seed used for the "last run" in real time — in Random mode the box already holds the next one, so only the value returned by the backend is accurate
+- Old workflows using `-1 / -2 / -3` are automatically translated to "Random / Step +1 / Step −1" on open, no rewiring needed
+
+**Image Grid —— combine multiple images into one, previewed right on the node**
+
+- Up to 16 images, defaulting to the first image's size, scaled proportionally and centered in each cell without cropping; cell gap and background color are configurable
+- The `Drop black frames` switch automatically discards black placeholder frames added by upstream batch nodes for unconnected inputs, or can be turned off to include them as usual
+
+**Mask Colorize / Mask Concat —— two small tools for masks**
+
+- Colorize: paint mask areas a solid color using six built-in colors or a custom RGB, with a hard cut at 0.5; a single mask is applied to the whole batch
+- Concat: join two masks left/right or top/bottom into one, outputting standard `(1, H, W)`; size unification can be enabled to scale the smaller up to the larger
+
+**Text Replace —— configure three replacement groups at once**
+
+- Up to three "find → replace" groups, applied in order 1 → 2 → 3, with each rule seeing the result of the previous one
+- **Literal by default, regex optional**: in literal mode parentheses, dots, and pipes are ordinary characters, so `(red:1.3)` in a prompt can be removed as a whole;
+  switch to regex mode to use `\d+` and `\1` backreferences; a bad pattern raises an error instead of silently degrading
+- **Empty find skips the whole group** — it does not "insert the replacement between every character" (`str.replace("", x)` would do that)
+- **In regex mode the replacement is a template** — `\1` is group 1, so to insert a literal backslash you must write it twice:
+  `C:\temp` silently becomes "C: + tab + emp", and `C:\xyz` raises an error. To insert a Windows path without
+  worrying about escaping, switch that rule back to literal mode
+- Errors name **which rule** failed and whether the problem is in "find" or "replace"
+
+> Written in-house. Idea from Comfyroll's `CR_TextReplace` (MIT), rewritten 10-30: output type changed from Any to
+> `STRING`, and regex-mode replacement errors changed from raw English to naming the specific field.
+
+**Text Split by Delimiter —— cut out thinking blocks, split paragraphs**
+
+- The delimiter supports regex; the default `<think>` is exactly for cutting out a model's thinking block
+- Three outputs: `All Segments` (the collection), `Single Split` (the full split of the selected input), and `Selected Segment` (segment N)
+- **The three indices are independent** — setting the list index to 0 only empties "Single Split"; "Selected Segment" still takes its own position
+- Empty segments are dropped, so indices count **non-empty segments**: if the text starts with a delimiter, no empty segment shifts the indices
+- If the regex uses capturing groups, the delimiter itself is kept in the results (`(,)` splitting `a,b` gives `a`, `,`, `b`) —
+  this is Python's `re.split` semantics; write it this way only when you want to keep the delimiter too
+
+> Written in-house. Idea from ComfyUI_Muye's `TextSplitByDelimiterEnhanced` (MIT), rewritten 10-30: fixed
+> "setting the list index to 0 also cleared the selected segment", and changed illegal-regex errors to Chinese naming the delimiter.
+
+**Text Concatenate —— join multiple pieces of text into one**
+
+- It is simply `text1 + delimiter + text2 + …`, concatenated as-is with no whitespace trimming; put spaces or newlines in the delimiter if you want them
+- Text inputs are **input slots**, connected from upstream; the delimiter is a text box, filled in directly (often used for "，", " " or a newline)
+- **Slots grow automatically** — only `Text1` and `Text2` are exposed by default; once the last one is connected, the next appears,
+  **up to eight**; disconnecting the trailing slot retracts it automatically. The keys for all eight slots have existed since older versions, so old workflows still open
+- **Clean with only one connected** — an unconnected piece is omitted along with its delimiter. With a single piece connected the result is just that piece,
+  with no stray `-` at the end (and don't count on it to "add a delimiter")
+- **Empty text still counts** — a connected but empty string still participates: `empty + "-" + X` is still `-X`.
+  "Not connected" and "connected but empty" are two different things, unlike other concatenate nodes
+- Only one output (the upstream declared a second "Show Help" output but never returned a value; removed here)
+
+> Written in-house. Idea from Comfyroll's `CR_TextConcatenate` (MIT), rewritten 10-30: fixed
+> "a lone delimiter left over when only one input is connected", and changed the output type from Any to `STRING`.
+
+**Size Selector —— pick a ratio and output an empty latent directly**
+
+- Preset resolutions + ratio dropdown, with optional long-side scaling, megapixel tier, width/height alignment multiple, and frame count (greater than 0 means a video model)
+- In `Ratio`, choose **`Use Ratio`** — use the ratio written in the preset **label**. Preset pixel dimensions are often only approximate
+  (`2304×1280` is actually 9:5 while the label says `16:9`); only selecting this computes the true 16:9; for an arbitrary ratio
+  use `Custom Ratio` on the line below (e.g. `2.39:1`)
+- Latent channels can be 4 / 16 — SD1.5 / SDXL use 4, Flux / SD3 / video models use 16
+- When `Align Multiple` is left at 0 there is no extra rounding, but **multiples of 8 are still guaranteed when solving ratio / megapixels / long side** —
+  latents expand by 8, and non-multiples of 8 are silently truncated (the node reports 1215 but the image is only 1208)
+- Fixed two upstream bugs: channel count hardcoded to 16, and when ratio is "None" the long side applied to both width and height, making the image square
+- Additionally fixed two of our own: the ratio was skewed by "rounding up" (16:9 once computed as 7:4); the output latent did not declare
+  8× downsampling, so 16× models produced doubled images
+
+**Empty Latent Resolution —— ratio + megapixels, latent in one step**
+
+- The official "Resolution Selector" computes width/height and "Empty Latent" consumes them, requiring two connections; this node combines it into one step:
+  pick a ratio, give megapixels, get an empty latent directly, with the computed width and height sent out too
+- The sizing algorithm matches the official `ResolutionSelector` line by line (same sqrt scaling, same alignment to multiples of 8),
+  verified identical across 128 parameter sets
+- Advanced settings let you change the alignment multiple (8 / 16 / 32 / 64), leaving room for other models
+- A preview row on the node (width × height + megapixels) shows only in Nodes 2.0 — the official one also doesn't draw in classic canvas
+
+**Image Compare —— one panel to compare A and B**
+
+- Three viewing modes: `Slider` (a vertical line follows the pointer, A on the left, B on the right), `A`, and `B`
+- When the pointer leaves, it automatically settles on the "Result" image — which side is the result is determined by the connections (B is usually the one derived from A)
+- A is passed through to the output unchanged, so this node can be inserted mid-flow without affecting downstream
+
+- **Current version**: v0.10.4 (supports Nodes 2.0 / Vue rendering)
+- **Nodes**: 99 (see the purpose-grouped table at the top for the complete list; not repeated here —
+  duplicating two lists just means both will drift)
+- **Categories**: all under `QG-tools`, in thirteen subcategories
+  `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
+  `Tiling` / `Size` / `Loop` / `Latent` / `Video`
+  (shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 / 遮罩 / 图像 / 颜色 /
+  分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频)
+- **Dependencies**: no extra pip packages. Only modules bundled with the ComfyUI runtime are used (torch / numpy / PIL / PyAV / folder_paths / comfy.*);
+  `scipy` and `pymatting` are used only when available, with built-in fallbacks if missing, no errors.
+- **License**: [GPL-3.0-or-later](LICENSE)
+
+## Installation
+
+> **Version requirement**: ComfyUI **0.3.47 or newer** (`comfy_api.latest` is available from this version). Older versions
+> can still be installed and used, but the VIDEO preview branch of `QG_DisplayAny` won't work (there is a fallback in the code, no error).
+> A frontend of **1.5x+** is recommended: panel heights under Nodes 2.0 depend on it; classic canvas is unaffected.
+
+
+**Option 1: ComfyUI Manager**
+
+Open ComfyUI Manager → `Install Custom Nodes` → search for `ComfyUI-QG-Tools`.
+
+> This is only available after the plugin is published to [Comfy Registry](https://registry.comfy.org);
+> until then, use Option 2 / Option 3 below.
+
+**Option 2: git clone**
+
+```bash
+cd <your ComfyUI directory>/custom_nodes
+git clone https://github.com/live1617/ComfyUI-QG-tools
+```
+
+**Option 3: Manual download**
+
+Download the zip from [Releases](https://github.com/live1617/ComfyUI-QG-tools/releases), extract it under `custom_nodes/`, and confirm the directory name is `ComfyUI-QG-tools`.
+
+After installation, **restart ComfyUI completely**; the console should show:
+
+```
+----------------------------------------------------------------------
+  QG-tools v0.10.4  |  99 nodes loaded  |  11 categories
+  https://github.com/live1617/ComfyUI-QG-tools
+----------------------------------------------------------------------
+```
+
+No `pip install` is needed. All 99 nodes are under the `QG-tools` category
+(subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
+Tiling / Size / Loop / Latent / Video, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
+遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频);
+node titles follow the UI language (Chinese UI `添加水印`, English UI `Add Watermark`),
+and searching for English words such as `lora`, `crop`, `note`, `switch`, `timer`, `text`, `load`,
+`watermark`, `mask`, `size`, `compare` works too (see "Chinese and English search" below).
+
+---
+
+
+---
+
+## Levels (Black/White Point + Midtones)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_Levels`) · based on the approach of ComfyUI_LayerStyle (MIT) "LayerColor: Levels", code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Classic Photoshop levels: first remap the input black and white points, then adjust midtones with the gray point (gamma), and finally remap to the output black and white points. Channels can be RGB or an individual red/green/blue channel.
+
+```
+Image + RGB + black point 0 / white point 255 / gray point 1.00 / output 0~255  →  unchanged (8-bit quantization only)
+Black point 40 / white point 200  →  stretch contrast, crush shadows, lift highlights
+Gray point 0.6  →  brighten midtones; 1.5  →  darken midtones
+Output black point 20 / output white point 230  →  compress the result into the 20~230 range
+```
+
+- **Channel**: RGB adjusts all three channels; red / green / blue adjust only the corresponding channel.
+- **Gray point**: midtone gamma; 1.0 unchanged, above 1 darkens, below 1 brightens.
+- **Quantization**: handled at 8-bit precision, pixel-for-pixel identical to similar levels tools. Pure torch implementation, no cv2 needed.
+
+---
+
+## Image Smart Sharpen (Edge-Preserving Denoise + Sharpen)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageSmartSharpen`) · based on the approach of ComfyUI_essentials (MIT) "ImageSmartSharpen+", code written from scratch
+<!-- QG-ORIGIN:END -->
+
+First filter out noise while preserving edges, then sharpen details back, and blend the two paths by a ratio. The four parameters match common smart sharpen tools.
+
+```
+Image + noise radius 7 / avoid edges 0.75 / sharpen 5.0 / ratio 0.5  →  sharpened image
+Noise radius 1  →  disable bilateral filtering (sharpen only)
+Sharpen 0  →  disable sharpening (denoise only)
+```
+
+- **Noise radius**: bilateral filter neighborhood diameter; larger means wider denoising; set to 1 to disable denoising.
+- **Avoid edges**: how strongly edges are protected during denoising; higher values are less likely to blur edges.
+- **Sharpen**: 3×3 sharpen kernel strength; 0 off, 1 neutral, above 1 enhanced.
+- **Ratio**: 0 keeps only the denoised result, 1 only the sharpened result, 0.5 half and half.
+- Processes image batches frame by frame, with the output frame count matching the input.
+
+---
+
+## Load Image Folder (Batch-Load Images into a Batch)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_LoadImageFolder`) · based on the approach of ComfyUI-KJNodes (GPL-3.0-or-later) "LoadImagesFromFolderKJ", code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Load all images in a folder into an image batch at once. Enter the absolute folder path manually and scale by crop / pad / stretch to the given width and height; outputs images, masks, the actual count, and a path list.
+
+```
+Folder D:\photos + width 1024 / height 1024 + crop  →  image batch + mask batch + count N + path list
+Load limit 8 + start index 2  →  take at most 8 images starting from the 3rd
+```
+
+- **Path**: enter an absolute path; UNC network paths (\\server\share) are rejected. Only jpg/jpeg/png/webp/tga/bmp are recognized.
+- **Scaling**: crop fills by center-cropping, pad scales proportionally and center-pads with a neutral background, stretch stretches; if both width and height are -1, the first image's size is used for the whole batch.
+- **Mask**: taken from the image alpha channel; images without alpha get an all-zero mask.
+- **Auto-refresh**: when images are added, removed, or modified in the folder, the node re-runs automatically, no manual clicking.
+- Division of labor with Load Image: that one loads a single image with a mask editor; this one batch-reads an entire folder.
+
+---
+
+## Load Image
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_LoadImage`) · based on the approach of Goohaitools-comfyui (GPL-3.0) "Load Image", code written from scratch
+<!-- QG-ORIGIN:END -->
+
+The official Load Image has two places where you silently lose out: transparent PNGs are flattened to three channels, and the **original color** of transparent areas (usually black) follows into downstream processing, leaving a dirty fringe after compositing a cutout; files without alpha fall back to a **64 × 64 mask** that has nothing to do with the image size.
+
+Transparency is controlled by a single switch:
+
+| Keep Alpha Channel | Image Output |
+|---|---|
+| Off (default) | Transparent areas composited on white, same as what image viewers show, three channels |
+| On | Original four-channel RGBA output |
+
+The mask output is always the same size as the image, with 1 where painted and 0 where not, ready for inpainting.
+There are only these two outputs; width, height, and frame count are written below the panel image instead of taking output slots (there used to be a "filename" slot for naming exports — a string node can do that, not worth a wire).
+
+To see the mask area directly on an image, enable **Output Colored Image**: bring out the colors painted in the editor —
+**each stroke keeps its chosen color** (one red stroke, one blue stroke, both fine), with density set by the opacity slider in the editor.
+Off by default — when off, `IMAGE` is the clean original. The color is burned into the RGB of the finished PNG, while the clean image is taken from a paired copy of the original, so no matter how you paint, color never leaks into the clean output.
+
+| Input | Description |
+|---|---|
+| `image` | The image in input; upload, drag-and-drop, and the selector all land here |
+| `Keep Alpha Channel` | Off: transparent areas composited on white, three channels; On: original four channels |
+| `Output Colored Image` | Determined by the three segments in the editor top bar (not a panel toggle anymore): color overlay is colored, the other two store only the mask |
+| `upload` | Upload button; only the appearance is hidden, widget order is unchanged |
+
+Only four things remain on the panel: **filename + upload, image, edit mask, `width × height` + a gear**. The gear now contains only
+"Keep Alpha Channel" (related to output format, not part of mask painting). Clicking outside the panel, scrolling the canvas, or pressing Esc collapses it.
+
+**Whether it's colored is decided in the editor while painting** (following Goohai's approach): the three top-bar segments "Color Overlay / Mask Only / Original"
+determine the saved result — only Color Overlay burns color into RGB; the other two save only the mask. **On screen, except for the "Original" mode,
+what you see is always the colored image**, so "Mask Only" won't leave you staring at black. Which color dot you pick and how much density you drag are also set in the
+editor's bottom bar, and are written back to the node along with the output mode when saved.
+
+**The result painted in the mask editor does not enter the image by default.** This also follows Goohai's version: on save, three PNGs are written under `input/clipspace` —
+a copy of the original (keeping its own alpha), an opaque colored image (for the editor to sample colors from), and a finished image with the mask in the alpha channel; when read back, the copy's alpha replaces the finished image's alpha, so `IMAGE` is the image before painting and
+the mask goes only through `MASK`. Goohai makes "colored or not" two mutually exclusive modes; here there is one switch: off by default,
+only when on does it brush the colors and density chosen in the editor into `IMAGE`. Both versions can produce the same colored image; the difference is that
+the default here stands on the "clean" side.
+
+**Hole filling happens in the editor, and it's automatic** (Goohai's version is automatic too: check its "Fill Holes", and after each stroke lift it recomputes the fill layer in `setTimeout` without clicking a button). We enable it by default and refill after every stroke lift.
+
+During a stroke you see **the brush strokes themselves**, not the fill layer — Goohai separates them the same way: while drawing, use
+`drawingPreviewPaint` (raw strokes), and only after `pointerup` switch to `filledPaint`. So the moment a hole fills in jumps a step; that's an action that only happens after the stroke ends.
+
+It only fills "holes enclosed by the mask": flood fill uses `alpha > 5` as the wall (exactly the same as Goohai), and **the flood fill itself doesn't dilate**, so
+the outer edge doesn't get fatter with each fill. Don't raise the wall threshold — at 128, a circle drawn with a soft brush would have its edge treated as "unpainted" because of the
+semi-transparent rim, and the flood fill would leak out along the edge (measured with a 100% softness, 200px-wide brush circle: `> 5` fills 41418 px,
+`>= 128` fills only 13326 px). Earlier versions dilated 2 pixels before flood fill, which had the benefit of closing a 1px gap at the end of a stroke,
+at the cost of the mask getting one ring fatter with every stroke lift; in automatic mode that runs on every lift, a cost we can't afford, so we'd rather under-fill.
+The fill is just a **visible layer**: it is recomputed from the raw strokes every time, doesn't count as strokes, undo reverts the stroke itself,
+and turning the switch off immediately returns to the hand-drawn appearance.
+
+However, **after computing holes it grows the holes 3 pixels into the strokes** (`growIntoWall`). The boundary between hole and stroke is originally
+"solid 255 right against anti-aliased alpha≈6", with a faint gutter between; at 50% preview, especially on white images,
+that ring looks like a dashed light mark. Goohai doesn't have this problem because it paints the wall solid too (`rebuildSingleColorFill`
+treats everything except "blank outside the wall" as 255), at the cost of hardening the stroke edges. We only fill solid on the **hole side**, leaving the stroke's
+soft outer edge as-is. Those extra 3 pixels only grow into pixels that "already have color", never pushing into blank areas to fatten the mask.
+
+The brush cursor ring has **two strokes: a dark base plus a thin white line**; with only the white line, the whole ring disappears on a white image.
+
+**Fills are stored per color, each following its own strokes** (`fillLayers`). Previously "holes of all colors were merged into one image and placed on top of all strokes", so after painting a red circle and filling it, then switching to green on the red block, the green stroke would be completely covered by the red hole. Now each color's holes are grouped with its own color layer, and groups are ordered by
+**when that color last had a stroke** — the later group is entirely on top:
+
+| Your painting order | Result |
+|---|---|
+| Red circle + fill first, then green stroke | Green group painted last, green stroke lies on top of the red hole, visible |
+| Green block + fill first, then red circle | Red group painted last, red hole covers the green as well, whole circle turns red |
+
+Holes **only fill areas that were not previously masked**: when opening a finished image, the 9 color layers are fragments split by color, and flood-filling a fragment treats the small gaps between fragments as holes — measured, reopening one finished image once created over 50,000 pixels of false holes, with colors getting whiter each save. Areas that already have a mask are not touched by a single pixel, so repeatedly saved colors stay stable (verified pixel-identical across four saves).
+
+### How to Use the Panel
+
+| Action | Effect |
+|---|---|
+| Click the selector | Lists images in input, hovering previews on the right |
+| Upload / drag a file onto the node | Uploads into ComfyUI's input folder and selects it |
+| Right-click → Open in Mask Editor | Uses the **official** mask editor to paint. On save it rewrites the original image's alpha directly; mistakes can't be undone |
+| Right-click → Edit Mask (QG-tools) | Uses this plugin's editor (same as below), saves a new file, leaves the original byte-for-byte untouched; also available in the right-click menu of core `Load Image` / `Load Image (Output)` |
+| Click the "Keep Alpha Channel" capsule | Toggle four channels / white compositing |
+| Click "Edit Mask" / double-click the image | Opens the mask editor to paint a mask directly on this image |
+| Drag the node's left/right edges | Preview widens with it; height is a constant 200px, independent of the image |
+
+The green layer on the panel is only a hint of the "mask range", unrelated to the output color; to change the output color and density, use `Mask Color` / `Mask Opacity` on the right, or pick directly in the editor (written back to these two controls on save).
+The color dots in the editor are the **brush color**: click red to paint red, blue to paint blue, one color per stroke in the finished image.
+
+**The core `Load Image` and `Load Image (Output)` also have "Edit Mask (QG-tools)" in their right-click menu**,
+using the same editor: the finished image is saved to `input/clipspace/`, the node value is changed to that finished image, and the original is untouched.
+`Load Image (Output)` is often used to feed the previous round's generated result; now you can mask it without first copying it into input.
+(That node's dropdown won't show the finished image's name — the value is written in directly; the core only checks whether the file exists,
+so it still works.)
+
+### Mask Editor
+
+Clicking "Edit Mask" (or double-clicking the image) opens a full-screen editor with brush, eraser, box, three sliders for width / softness / opacity,
+undo/redo, clear, invert, auto-fill holes, and a nine-color palette (which is also the brush color); brush usage follows the same scheme as the Image Compare eraser
+(`[` `]` change width, `Shift` + `[` `]` change softness, hold `Alt` + right-drag to adjust, right-click or `Ctrl`
+to use the current brush in reverse). **Brush width is fixed at 50px on every open and softness defaults to 0** (hard brush): it does not scale with image size,
+hard edges are easier to align when cutting hair or collars; adjust upward yourself if you want softness or a different width.
+
+**Box** (third tool in the toolbar, or press `M` / `F`): drag a rectangle and release to fill the whole area into the mask — faster than painting along edges when you want to enclose a whole region. During the drag there's a **live dashed preview box**: yellow is the start point, white (red when erasing a box) is the end point, and the box shows width × height in original-image units directly; the mask isn't modified until you release. Hold `Shift` for a square; right-click or `Ctrl` + drag subtracts a rectangle. The box has hard edges and ignores brush width and softness; its color follows the current color dot, and undo/redo works as usual. Switching to the box tool **automatically turns off "Auto Fill Holes"** (otherwise it refills the rectangle you just subtracted), and restores your original setting when you switch back to the brush.
+
+**Scroll wheel zooms the image, hold Space or middle-drag to pan** (same as Goohai: the wheel anchors at the pointer, 0.05 ~ 12×).
+Zooming only changes the image's CSS transform; the mask bitmap isn't recomputed by a single pixel, so it stays smooth when zoomed in; strokes still land under the
+pointer, and the more you zoom in the easier it is to cut fine details.
+
+| Display Mode | What You See |
+|---|---|
+| Display: Color Overlay (default) | Mask area covered with the current color, density set by the opacity slider in the bottom bar |
+| Display: Mask Only | Base image dimmed, mask area pure white |
+| Display: Original | No mask drawn, for checking alignment |
+
+**Saving writes two files to `input/clipspace/`, leaving the original untouched.** The official mask editor burns the mask back into
+the original and overwrites the file in input (the `[input]` at the end of the filename is just a path hint, not part of the filename),
+so one mistake destroys the original; here the original is always there, and to start over you just go back to the original and paint again.
+
+| File | Content |
+|---|---|
+| `qg-src-<timestamp>.png` | Copy of the original, only to keep its own alpha |
+| `qg-painted-<original-name>-<timestamp>.png` | Finished image: RGB is the picture, alpha is the mask |
+
+The two files are paired by the same 13-digit timestamp (`PAINTED_NAME` in `qg_load_image.py`). When read, the alpha in the finished image
+is replaced by the copy's alpha, so `IMAGE` is the image before painting and the mask appears only on `MASK`.
+The finished image's name carries the original filename just to make it recognizable to humans; no separate output slot for it.
+
+**The preview in the node and the base image in the editor show the copy, not the finished image.** The finished image's alpha is the mask,
+and as soon as a browser renders it the mask area becomes transparent — so everywhere we need to "see the picture" we use the copy, and read the mask back
+from the finished image's alpha. That's how second-time editing continues from the previous mask.
+
+**The mask range is shown in the preview as a fixed semi-transparent green layer** (`42, 210, 112` @ 50%, just a hint layer,
+not tied to the output color), drawn only on the node panel's canvas; the source file isn't changed by a single byte. This layer and the original
+are two stacked layers: the original displays normally, and the canvas on top draws only painted areas, transparent elsewhere.
+**No PNG encoding** — earlier versions composited the two layers into one image and called `toBlob`; encoding a 1-megapixel image alone took
+1.1 seconds (90ms even warm), and that image was only so the browser could immediately decode it back for display. The official core's mask
+editor uses the same approach: the mask is a separate canvas layer, stacked via `opacity` / `mixBlendMode`, and changing color writes only three RGB bytes.
+
+> Goohai uses the same set of practices (it has three `painted-*` files); the difference is that we write only two, and the original
+> copy is only read for alpha, not used in the output. Its green preview uses another approach: three `<img>` layers stacked, with the green layer directly
+> reusing the original image URL plus a series of CSS `filter` rules for tinting, and the top "image with holes cut out" serving as the mask.
+
+The preview height is **a constant 200px**, regardless of the image's size or aspect ratio — pick a 2560 × 3413 portrait and
+the node won't stretch into a tall thin strip. The image scales proportionally to fit inside its frame (`object-fit: contain`),
+with no cropping and no change to the node size. To look closer, double-click into the mask editor, which is full-screen.
+Both canvases use the same panel: classic canvas and Nodes 2.0 both work.
+
+### Inputs / Outputs
+
+| Output | Description |
+|---|---|
+| `IMAGE` | The image itself. By default the image before painting (mask doesn't enter the picture); with "Output Colored Image" on, the multi-color from the editor is brought out. Three channels when "Keep Alpha Channel" is off |
+| `MASK` | 1 where painted, 0 where not; always the same size as the image |
+
+Only these two. Width, height, and frame count are already written below the panel image (`1036 × 584`), and the filename can be obtained
+with a string node — making them output slots just means more wires on the canvas.
+
+---
+
+<!-- QG-ORIGINS-LINK:START -->
+## Set Alpha (write transparency on the whole image or inside a mask)
+
+Write a constant alpha into an image. Without a mask the whole picture gets that value; with a mask, masked pixels get **Alpha** and the rest get **Outside Alpha**, and a partly transparent mask gives a partly transparent result.
+
+```
+Load Image ──→ [Set Alpha] ──→ save / preview
+                  mask ← optional, limits the change to that area
+```
+
+Outputs the RGBA image, the alpha it wrote as a MASK, and the value itself.
+
+---
+
+## Skin Beauty (eight sliders for skin)
+
+Frequency-separation smoothing plus soft skin-tone detection, so texture is kept while blemishes are softened. The mask is a YCbCr skin-tone test, so hair and background are not smeared.
+
+---
+
+## Color Calibrator (match an edited image back to the source)
+
+Compares a base image with an edited copy and applies the difference back onto the base, optionally limited by a mask. Useful when an AI pass shifts the colours of an untouched area.
+
+---
+
+## Mask Invert (swap black and white)
+
+Flips a mask: white becomes black, black becomes white, and partial values flip symmetrically (0.25 → 0.75).
+
+- **Strength**: 0 returns the original, 1 fully inverts, 0.5 collapses everything to mid-grey.
+- Batch frames are inverted one by one; out-of-range values are clamped to 0..1.
+- Unlike the `subtract` mode of Mask Blend, this needs no all-white second input.
+
+---
+
+## Image To Mask (luminance / channel / alpha / colour)
+
+Builds a mask straight from a picture, filling the gap where a mask could only come from a detector or another mask.
+
+| Source | What it reads | Typical use |
+|---|---|---|
+| luminance | Rec.709 luma | white-on-black shapes, bright areas |
+| red / green / blue | a single channel | single-colour marks |
+| max_channel | brightest channel per pixel | saturated shapes that are dark in luma |
+| alpha | the image's own alpha | transparent PNG outlines; all white when there is none |
+| color_range | distance to a target colour | flat / green-screen backdrops |
+
+- **Threshold + Softness** give a hard or a feathered cut; **colour range** uses **Tolerance** instead (0 keeps only exact matches).
+- **Invert** runs after the cut, before **Blur** (a gaussian feather in pixels).
+- The colour is `#RRGGBB` or `#RGB`; a typo raises an error instead of silently turning grey.
+
+---
+
+## Image Blend (eleven blend modes)
+
+Blends two images pixel by pixel, without needing a mask.
+
+- Modes: normal, multiply, screen, overlay, soft light, hard light, darken, lighten, difference, add, subtract.
+- **Opacity** scales the effect (0 returns the background); an optional **Mask** limits it to an area.
+- **Size Match** resizes the foreground by default, or the background, or raises an error.
+- Single frames repeat across the batch; the output is always three channels.
+
+---
+
+## Channel Split (R / G / B / Alpha)
+
+Splits an image into three single-channel images plus an alpha MASK.
+
+- Colour outputs are single-channel images; alpha is a MASK you can feed into Set Alpha, Mask Blend or a sampler.
+- An image without alpha yields an all-white mask (opaque), not an all-black one.
+- 1-channel input feeds all three outputs; 2-channel input is read as grey + alpha.
+
+---
+
+## Channel Merge (R / G / B + optional Alpha)
+
+The reverse of Channel Split: three greyscale images (plus an optional mask) become one RGB or RGBA image.
+
+- Unconnected channels are filled with **Fill** (0 black, 1 white); a 3-channel input contributes the average of its channels.
+- **Keep Alpha** writes the mask as channel 4; off gives plain RGB.
+- Inputs that differ in size are resized to the first connected channel; a Split → Merge round trip is bit-exact.
+
+---
+
+## Latent Scale (resize a LATENT in place)
+
+Scale a LATENT without decoding it to pixels, so the noise layout and the seed stay meaningful.
+
+```
+Latent ──→ [Latent Scale] ──→ Latent ──→ KSampler
+             mode / factor / interpolation
+```
+
+- **Modes**: multiply both edges by a factor, set an exact pixel size, or give a long-edge target while keeping the aspect ratio.
+- **Interpolation**: bilinear, nearest, bicubic, area, bislerp and lanczos; the last two are smoother but slower.
+- **Align cells** rounds the latent size down to a multiple of N latent cells.
+- Outputs the pixel width and height as well. Every other latent key (including the downscale ratio) is preserved; video latents keep their time dimension.
+
+---
+
+## Latent Crop (pixel or 0..1 coordinates)
+
+Cut a region out of a LATENT without a decode / re-encode round trip.
+
+```
+Latent ──→ [Latent Crop] ──→ Latent ──→ KSampler
+             X / Y / width / height
+```
+
+- **Coordinates** are pixels by default (converted to latent cells internally); normalized mode reads all four values as 0..1 fractions of the source.
+- **Out of bounds**: clamp keeps only the overlapping part; pad black keeps the requested size and fills the rest with zero, including negative origins.
+- **Align cells** rounds the crop size down to a multiple of N latent cells, and the pixel width and height are returned.
+
+---
+
+## Text Condition (boolean from text content)
+
+Feeds If / Else with a boolean derived from text, which the pack previously could only get from a numeric comparison.
+
+```
+Text ──→ [Text Condition] ──→ Boolean ──→ [If / Else]
+           pattern / mode
+```
+
+- Modes: contains, not contains, equals, starts with, ends with and regular expression.
+- Case-insensitive by default; **Invert** flips the final answer.
+- Regex uses `re.search`; a bad pattern raises an error instead of silently returning false, so a workflow cannot take the wrong branch unnoticed.
+
+---
+
+## Save Video (image frames to MP4 / MKV / WebM)
+
+Completes the output side: the pack could read video frames but previously exported only a still.
+
+```
+Image batch ──→ [Save Video] ──→ file path in the output folder
+                  fps / container / codec / quality
+```
+
+- **Container / codec**: MP4 and MKV take H.264 or MPEG-4; WebM takes VP9. Incompatible pairs are rejected.
+- **FPS** 0.1..120. **CRF** is the H.264/VP9 quality factor: lower means better quality and larger files.
+- Odd widths and heights gain one pixel to become even, as the codec requires; nothing is cropped. Alpha is dropped from RGBA input (the codec has no transparency) and single-channel images are expanded to RGB.
+- The filename prefix may include a subfolder, but the file always stays inside the ComfyUI output directory. The relative path is returned and a video preview is shown.
+- PyAV is the same dependency core video nodes use; if it is missing the node still loads and reports a clear error when run.
+
+---
+
+## Node Origins (Original / Ported)
+
+99 nodes = **93 original** (of which 54 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **6 ported**.
+
+Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin.
+
+See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 99 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+<!-- QG-ORIGINS-LINK:END -->
+
+---
+
+## Image Crop + Rotate + Pad (Crop + Rotate + Pad)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageCropRotatePad`) · based on the approach of ComfyUI-AusBoss (MIT) "Image Crop + Rotate + Pad 🆎", code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Load an image and perform **one** rotation / crop / pad in the editing panel on the node, outputting a straightened, padded canvas
+plus a mask marking "where generation should happen".
+
+### How to Use the Panel
+
+| Action | Effect |
+|---|---|
+| Drag the image | Pan the image inside the viewfinder |
+| Drag corners / edges | Change the crop box |
+| Rotate | Rotate clockwise (`rotation_degrees`, -180 ~ 180) |
+| Drag canvas edges | Add a `fill_color` border to that side (what you drag out is the padding) |
+| Ratio | `crop_aspect_ratio`: lock the crop box ratio, `free` for any, `source` to follow the original |
+
+Changes made in the panel are written straight back to node parameters, so saving, undo, and API calls all go through ComfyUI's native paths.
+
+### What's in the Mask
+
+`mask` white areas are where "the model is allowed to paint":
+
+- Padded edges (padding);
+- Empty corners left by rotation;
+- Areas that are **see-through** in the original (pixels with solidity below 90%, e.g. transparent fringes left by cutouts).
+
+If you don't want transparent areas treated as regions to generate, set `painted_area` to `keep picture` — the underlying content is kept as-is,
+marked only by the mask.
+
+### Stitcher
+
+`stitcher` is a set of instructions on "how to paste the generated result back onto the original"; connect it to a downstream stitching node
+(AusBoss's Stitch Inpaint, or a similar node ported into this plugin in the future) to align and paste automatically.
+`stitch_blend` controls the width of the transition band when pasting back, and `stitch_grow` controls which way the paste boundary shifts.
+
+### Regular Sizes
+
+`canvas_multiple` (Divisible by) rounds the output width and height up to a multiple of it: the side with padding gets a few more pixels,
+the side without padding is cropped by a few (half from each side). Set this for models needing divisibility by 8/16/32; `1` = off.
+`resize_to_megapixels` + `megapixels` can further scale the result to a given pixel budget (same semantics as core's
+Scale Image to Total Pixels).
+
+### Inputs / Outputs
+
+14 required + 7 optional, all parameters on the canvas; some commonly used ones on the image
+(e.g. rotation, crop, padding) are hidden in the panel so they don't crowd the node.
+
+| Output | Description |
+|---|---|
+| `image` | The transformed image |
+| `mask` | Areas to generate (padding / rotation corners / transparent areas) |
+| `stitcher` | Stitcher (for pasting back onto the original) |
+| `original` | The original image before transformation |
+| `width` / `height` | Output dimensions |
+| `prompt_image` | Prompt image for the model (with an indication of areas to generate) |
+
+### Custom Ratio Presets (Optional)
+
+Copy `qg_presets_example.json` from the plugin root to `qg_presets.json` and edit it to add your own `W:H` entries to the ratio dropdown.
+A bad entry in the file only produces a warning once and is skipped, without affecting node registration.
+
+---
+
+## Outpaint Board (Outpaint Canvas)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_OutpaintBoard`) · based on the approach of Goohai's toolbox Goohaitools-comfyui (GPL-3.0) "Outpaint Board (Visual)", code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Expand the canvas outward while producing a mask marking "where painting is needed". The expanded dimensions, mask, and preview stay in sync,
+source image pixels are copied in, **never resampled**, and the image stays pinned in place — so the portion of the output belonging to the original is bit-for-bit identical to the input.
+
+### How to Use the Panel
+
+| Action | Effect |
+|---|---|
+| Click outside a border edge | That side snaps to the mouse position (clicking below the image only changes the bottom padding; clicking outside the bottom-right corner changes both bottom and right) |
+| Drag a border | Continuously change that side; dragging out expands, dragging back shrinks |
+| **Drag border + hold Shift** | **The opposite side expands/shrinks by the same amount (symmetric outpainting)**: drag left and right change equally, drag a corner and all four edges pair up; holding Shift while dragging in the padding strip / outside the canvas also works symmetrically; pressing/releasing Shift mid-drag takes effect immediately (the inside of the canvas gets a cyan outline to show Shift was detected) |
+| Click an existing padded area | That side's padding retracts to the mouse position (expanded areas can be shrunk back) |
+| Scroll wheel | Zoom the preview anchored at the mouse. **This is the only direct zoom method** |
+| Middle-drag | Pan the canvas to see details; the source image can't be dragged out of the preview area |
+| Toolbar dropdown | `Fit` (default) / 12.5% / 25% / 50% / 100% |
+| Toolbar gear | Parameters tucked into a floating panel on the right, so the node doesn't grow tall with controls |
+
+**Zoom is pinned while expanding**: a click or drag only changes the canvas; the image's position and size on screen don't move.
+The visible range is the limit — to expand further, zoom out with the wheel first.
+
+### Three Size Rules (Fixed Order)
+
+1. **Units** — `pixels` applies pixels in all four directions; `percent` uses width for left/right and height for top/bottom.
+2. **Long-side limit** — when `max_output_side > 0`, **only padding is trimmed; the image is neither cropped nor scaled**.
+   If the original itself already exceeds the limit, all padding is cancelled and a note is printed, rather than silently cropping the image.
+3. **Divisor** — when `divisible_by > 1`, canvas width and height are **rounded up** to a multiple of it, with the extra added at the right and bottom,
+   still leaving the image untouched.
+
+### Outputs
+
+| Output | Description |
+|---|---|
+| `image` | The padded canvas, ready for VAE Encode |
+| `mask` | Padded areas = 1.0, original area uses the input mask (0 if unconnected) |
+| `has_padding` | True only if padding was actually added on any side; can be used to skip downstream nodes |
+
+### Differences from Common Similar Implementations
+
+| Aspect | This Node | Common Implementations |
+|---|---|---|
+| Zoom while expanding | Pinned, only wheel / dropdown can change it | Auto-shrinks with the canvas |
+| Shrinking | Click or drag can retract expanded edges | Expand only |
+| Parameter location | Tucked into a floating panel on the right | Laid out on the panel |
+| Accent color | Amber orange `#FFA23A` | Cyan |
+
+---
+
+## LoRA Switch Stack
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_LoraSwitchStack`) · based on the approach of ComfyUI-AusBoss (MIT) "LoRA Loader 🆎", code written from scratch
+<!-- QG-ORIGIN:END -->
+
+**LoRA Switch Stack** (Chinese UI `QG LoRA堆`) uses the same stack format as LoRA Loader, except **each row's toggle can be connected**: the small dot to the left of a row is that row's boolean input; connect a switch, a comparison, or any boolean source and the row follows the wire; leave it unconnected and the row's own toggle still decides.
+
+```
+Switch node ──┐
+           ├─→ [Row 1 ◉] detail.safetensors  ◀ 0.80 ▶
+           └─→ [Row 2 ◉] style.safetensors   ◀ 0.60 ▶
+```
+
+- **See on/off at a glance**: each row is wrapped in a 1px rounded thin border — green = on, gray = off (row dimmed, name struck through with a thin line), cyan = controlled by an external boolean but the frontend can't read the value. Rows with a connected wire get an extra cyan dashed ring around the toggle and are read-only; when the boolean source's value can be read (e.g. QG Boolean Switch), it is drawn with the **actual on/off** state instead of always pretending to be on. **When the same LoRA is selected twice, those rows' borders turn yellow** (on/off is still shown by the toggle color) to remind you to remove duplicates.
+- **Works in both classic mode and Nodes 2.0 (Vue rendering)**: adding rows, deleting rows, dragging strength, toggling, and the trigger-word card all behave the same in both rendering modes.
+- **Up to 24 rows**, and each row's toggle (on_1..on_24) can be controlled externally by a wire from the graph. The row count follows only the rows **in use**: a newly dropped node has zero rows, shows no "empty row", and doesn't automatically leave a spare empty row at the end. Clicking **"+ Add LoRA"** at the bottom **opens the LoRA list directly**; pick one to add a row (cancel with Esc and no blank row is left). At 24 rows the button reads "All 24 rows shown" and adds no more; clicking `×` at the end of a row **deletes that row**, later rows shift up automatically, no blank row is left in the middle, and any toggle wire connected to the row goes with it.
+- Strength is the **"◀ 0.80 ▶"** at the end of the row: clicking the left/right arrows changes by ±0.05, **holding repeats** (going from 1.00 to 2.00 doesn't take twenty clicks); the middle value can still be dragged left/right (4 canvas pixels per 0.05 step) or **clicked to type an exact value**. Holding Shift changes the CLIP strength; fine-tuning by 0.01 means "start dragging, then hold Ctrl", or just type it. The thin line below the value is the strength bar, with 0 in the exact middle; when model and CLIP strengths differ it displays as `3.00/2.20`, automatically shrinking the font so it doesn't hit the arrows. These step sizes and bounds share one definition with LoRA Loader in `web/shared/lora_stack.mjs`, so changing one updates both.
+- The small square icon at the end of a row is that row's trigger-word card: file-bundled / Civitai / trigger words (words you added); click a word to add it, add your own words on the spot, and delete them one by one; selected words are highlighted in cyan in the word list instead of being listed in a separate block. The card is now landscape, with a thumbnail on the left and the title, base model, editable suggested strength, and word list grouped on the right; at the bottom, like the loader's ⓘ, you can **look up Civitai** (compute the hash, save info, and save a preview image along the way), and once there are words they automatically go into the `triggers` output. Both cards share the same lookup chain, word splitting, LoRA info reading, and selector filtering implementation in `web/shared/`, so changing one updates both.
+- Filling in bounds for suggested strength **hard-limits** that row's model strength and CLIP strength: dragging, arrows, manual typing, and batch multipliers are all clamped into the range; an empty bound still uses the global limit. Out-of-range values already in a saved file aren't silently rewritten; they get clamped the next time you adjust them.
+- "Settings" in the title-bar gear shares the same preferences as LoRA Loader: default strength, strength step, separate model / CLIP strength, strength bars, trigger word separator, missing-file policy, hide extension / folder names, Civitai button and images, long-name truncation, scrub strength on the name, and preview thumbnails — 13 items in all. Only "Separate model / CLIP strength" is saved per node rather than into the shared preferences. The gear menu also has **"Absorb chain LoRAs"** (click the text to run): it walks up and down the model chain, moving LoRA loaders encountered along the way into this stack and bypassing them, without changing the output (sharing one implementation with the loader's feature of the same name); if any row has an external toggle or strength wire, absorption is refused and you're asked to disconnect first, to avoid rewiring to the wrong row after reordering. Every item in the gear menu runs by clicking its text; there's no "Open" button on the right anymore.
+- With "Preview thumbnails" on, besides hovering a LoRA in the selector, **hovering a row's name right in the node** also pops up that row's preview image (same as row-name hover in LoRA Loader); it auto-hides when dragging strength, dragging rows, or moving the mouse away.
+- Shares the trigger-word library and missing-file detection with LoRA Loader; the same stack produces the same result in both.
+
+### Stack Tools (11-12 First-Layer Extension)
+
+**Right-click on the node → "Stack Tools (Presets / Strength)"** opens a floating panel with all four features, either inside it or in the row-end trigger-word card:
+
+| Feature | How to Use |
+|---|---|
+| **Stack presets** | Name the current LoRA combination and save it for reuse across workflows; load and delete in the panel. Stored in the user directory `QG-tools/lora_stack_presets.json`, same name overwrites, empty stacks aren't saved |
+| **Global strength multiplier** | Enter `0.8` and click "Apply to Stack" to multiply both model and CLIP strength of every named row by 0.8; empty rows untouched. Written back to each row at once; to undo, apply the reciprocal or load a preset |
+| **Base model badge** | At the top of the trigger-word card opened by the T icon at the end of a row, the LoRA's declared base model is shown (e.g. `SDXL`, `Flux`), so a wrong base model is obvious at a glance |
+| **One-click suggested strength** | In the same card, your saved suggested range is shown with an "Apply Midpoint" button; click to set both strengths of that row to the midpoint |
+
+These four features **add no nodes and change no node interface**, so existing workflows and saved files need no changes. For full steps, screenshots, and FAQ see 📖 [LoRA Stack · Stack Tools Guide](https://github.com/live1617/ComfyUI-QG-tools/blob/main/docs/lora-stack-tools.md).
+
+**Right-click on any row** brings up a **row action menu** in ComfyUI's native style (no button at the row end anymore): insert a blank row above/below, move up, move down, duplicate this row, remove this LoRA, delete all LoRAs (red, requires confirmation). On insert, later LoRAs and their `on_N` external control wires shift back together; moving up/down swaps both wires together, so toggles don't get mismatched to another row; the first row can't move up and the last can't move down, with disabled items grayed out. The original one-click delete `×` is kept.
+
+The same right-click menu also has a parallel **"Delete (Row / Preset)"** item; click to expand a submenu: delete blank rows, delete duplicate rows (keep the first), clear the whole stack, delete saved presets. No need to open the panel or click the tiny `×` at each row end; when deleting rows the `on_N` external control wires move forward with them, so no mismatch. On phones there's no hover, so the submenu expands on tap.
+
+> This change touched the backend (new preset endpoints), so **ComfyUI needs one restart**; after that a normal browser refresh is enough. The delete menu is a pure frontend addition, so refreshing is enough when updating just that.
+
+---
+
+## LoRA Loader
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Ported (`QG_LoraLoader`) · ComfyUI-AusBoss (MIT) "LoRA Loader 🆎", only class name / category / display name / Chinese text changed
+<!-- QG-ORIGIN:END -->
+
+
+One node manages a whole stack of LoRAs: connect `MODEL` (optionally `CLIP`), list all the LoRAs you want below,
+and output the patched model plus a line of trigger words.
+
+### What's in Each Row
+
+| Control | Purpose |
+|---|---|
+| Drag handle | Hold and drag up/down to change the order in which LoRAs are applied |
+| Toggle | Temporarily bypass this row without deleting it |
+| Name / selector | Click to open the search box and pick a file; overly long names are truncated per settings |
+| Strength | Drag left/right directly on the name to adjust, or click into the number box; a center-zero strength bar sits beside it |
+| ⓘ | Hover for preview image, base model, trigger words, and optionally look up Civitai |
+
+### Trigger Words
+
+Each LoRA's trigger words are automatically collected, **deduplicated**, and joined with `trigger_separator` (default `, `) into one `triggers`
+output, ready for your prompt. You can also **manually enter your own trigger words** for any row.
+
+There are two deliberate design choices:
+
+- Setting a row's strength to **0** still **keeps its trigger words** — so comparing "with / without this LoRA" only requires changing the weight, not the prompt.
+- A row **skipped because its file is missing** contributes no words.
+
+### Save the Stack as a Template
+
+The ▤ button in the strength-bar row saves the current whole stack as a named template (stored locally in the browser).
+Afterwards, open ▤ on any LoRA Loader to apply it with one click, or delete it.
+
+### Absorb LoRAs on the Model Chain
+
+**Absorb chain LoRAs** in the gear menu walks up and down this node's model chain, merging all LoRAs from other LoRA loaders
+encountered along the way (including nodes from plugins like rgthree, JPS, and Pixaroma) into this node, then bypassing those nodes automatically —
+**the output is completely unchanged**, the whole stack is just centralized in one place.
+
+This requires that those nodes' LoRAs are not dynamically connected via wires (e.g. rgthree's Power Lora Loader with external inputs);
+in that case the menu prompts you to disconnect first. The stack also has a row limit; when exceeded, you're asked to clean up a few rows first.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (required) | `model` | The diffusion model to patch with LoRAs |
+| Input (required) | `loras` | Serialized LoRA stack, **managed by the panel** — edit rows, don't change this value |
+| Input (optional) | `clip` | If unconnected, CLIP strength is ignored |
+| Input (optional) | `trigger_separator` | Separator between trigger words, default `, `; changed in the gear menu, hidden on canvas |
+| Input (optional) | `on_missing` | What to do when a file is missing, see below |
+| Output | `model` | Model with all enabled LoRAs applied in row order |
+| Output | `clip` | CLIP processed the same way |
+| Output | `triggers` | Trigger words of all enabled rows, deduplicated and joined into one string |
+
+### When a File Can't Be Found
+
+- If a LoRA was **only moved** (still in the `loras` directory, in a different subfolder), it is found automatically by filename at runtime; nothing to do.
+- If it's **really missing**, the default is to **raise an error and stop before sampling**, naming the file in the error message —
+  unattended or scripted runs won't silently apply one fewer LoRA.
+- To just warn on the console and skip that row, turn off **Stop on missing LoRA** in the gear menu
+  (corresponds to `on_missing: "skip"` in API calls).
+
+### Settings
+
+The gear button holds preferences for this node type, stored locally in the browser and following all your workflows:
+
+| Setting | Default | Purpose |
+|---|---|---|
+| Default strength | 1.0 | Initial strength when a new row is added |
+| Strength step | 0.05 | Step for dragging and arrow keys (always 0.01 with Shift held) |
+| Separate model / CLIP strength | Off | Show two strength boxes per row, controlling model and CLIP separately |
+| Strength bars | On | Center-zero strength bar after the name (cyan right = positive, red left = negative) |
+| Trigger word separator | `, ` | Separator used to join the `triggers` output |
+| Stop on missing LoRA | On | When off, missing files only warn and are skipped |
+| Hide file extension | On | Don't show `.safetensors` in names |
+| Hide folder names | On | Show only the filename (full path still in the tooltip) |
+| Civitai lookup button | On | Provide a "Look up Civitai" button in the info card |
+| Long names | end | How to truncate long names; `middle` preserves trailing numbers |
+| Scrub strength on the name | On | Drag left/right on the name to change strength (single click still opens the selector) |
+| Preview thumbnails | On | Show a preview image when hovering the selector |
+
+## Triple Loader (Three-in-One Loader)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TripleLoader`) · from the author's own plugin ComfyUI-TripleLoader (MIT) "TripleLoader", merged in
+<!-- QG-ORIGIN:END -->
+
+
+Combine **diffusion model + text encoder + VAE** into one node: select each once,
+and get three standard outputs `MODEL` / `CLIP` / `VAE`, ready to connect to a sampler. What used to be three nodes with three dropdowns to keep in sync
+is now one panel.
+
+- **Not tied to a model family** — underneath are ComfyUI's three native loaders; the file list in the dropdown, weight type, CLIP type, and load device are all read live from the local machine at startup, so Qwen-Image / Flux / SD series all work as usual;
+  options follow ComfyUI upgrades automatically, no plugin update needed
+- **Full paths in the dropdown, short names on the node** — the dropdown shows full paths to distinguish files with the same name;
+  after selection only the filename remains on the node so it won't widen it (the stored value is still the real path, unchanged)
+- **Old workflows won't break** — if a row stores a bare filename or uses a different path separator,
+  it is found automatically by filename under `models/` at runtime; a real miss raises an error naming the file
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (required) | `unet_name` | UNET / diffusion model |
+| Input (required) | `weight_dtype` | Weight precision; use `fp8_e4m3fn` if VRAM is tight |
+| Input (required) | `clip_name` | CLIP / text encoder |
+| Input (required) | `clip_type` | Text encoder type (choose `qwen_image` for Qwen-Image) |
+| Input (required) | `device` | Text encoder load device; choose `cpu` to save VRAM (slower) |
+| Input (required) | `vae_name` | VAE |
+| Output | `MODEL` / `CLIP` / `VAE` | Three standard outputs, directly to the sampler |
+
+---
+
+## Workflow Note (Workflow Info Card)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Ported (`QG_WorkflowNote`) · ComfyUI-AusBoss (MIT) "Workflow Note 🆎", only class name / category / display name / Chinese text changed
+<!-- QG-ORIGIN:END -->
+
+
+A workflow manual for others (or for yourself six months later). The node itself takes no part in generation — no inputs, no outputs, not in the prompt,
+just a card drawn on the canvas.
+
+### What's on the Card
+
+| Section | Content |
+|---|---|
+| Title / Subtitle / Author | Card header, plain text, click the pencil to edit |
+| Body | Markdown: headings, lists, code blocks, and links are supported |
+| Models | Models needed by the workflow: name, target folder, download button |
+| Node packs | Dependent custom node packs: package name, repository URL, node class used for detection |
+| Links | Your own links (GitHub, Civitai, tutorials…) |
+
+### Automatic Check Against Local Installs
+
+- **Model rows**: clicking `↻ check files` checks whether the file exists in the corresponding `ComfyUI/models/<folder>`.
+- **Node pack rows**: uses the "detection node class" to determine whether the pack is installed locally; if installed, marked `✓ Installed`, otherwise `Missing` with a "Get it" button.
+- Files elsewhere (e.g. in another subfolder) are also pointed out, and it can even hint which row of which LoRA Loader needs to point there.
+
+### Layout and Data
+
+- Two layouts: **Card** (default, full styling) and **Banner** (just a title label).
+- Card content is stored in a hidden STRING field on the node (JSON), so saving, undo, and API format all go through ComfyUI's native paths.
+- The editor has two tabs, Form and "Raw JSON"; the JSON tab is how you copy-paste the card to someone else.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (required) | `note` | Card data (JSON), managed by the panel — edit with the card's editor, don't change this value directly |
+| Output | —— | None. The node never enters the execution queue |
+
+---
+
+## Note (Canvas Sticky Note)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_Note`) · from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_Note", merged in
+<!-- QG-ORIGIN:END -->
+
+
+A sticky note drawn on the canvas. Double-click to edit; text goes into the workflow and takes no part in generation — no inputs, no outputs, not in the prompt.
+
+- **A toolbar floats above while editing** — font size, alignment, line spacing, text color, background color and opacity, corner radius, and stroke;
+  click blank space (or Ctrl+Enter) to save, Esc to discard this edit
+- **Automatic Chinese line wrapping** — in mixed Chinese/Western text, Western words break at spaces where possible, and line-start rules are applied (punctuation like commas and periods
+  won't be left alone at the start of the next line)
+- **Clickable links** — `http(s)://…`, `www.…`, and `[[display text|URL]]` in the text become
+  blue underlined clickable links
+- **Right-drag left/right = proportional scaling** — font size and backing board scale together; dragging the bottom-right corner only changes the board size (text unchanged)
+- **Right-click menu** — Edit Text / Pin Node (after pinning, clicks pass through so you can operate nodes under the note) /
+  Copy Text / four color presets / Reset Style
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | —— | None |
+| Output | —— | None. Doesn't enter the execution queue |
+
+> 🔴 One intentional difference from the source package: "Reset Style" only resets font size / colors / corner radius / line spacing, **not the text**.
+> The source package's `DEFAULTS` includes default text, so one click on reset cleared the note's content — clearly not what
+> "Reset Style" should do.
+>
+> Not redundant with "Workflow Note": that one is **a manual for others** (model download list, dependent node packs, line-by-line check of local
+> installation status) with structured fields; this one is **a quick note**, a board you can write on and lay out however you like.
+>
+> It takes the place of the Canvas Label / Markdown Note nodes removed in the previous round — but the implementation is different (this one uses
+> canvas self-drawing + a floating editor, not a DOM card).
+
+---
+
+## Set Point / Get Point (Collapse a Long Connection into a Pair)
+
+> **Form**: frontend-only nodes (`python_module: custom_nodes.frontend_only`) - no backend
+> registration, not in `/object_info`, no VRAM cost; they exist only in the browser and
+> carry the `frontend_only` badge. They are therefore **not counted** in the node total above.
+> Both were merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0.
+
+
+A wire running from the top-left to the bottom-right through seven or eight nodes is impossible for a reader to follow. These two nodes split it into two segments:
+**Set Point** gives the wire a name, and **Get Point** retrieves the name anywhere in the graph. Both nodes are virtual —
+they don't enter the prompt, don't execute, don't use VRAM, and exist only in the frontend.
+
+- **Used in pairs** — Get Point's dropdown lists the names of all Set Points in the same graph. Duplicate names are automatically changed by Set Point to
+  `name_0`, `name_1`, so there's no collision
+- **Type follows automatically** — whatever is connected to Set Point's left input determines the title and port type (image / model / latent…),
+  and the color follows the type; Get Point follows Set Point
+- **Right-click menu** — Set Point: add a paired Get Point, convert to a normal wire, show/hide the wire, jump to each Get Point;
+  Get Point: jump to Set Point, convert to a normal wire. Every entry carries the `QG` prefix
+- **Right-click any node** — "QG Add Get Node / QG Add Set Node / QG Convert All Outputs to Set/Get"; if multiple nodes are selected, they're all processed
+- **Right-click a wire** — "QG Convert to Set/Get", turning a real wire into a pair in place
+- **Right-click the canvas** — "QG Set / Get Points" submenu: batch-convert selected nodes' outputs to Set/Get, or convert selected Set/Get back to wires
+- **Subgraphs** — a Set Point in a parent graph is visible to Get Points inside subgraphs (looked up along the parent chain);
+  if several Set Points share the name in scope, the Get Point reports an error instead of silently picking one
+- **Settings** — Settings → QG-tools → Set & Get: auto-naming on connect (empty / slot name / lowercase / UPPERCASE),
+  virtual link display (never / selected / always), auto-colour, disable the Set_/Get_ prefix
+- **When sharing with others** — if they don't have this plugin, use "Convert to Normal Wire" to restore normal wires before saving
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (Set Point) | `*` | Wildcard, becomes whatever is connected |
+| Output (Set Point) | `*` | Same, connects downstream as usual |
+| Input (Get Point) | —— | None. Value is resolved via the same-named Set Point |
+| Output (Get Point) | `*` | Equals the value of the wire on the same-named Set Point's left input |
+
+> **Coexists with KJNodes**: the wire menu, connection menu, node right-click menu and canvas menu each carry
+> both sets of entries, and every entry from this pack is prefixed with `QG` so they are easy to tell apart.
+> Only Shift+middle-click is handed over to KJ when its Set/Get nodes are installed (both patch the same
+> handler, so taking over together would create two nodes at once).
+>
+> Both nodes are pure frontend nodes that don't enter the prompt or execute; this pack adds backend definitions for them to align with packaging/language packs/
+> the size table, so they don't have the source package's `frontend_only` badge. Behavior is unchanged. For implementation details see
+> [Implementation Notes · Adapting Frontend-Only Registered Nodes](docs/implementation-notes.md#纯前端注册节点的适配).
+
+---
+
+## Workflow Switches (Workflow Toggle)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Ported (`QG_WorkflowSwitches`) · ComfyUI-AusBoss (MIT) "Workflow Switches 🆎", only class name / category / display name / Chinese text changed
+<!-- QG-ORIGIN:END -->
+
+
+Split a workflow into several blocks and switch them all from one node. Good for comparing "with or without this block" or making a "Quick Mode / Full Mode".
+The node itself doesn't run and doesn't connect to any wires; it's purely a canvas controller.
+
+### Create a Switch
+
+1. **Select a group of nodes** on the canvas (e.g. an upscale node + its save node).
+2. Click `+ Switch` on the switch card.
+3. Give it a name (e.g. "Hi-Res Upscale").
+
+That switch is now the Off | On button for that group. **Off** bypasses those nodes by default and the graph passes through;
+in Settings you can change it to **Mute** (downstream can't get input and stops).
+
+### Three Switch Granularities
+
+| Type | Created From | Controls |
+|---|---|---|
+| Node switch | Select any number of nodes | On/off for that group |
+| Group switch | Select one group | On/off for the whole group |
+| Global switch | Grouping strategy in Settings | Batch-generated by "No Grouping / Per Group / Grouped by Number" |
+
+With "**One at a Time**" enabled, turning one row on automatically turns the others off — good for "choose one of two upscale models" scenarios.
+
+### Directly Managing Rows of a LoRA Stack
+
+A switch can also act on just a few rows of a LoRA stack: in the ⋯ menu of a switch row, click "**Select LoRA Rows**",
+check the rows you want to manage (the UI lets you filter, see each row's current on/off state and strength, and see whether a row is already
+claimed by another switch). After clicking "Done", one press of the switch toggles those rows as a group,
+and remembers each row's currently adjusted strength, restoring it when turned on.
+
+A small `⇄` badge appears at the end of the LoRA stack row, showing which switch manages that row; hover to see the switch name,
+click to jump straight to that card. After changing row selection in the switch, the badge updates immediately.
+
+> The old "Save selected nodes' current values as On / Off sets" entry was replaced on 2026-11-22 by "Select LoRA Rows"
+> (which also remembers strength). **Already saved old snapshots still work**, but creating and editing them is no longer offered in the UI.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | —— | None |
+| Output | —— | None |
+
+Switch state is stored in the node's own properties, so it's saved with the workflow.
+
+---
+
+## Run Timer (Execution Timer)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_RunTimer`) · from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_Timer", merged in
+<!-- QG-ORIGIN:END -->
+
+
+A dark rounded panel on the canvas showing the elapsed time of the whole run in real time using the bundled Capture It font; a small dot on the left shows status: gray = idle, green = running, blue = finished, red = error. It connects to no wires and works by listening to queue events.
+
+| Behavior | Description |
+|---|---|
+| Timing | Starts when the queue begins executing, refreshes every 100ms while running, stops with the total when done |
+| Fallback | Besides `execution_*` events, it also watches `status` broadcasts and a once-per-second `/queue` poll; it can still start and stop if the whole WS execution event stream is lost |
+| Status | Dot has four colors: idle / running / finished / error |
+| Appearance | Right-click to switch theme, font color (preset colors + system color picker), and to reset the timer or view history |
+| Font | Bundled `assets/capture_it.ttf`, served via the `/qg/timer/font` route; no system font install needed |
+| New frontend | Under Nodes 2.0 drawn by a separate overlay canvas, not relying on `drawNode` |
+
+No inputs and no outputs; it is an `OUTPUT_NODE`, and the backend `tick()` only returns an empty UI result, taking no part in image computation.
+
+⚠️ The save key changed on 2026-11-08: older versions stored history in `properties.qg_run_timer`, newer ones store `lastMs / lastStatus / theme / textColor`. Old workflows still open normally, but history readings start from zero.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | —— | None (just a hidden `unique_id`) |
+| Output | —— | None |
+
+---
+
+## Free Memory (Free Up VRAM During Generation)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Ported (`QG_FreeMemory`) · ComfyUI-AusBoss (MIT) "Free Memory 🆎", only class name / category / display name / Chinese text changed
+<!-- QG-ORIGIN:END -->
+
+
+Pass any wire through unchanged while unloading models and clearing the VRAM cache. Put one between two heavy stages so the second starts with free VRAM instead of crashing into an out-of-memory error.
+
+- **Any wire works** — images, latents, models, text, numbers; the slot type is `*`, connect anything
+- **Four release steps, each independent** — unload models / clear model cache / collect garbage / clear CUDA cache; if one step's API changes, only that step is skipped and the wire still passes
+- **No cache busting** — like other nodes it only re-runs when inputs change, so downstream caching isn't affected
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Value` | Any wire. When this node runs it frees VRAM once, then the value passes through unchanged |
+| Output | `Value` | Not a single byte changed |
+
+The console prints a line `[QG-tools] Free Memory: unloaded models, emptied the model cache, ...`,
+telling you which steps actually ran and which were skipped.
+
+> Ported from ComfyUI-AusBoss "Free Memory", MIT, original source retained.
+
+---
+
+## Load Document (Read Markdown into the Workflow)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MDReader`) · from the author's own plugin ComfyUI-MD-Reader (MIT) "MarkdownFileReader", merged in
+<!-- QG-ORIGIN:END -->
+
+Read a `.md` / `.txt` file into a single `STRING`: write prompts, descriptions, and glossaries in the file and just edit the file, no need to go back to the canvas to change a text box. Put the file in ComfyUI's `input` directory and it appears in the dropdown; once selected, the lower half of the node displays the document.
+
+- **Two ways to read** — `plain` strips Markdown markers (`#`, `*`, `-`, `[]()`, table pipes) and gives clean text usable directly as a prompt; `raw` outputs it as-is for cases that need formatting preserved
+- **Can take an absolute path directly** — when the document isn't in those directories, enter the full path in `custom_path`; if set, it takes precedence over the dropdown selection
+- **Re-runs only when the file changes** — judged by modification time; if the document hasn't changed, the cache is reused so downstream doesn't recompute for nothing
+- **Encoding handled correctly** — tries UTF-8 (with / without BOM), GBK, and Latin-1 in order, so Chinese documents don't turn into mojibake
+- **Remembers the last file** — switching workflows or reopening the page keeps the dropdown on the document you were viewing
+
+### Preview on the Node
+
+Once a file is selected, the node contains a scrollable preview area:
+
+- Four buttons in the top bar: **Refresh File List** (rescan the directory, reports how many documents were found), **Zoom In** (Esc to close),
+  **Copy the text currently shown**, and **Toggle Between "Rendered Document / Output Plain Text"**
+- A status line at the bottom: character count · file modification time · current view
+- The preview area stretches with the node height — however tall you drag the node, that's how much it shows; the default on creation is 380 × 360
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (required) | `md_file` | Scanned document list: within 4 levels of the `input` directory, and within 3 levels of `md` / `markdown` / `prompts` / `prompt` directories at the ComfyUI root; recognizes `.md` `.markdown` `.mdown` `.mdx` `.txt`, up to 500 listed |
+| Input (required) | `mode` | `plain` for text with markers stripped / `raw` for the original |
+| Input (optional) | `custom_path` | Absolute path; if set, used instead of the dropdown |
+| Output | `text` | Document body (`STRING`, single element) |
+
+The scan skips directories like `.git`, `__pycache__`, `node_modules`, `venv`, `models`, `custom_nodes`, `web`,
+`output`, to avoid listing all the READMEs bundled with dependencies. When there are no documents at all, the dropdown only has
+`<no document>`, and the node prompts you to put a file in place and click Refresh.
+
+---
+
+## Text
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TextEditOutput`) · based on the approach of ComfyUI_Muye (MIT) "Text Edit Output", code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+A scratch text box on the canvas: text typed here is output as a single string, ready for any downstream text input
+(prompts, filenames, descriptions are all fine).
+
+- **Output as one piece, no splitting** — multi-line text is passed as one element, not split into multiple outputs because of line breaks
+- **Can accept upstream** — the text in the box is the default; connect a string to `text` and this run uses the upstream value, while the stored content in the box is unchanged. So it can also serve as a fallback
+- **What it outputs is a "list with one item"** — ordinary string consumers (text encoders, filenames, text concatenate)
+  are automatically unwrapped by ComfyUI and get the string itself; only nodes that declare a list input get the list.
+  So it can connect anywhere, no need to pick a special downstream
+- **Zero dependencies** — pure Python output node, loads no models, needs no pip packages
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (required) | `text` | Manually entered multi-line text; if connected upstream, the upstream takes precedence for that run |
+| Output | `text` | The whole text (single-element STRING list) |
+
+---
+
+## Any Switch (dynamic multi-input switch)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_AnySwitch`) · based on the usage of "GoohaiAnySwitch" from the Goohai toolbox (Goohaitools-comfyui, GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Connect any number of inputs of the same type to the node, and it outputs the **first non-empty, connected one** —
+wire up as many as you like and the node's slots grow or shrink automatically (minimum 2, maximum 16); empty slots in the middle keep their position,
+so the priority stays stable and nothing shifts out of place when a middle connection is removed.
+
+- **Fallback wiring** — connect the "HD model" at the top and the "standard model" below; if the former is present it's used, and if not it automatically falls back to the latter
+- **Types must match** — all inputs must be of the same type. Mixing types (say one IMAGE and one LATENT) makes the node raise a clear error naming both types, rather than feeding bad data downstream
+- **All empty is an error** — if nothing is connected or all values are empty, the node reports an error instead of silently passing `None` and letting downstream crash for no obvious reason
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (optional) | `any_01 … any_16` | Inputs of any type; whichever is connected appears; outputs the first non-empty one |
+| Output | `any` | The first non-empty, connected input (same type as the input; once wired, the slot is marked with the concrete type, e.g. "Image") |
+
+---
+
+## Display Any (preview any input + pass through)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_DisplayAny`) · based on the usage of "GoohaiDisplayAny" from the Goohai toolbox (Goohaitools-comfyui, GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Connect anything to the `Any` port and see its content right on the node, while **passing it through unchanged** downstream — no more hanging up SaveImage / preview nodes of a bunch of different types just to debug intermediate results:
+
+- **See anything** — text / integers / floats / booleans are displayed directly (booleans with red/green coloring); images and masks show thumbnails;
+  audio gets a player; video plays embedded; Latents, tensors, etc. show a structural summary (shape/dtype/device)
+- **Batches and galleries** — image batches are automatically laid out in a grid; click to enlarge, then use the ← / → keys or buttons to page through, Esc to go back
+- **Adjustable text style** — right-click "Display Text Settings..." (Chinese UI: 展示文本设置…) to change font size and color (INT/FLOAT/BOOLEAN have default colors)
+- **Copy / save** — hovering over text reveals a "Copy" button; right-click images/audio/video to copy to the clipboard or save to disk
+- **Doesn't affect execution** — when something is connected downstream it executes as a normal dependency; with no downstream connection it still executes proactively to refresh the preview;
+  if preview conversion fails it only logs, and the data passes through as usual, so the pipeline never breaks
+- **Inactive branches aren't rendered** — when the upstream chain is blocked (e.g. the cut mode of "Route Blocker") or the branch isn't selected,
+  the node shows a grayed-out "This branch is inactive" placeholder; it won't render the block signal as a string of class names, nor leave the previous stale image behind;
+  the block signal still passes through unchanged to nodes further downstream, so the whole chain skips together
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (optional) | `Any` | Any type; the slot is automatically labeled with the upstream output type (Image / Model / CLIP…) |
+| Output | `Any` | Input passed through unchanged, same type |
+
+> Ported from the Goohai toolbox (Display Any GH), GPL-3.0; original source preserved.
+
+---
+
+## If / Else (lazy boolean branch)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_IfElse`) · based on the usage of "easy ifElse" from ComfyUI-Easy-Use (GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+When the condition is true, pass through the "If True" input; when false, pass through the "If False" input — the most straightforward if/else:
+
+- **Lazy evaluation** — the branch that isn't selected is **not evaluated at all**: an expensive subgraph (large model loading, batch rendering)
+  hanging off the unused path won't run, and won't error just because nothing is connected
+- **Any type** — inputs and outputs are all any-type; images, models, and strings can all be connected;
+  it's best for both paths to be the same type, and the output slot follows the connection to show the concrete type
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Is True` | Boolean condition (can take the boolean output of a comparison node, a toggle, etc.) |
+| Input (optional) | `If True` / `If False` | Values for the two branches; the unselected one is not evaluated |
+| Output | `Output` | Value of the selected branch, same type as the input |
+
+> Ported from Easy-Use (easy ifElse), GPL-3.0; original source preserved.
+
+---
+
+## Exists (is anything connected?)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_Exists`)
+<!-- QG-ORIGIN:END -->
+
+
+Asks "is anything actually coming from upstream?", and passes the value along unchanged — detection and pass-through in one go:
+
+- **Detection** — outputs true if there's a value, false if not. The input slot is **optional**, so "nothing connected" is itself a state that can be detected,
+  rather than an error thrown before execution
+- **Pass-through** — the same value goes out from "Any" unchanged, no need to split the chain in two
+- **What counts as "nothing"** — no connection, `None`, empty text `""`, empty list / empty dict, **an all-black mask**, and **an all-zero latent** all count;
+  **`0` and `False` count as present** — they're valid data, not absence;
+  **an all-black image also counts as present** — it's a valid black image, not something missing
+- **The detection criteria are basically the same as the Goohai toolbox's "Universal Exists (GH)"** — residual values below `0.02` on a mask are smoothed away as noise before checking
+  (Qwen Image 2.1 RGBA saved and reloaded picks up a 1/255~3/255 residue, though the preview is completely black).
+  Two **deliberate differences**: ① latents are also treated as empty at `0.02` (that implementation uses strict equality to zero for latents, so a 1/255 residue is judged "present");
+  ② for empty values here we **output `None` as-is**, without fabricating placeholder data like a 64×64 black image, and without **rewriting** the pass-through mask
+  (that implementation zeroes pixels ≤0.02 before passing them on, so edges disappear when downstream does mask subtraction / inversion).
+- **The input port displays the upstream's real type** — "Image" for an image, "Mask" for a mask, "Text" for text, back to "Any" when disconnected;
+  the output port follows suit. This is **display only**: the slot type is always the wildcard `*`, so you can connect an image, disconnect it, and connect a mask directly without reopening the node,
+  and this label isn't written into the saved workflow, so old workflows still open fine.
+  The only difference: **we only detect, we don't modify** — the passed-through value stays exactly as it was; we don't actually zero out those pixels
+- **Typical wiring** — connect "Boolean" to the condition of "If / Else" or "Boolean Toggle", and "Any" to the downstream node that branch needs:
+  when an optional model isn't loaded, take the fallback instead of erroring out the whole graph
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (optional) | `Any` | Accepts anything; not connecting it / an empty value is exactly the state this node reports |
+| Output | `Any` | The value passed through unchanged (empty when nothing is connected) |
+| Output | `Boolean` | True if a value is present, false if not |
+
+> The input is "optional" rather than "required" — that's the core of the design: if it were required, ComfyUI would throw
+> "missing input" before execution and this node would never get the chance to output false.
+
+---
+
+## Route Blocker (allow or block a wire)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_RouteBlocker`) · based on the usage of "GoohaiRouteBlocker" from the Goohai toolbox (Goohaitools-comfyui, GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+A switch placed in the middle of a wire — when passing, it's just a wire; when blocked, it handles things the way you choose:
+
+- **Output empty value only** — the value is replaced with an empty one, and downstream **executes as usual**, handling the empty value itself. Good for flows like "turn off this extra
+  description" that still need to run to completion
+- **Interrupt downstream branches** — outputs ComfyUI's native execution-block signal, so downstream nodes are **silently skipped** — effectively
+  pressing Ctrl+M on that wire programmatically; other branches in the graph keep running
+- **Can take upstream** — "Block?" is a boolean input; connect a Boolean Toggle, a comparison node, or another "Exists" node to let the flow decide for itself whether to proceed
+- **Free when open** — when the switch is open, **none of the nodes upstream on this wire are evaluated**. So "don't run this whole section unless the condition is met" no longer
+  requires dragging the sampler out to bypass it manually; just cut it here: the expensive branch costs not a single byte
+
+The division of labor with "If / Else" is clear: that one **picks one of two, taking only one path**; this one decides
+**whether to go at all, and how far**, without splitting the wire in two — just drop it anywhere in the line.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Block?` | Off = pass through unchanged; on = handle according to "Block Mode". Can take an upstream boolean |
+| Input | `Block Mode` | `Output empty value only` / `Interrupt downstream branches` |
+| Input (optional) | `Any` | The value to pass or block; accepts anything; when nothing is connected the output is empty |
+| Output | `Any` | Original value when passing; an empty value or execution-block signal when blocked |
+
+---
+
+## For Loop End (used with For Loop Start)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ForLoopEnd`) · based on the usage of "For Loop - End / easy forLoopEnd" from ComfyUI-Easy-Use (GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+"For Loop End" must be paired with "For Loop Start": route the start node's "Flow" into its "Flow" input, and connect the two carried values from the start to the end. Put the loop body between the two. When the total is reached, the end node stops looping back and outputs Value 1 / Value 2 unchanged.
+
+---
+
+## For Loop (for-loop, zero dependencies)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ForLoopStart`) · based on the usage of "For Loop - Start / easy forLoopStart" from ComfyUI-Easy-Use (GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+A genuinely loop-back pair of nodes that depends only on the ComfyUI core (GraphBuilder + node expansion); no need to install Easy-Use / KJNodes.
+
+- **For Loop Start**: fill in the total and two initial values; outputs "Flow / Index / Value1 / Value2".
+- Build the loop body in between and run the "Flow" all the way to "For Loop End"; the loop body re-executes every round.
+- **For Loop End**: take back the flow and both values, increment the index; exit when the total is reached and send the values out.
+
+```
+For Loop Start (total=3) → loop body → For Loop End → output
+Index runs 0, 1, 2 for 3 rounds in total
+```
+
+- Both carried values are handed back from the end to the start each round, so you can process them in the loop body before passing them on.
+- When the total is 0, the loop body doesn't execute and the initial values are output directly.
+
+---
+
+## Batch Count
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_BatchCount`) · based on the usage of "BatchCount+ / Batch Count" from ComfyUI_essentials (GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Count how many items are in the incoming batch and output an integer:
+
+- Images / tensors: take `shape[0]`
+- LATENT: take `samples.shape[0]`
+- List / dict: take `len()`
+- Nothing connected or an unsupported type: output `0`
+
+The input port is any-type (`*`); images, latents, and lists can all be connected directly.
+
+- Difference from "Image or Latent Size": that one gives width, height, and frame count all at once; this one only counts the batch, with narrower input and output.
+
+---
+
+## String Select
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_StringSelect`) · based on the usage of "ImpactStringSelector / String Selector" from ComfyUI-Impact-Pack (MIT); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Pick the Nth candidate from a block of multi-line text. How candidates are split is decided by the "Multiline" switch:
+
+- `disabled` (default): each line is one candidate, and `Select` is the line number, starting from 0.
+- `enabled`: a line starting with `#` begins a new section, which can span multiple lines; the leading `#` is stripped from the output.
+
+```
+strings = "A\nB\nC", Select = 1  →  "B"
+strings = "#Title1\nBody\n#Title2\nAnother paragraph", Multiline = enabled, Select = 1  →  "Title2\nAnother paragraph"
+```
+
+- Out-of-range indices wrap around automatically with no exception; if there are no candidates the whole text is output as-is.
+- Difference from "String Switch": that one picks one of two strings via two wires; this one picks by line / section from a single text box.
+
+---
+
+## String Switch (pick one of two prompts)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_StringSwitch`) · based on the usage of "Switch string [Crystools]" from ComfyUI-Crystools (GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Put two versions of a prompt on the same node and use a boolean to choose which one to output — for A/B try-ons, style changes, or toggling extra descriptions,
+there's no need to pull a separate text node and wire for each block of text.
+
+- **Both texts live right on the node** — "If True Text" on top, "If False Text" below; neither needs a connection
+- **Can be wired for dynamic values too** — drag either text box into an input slot (or just connect to it), and the upstream value overrides what's typed in the box
+- **The unselected path doesn't execute** — both inputs are declared lazy, so LLM calls or file-reading nodes hanging off the false branch won't run for nothing
+- Division of labor with "If / Else": that one switches **slots of any type**; this one switches **strings written into the node**
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Is True` | Boolean condition |
+| Input | `If True Text` / `If False Text` | Two texts; both editable boxes and connectable to upstream |
+| Output | `String` | The selected text |
+
+> Idea based on Crystools' `Switch string`, rewritten to this plugin's conventions (different display name, Chinese tooltips, and lazy evaluation).
+
+---
+
+## Bool To Int
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_BoolToInt`)
+<!-- QG-ORIGIN:END -->
+
+Turn a boolean into an integer: `A` true outputs `1`, false outputs `0`. The input is a required slot; with nothing connected it's treated as false and outputs `0` without breaking the flow.
+
+```
+True  →  1
+False →  0
+```
+
+- Difference from "Boolean Toggle": here it's a one-time conversion producing an integer, not a flow switch.
+- Typical use: wire a switch signal in and connect the output to any input that needs an integer.
+
+---
+
+## Boolean Toggle (the whole node is a switch)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_BoolToggle`)
+<!-- QG-ORIGIN:END -->
+
+
+When a row of boolean conditions needs to be switched on and off together, clicking them one by one is tedious. This node puts the switch itself on the canvas: the
+**whole node is one switch** — a big label on the left and a capsule on the right; click the capsule to toggle, and connect the output to as many downstream booleans as you like;
+flip it once and they all follow.
+
+- **Can be named** — double-click the card (or right-click "Rename Label...") to give it a name like "Beauty" or "HD Boost";
+  the input box floats right over the card's text; Enter confirms, Esc discards, no pop-up; leaving it empty falls back to "On / Off".
+  With a row of toggles side by side, you can tell at a glance which is which
+- **Status at a glance** — the card border turns brand cyan when "On", the capsule slides to the right and its background turns green; the name also brightens from gray
+- **Card scales with the node** — widen the node and the text and capsule grow together; height follows automatically (it won't be stretched into a thin strip)
+- **State is a native boolean** — underneath it's still a normal BOOLEAN widget (just collapsed), so saving, undo, copy/paste, and API export all behave exactly like native nodes
+- **Right-click also toggles** — the node's right-click menu has "Turn On / Turn Off", so you don't have to aim at the capsule
+- Only the capsule responds to clicks; the rest of the card still drags the node normally; the four corners are reserved for resizing
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Label` | Name shown on the card; "On / Off" if empty. There's no input slot — double-click the card to edit |
+| Output | `Boolean` | Switch state, can drive multiple downstream nodes; the slot name is drawn above the card so the card doesn't cover it |
+
+> Interaction based on Goohaitools' "Boolean" (Goohai); card colors, proportional scaling, and hit areas are this project's own implementation.
+
+---
+
+## Number (integer and float in one)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_Number`)
+<!-- QG-ORIGIN:END -->
+
+
+One number, one card: a small "Value" label on the left and a number box on the right —
+**drag left/right to change it, single-click to type directly, or use the up/down arrows on the right for step adjustments** (Shift for fine steps),
+the same widget as the LoRA loader's strength field in this pack.
+
+- **Type lives in the title-bar gear** — click the gear to the left of `?` to open "Number Settings" and choose integer or float.
+  A full-width dropdown for a binary choice is wasteful and easy to bump, so it's tucked into the gear
+- **Type decides the output** — integer outputs `INT` (decimals rounded off), float outputs `FLOAT`;
+  the output slot is fixed as "Any" (`*`), so both modes can feed a `FLOAT` input (e.g. LoRA strength)
+- **Step follows the type** — integers step by 1 with no decimal point shown; floats step by 0.1 and display two decimals
+- **Switching back to integer rounds** — no awkward "shows 4 but is actually 3.7" state in the card
+- **Value is stored like native** — saving, undo, copy/paste, and API export all match ComfyUI's built-in nodes
+- One node does the job of two, no more agonizing over dragging "Integer" versus "Float"
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Type` | Integer / float, switched in the title-bar gear |
+| Input | `Value` | The number itself; drag / click to type / arrow step |
+| Output | `Number` | Type decided by "Type"; can drive multiple downstream nodes |
+
+> The output slot is declared "Any" (`*`) because ComfyUI types are static at class level and can't be changed at runtime,
+> the real type is decided by the value actually returned. **Don't "clean it up" by changing it to `INT` / `FLOAT`** — the front end uses it for connection validation,
+> so in integer mode you'll never be able to connect to a `FLOAT` input (LoRA strength) again, and `connect()` **fails silently**
+> (no error, no wire created), which is the hardest thing to debug.
+
+---
+
+## Number Slider (set your own range)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_Slider`)
+<!-- QG-ORIGIN:END -->
+
+
+A slider for picking a number. The only difference from "Number" is that there it's a plain number box, while here it's a **draggable**
+slider with a **range you set yourself** (min / max) — good for parameters with clear bounds like "strength 0–1" or "steps 20–50". For precision, **click the number at the right end and type it in**.
+
+**Out of the box it's 0 – 1, step 0.1, decimal output** — the most common range for LoRA strength / weight / denoise strength, so a newly created node is usable with a couple of drags. To use it as a counter, set the range to 0 – 100 in the gear and adjust the step as needed. The type is fixed to float; there's no integer switch.
+
+The card is a single row, read left to right as the usage:
+
+| Position | Content | Purpose |
+|---|---|---|
+| Left | Slider track | The only value input: wherever you drag it is the value (one notch = one step), spanning the whole row |
+| Middle | Current value | Live readout, decimal places follow the step (step 0.25 shows two places); **click to type directly**, Enter confirms, Esc cancels |
+| Right | Gear | Click to open "Slider Settings": type, min, max, and step all live here |
+
+- **Range and step are in the gear** — min, max, and how much each notch moves (default 0.1 means one decimal; 0.01 means two)
+- **Always outputs a decimal** — no integer switch; the readout's decimal places follow the step
+- **Output slot is "Any"** — it outputs a decimal, so it can feed `FLOAT` inputs like LoRA strength
+- **Out-of-range values are clamped** — whether from dragging the slider or a value pushed in by another plugin, on the way out it's clamped between min / max; narrowing the range also clamps the current value back
+  (no "slider pinned at the right end but output says 80")
+- Front end and back end align the step by the same rules, so you won't see "card shows 0.3, output 0.2"
+- **The value can be typed directly** — click the readout at the right end to pop up an input box (prefilled with the current value), Enter confirms, Esc cancels;
+  a typed value is still step-aligned and range-clamped exactly like a dragged one
+- The track is **thick and long** (12px high + 20px thumb), node size 320×58 out of the box — **exactly the same size as "Boolean Toggle"**, so two side by side line up; the readout only takes a cell as wide
+  as "the largest number in the range" (just 22px for the default 0–1), and the track runs up to 4px before its left edge (about 237px)
+- On the canvas this whole row is **drawn directly** (same approach as Boolean Toggle), so node height can be compressed to 58; under Nodes 2.0 it's replaced by a DOM card, whose height is determined by the card itself
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Value` | Current number, changed by dragging the slider |
+| Input | `Min` | Left end of the slider, set in the gear |
+| Input | `Max` | Right end of the slider, set in the gear |
+| Input | `Type` | Compatibility slot for old workflows, ignore it; always outputs a decimal |
+| Input | `Step` | How much each notch moves, set in the gear |
+| Output | `Number` | Decimal from the slider, can drive multiple downstream nodes |
+
+> The card keeps only the slider as an input: range and step live in the gear menu, and the five widgets themselves are hidden on the canvas —
+> the saved structure is unchanged (including the `Type` slot), so old workflows still line up;
+> integers stored in old graphs are treated as floats.
+
+---
+
+## Math Expression (one-line expression)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_Math`)
+<!-- QG-ORIGIN:END -->
+
+
+A single line on the card: write the formula. Variables are `a`, `b`, `c`… on the node's left side.
+For things like "width computed from height", "percentages", or "Pythagoras", one line is enough — no need to chain three nodes.
+
+```
+round(a / b * 2, 2)        # ratio to size, two decimals
+sqrt(a**2 + b**2)          # Pythagoras
+100 * 2                    # constants can be written right in the expression
+a if a > b else b          # take the larger one
+```
+
+- **Variables only come from upstream** — by default three slots `a` / `b` / `c` at the upper left, and **a new one grows as soon as one is filled** (up to 25, skipping `e` — `e` is a constant, so `2 * e` is always available);
+  integers (width, height, frames), decimals, and booleans can all be connected. **Unconnected inputs count as 0** — write constants directly into the expression; there's no number box on the card
+- **One result, three ways to give it** — `Number` (decimal), `Integer` (rounded), `Boolean` (nonzero is true);
+  when writing a comparison like `a > b`, connect `Boolean` directly as a condition downstream
+- **There's a dedicated manual for functions** — 📖 [Math Expression · expression and function manual](https://github.com/live1617/ComfyUI-QG-tools/blob/main/docs/math.md):
+  what each function does, how to use it, and its limits are all in there; the `?` on the node is the quick-reference version
+- **Errors speak up** — syntax errors, unknown names, and division by zero all report the original expression and the reason, never silently returning 0
+- **Parsed, not executed** — expressions go through a syntax-tree whitelist, so a shared workflow can't smuggle in code
+
+| Category | Usage |
+|---|---|
+| Operators | `+` `-` `*` `/` `//` (floor division) `%` (modulo) `**` (power) |
+| Comparison / logic | `==` `!=` `>` `<` `>=` `<=`, `and` `or` `not` |
+| Conditional | `a if a > b else b` |
+| Constants | `pi` `e` `tau` |
+| Rounding | `round(x, n)` `floor` `ceil` `trunc` `abs` `sign` |
+| Numeric | `min` `max` `sum` `pow` `sqrt` `log` `log2` `log10` `exp` `hypot` |
+| Trig | `sin` `cos` `tan` `asin` `acos` `atan` `atan2`, `degrees` / `radians` for angle conversion |
+| Other | `int` `float` `bool` `factorial` `gcd` `lcm` `fmod` `copysign` |
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Expression` | The formula itself; empty outputs 0 |
+| Input (optional) | `a` … `z` | Auto-growing variable slots, 3 exposed by default; integers / decimals / booleans all accepted, unconnected counts as 0 |
+| Output | `Number` / `Integer` / `Boolean` | Three forms of the same result |
+
+> `^` is **bitwise XOR** (Python semantics); use `**` for power. Full-width `（ ）＋ × ÷` and the ratio notation `3：4` are normalized automatically.
+> For complete usage and examples of every function, see [docs/math.md](https://github.com/live1617/ComfyUI-QG-tools/blob/main/docs/math.md).
+
+---
+
+## Dual Math Expression (two lines, 25 shared variables)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_DualMath`) · based on the usage of "Math Expression Goohai" from the Goohai toolbox (Goohaitools-comfyui, GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Two formulas, each written separately, but sharing the same set of variables `a` to `z` (skipping `e`) on the left: one node gives two decimal and two integer outputs
+at once, good for paired calculations like "compute width and height separately" or "compute seed and strength separately" — no need to chain two math nodes. An empty expression is 0.
+
+```
+a * 2                          # first line: double the width
+round(sqrt(a**2 + b**2), 2)   # second line: Pythagoras, two decimals
+```
+
+- **Variables are a to z (skipping e)** — integers / decimals / booleans / text can all be connected; unconnected counts as 0;
+  `e` is deliberately skipped so math constants like `pi` / `e` / `tau` remain usable
+- **Slots grow on their own** — 4 exposed by default (a/b/c/d), and a new one grows as soon as one is filled
+  (up to 25), always leaving one empty slot so the node isn't tall with empty slots from the start
+- **The two expression lines use the same card style as "Math Expression"** — small labels on the left, dark input boxes on the right,
+  both lines aligned to the same width; not two full-width native input boxes
+- **Each line gives results two ways** — float + integer per line, integers rounded (`.5` away from zero)
+  and limited to the INT32 range; when a text result is computed the numeric slot gives 0
+- **No `eval`** — expressions go through the pack's whitelist evaluator (same as "Math Expression" above); attribute access,
+  `__import__`, and arbitrary function calls are rejected, and the error names which line failed
+
+> Concept based on the two-line expression form of the Goohai toolbox's "Math Expression Goohai"; code written for this pack,
+> with keys, descriptions, and errors all in English.
+
+---
+
+## Long / Short Sides (long side, short side, aspect ratio)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_LongShortSide`) · based on the usage of "Long Side Short Side" from the Goohai toolbox (Goohaitools-comfyui, GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+All three inputs are optional: `Image`, `Width`, `Height`. **If an image is connected, its dimensions are used** and the width/height inputs yield;
+only when no image is connected are those two integers used. Outputs `Long Side`, `Short Side`, and `Ratio` (width / height).
+
+```
+1920 × 1080  →  long 1920, short 1080, ratio 1.777…
+1080 × 1920  →  long 1920, short 1080, ratio 0.5625
+Width 100 only →  long 100, short 100, ratio 0
+```
+
+- **Only one side given → both sides get the same value and ratio is 0** — there's no real aspect ratio to report, so we don't invent a 1.0
+- **Safe size fallback** — if nothing is connected, the image's shape can't be read, or a value isn't numeric, it returns `(0, 0, 0.0)` across the board,
+  without blowing up the whole workflow; an English message is left in the console
+- **Different division of labor from the other two size nodes** — `Image or Latent Size` gives width / height / frames,
+  `Ratio and Resolution` gives a ratio string and target size, while this one only measures "how big is what you already have"
+
+> Concept based on the Goohai toolbox's "Long Side Short Side"; code written for this pack, with keys, descriptions, and messages all in English.
+
+---
+
+## Clear Cache (pass-through + two cleanup switches)
+
+Passes any wire straight through and, once the current prompt finishes, can clear the execution cache and/or unload models. The two switches are exactly the two buttons at the top of ComfyUI-Manager; underneath they set ComfyUI's native `POST /free` flags:
+
+- **Clear cache** — sets `free_memory`, so the prompt worker calls `e.reset()` to drop the execution/node cache
+- **Clear models** — sets `unload_models`, so the prompt worker calls `unload_all_models()`
+
+```
+any output --→ [Clear Cache] --→ any input
+                clear cache [x]   clear models [x]
+```
+
+How it differs from **Free Memory**: that one releases VRAM immediately when the node runs; this one only raises flags, and the actual cleanup happens **after the current run**, so it never interrupts the graph mid-execution. With both switches off it is a plain pass-through.
+
+---
+
+## Seed (one number on its own wire)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Ported (`QG_Seed`) · ComfyUI-AusBoss + rgthree-comfy (MIT) "Seed 🆎 / Seed"; only the class name / category / display name / Chinese wording were changed
+<!-- QG-ORIGIN:END -->
+
+
+Pull the seed **out of the sampler and put it on its own**: one `INT` wire feeds several samplers, change it in one place and they all follow;
+later, when you want to reproduce an image, the seed used is sitting right there.
+
+The card is one block from top to bottom: a big number, below it a three-way choice of "Randomized / Fixed / Step",
+and at the very bottom "New Seed / Use Last / History".
+
+- **Randomized** — a new value is drawn after each queue, in the range 0 – 2⁵⁰−1 (deliberately not up to 2⁶⁴, because beyond that JS double precision loses bits).
+  Newly created nodes default to this mode
+- **Don't type more than 2⁵³** — the number in the box is a double-precision float in the browser, so larger values are silently rounded;
+  even though the stated upper limit is 2⁶⁴−1, the practical range is within 2⁵³ (random draws only go up to 2⁵⁰ anyway)
+- **Fixed** — always uses the one value in the box
+- **Step +1 / −1** — add or subtract one after each queue, for scanning a continuous range
+- **It remembers what it actually ran** — in randomized mode, as soon as you queue, the number in the box changes to the next one,
+  so "which seed did that last image use" can't be told from the box alone. Every run sends back the **actually used value**:
+  the bottom line "Last Run" shows it, "Use Last" fills it back into the box and switches to Fixed, and the "History" menu keeps the last 8 seeds —
+  click one to fill it back and fix it. History is saved with the workflow
+- **Old workflows still open** — v0.8.4 and earlier used `-1 / -2 / -3` sentinel values,
+  which the front end translates into "mode + concrete seed" on load, so seeds are now always non-negative integers
+- **Height is pinned** — the card content is fixed, so dragging the corner taller only adds blank space below; resizing that way is disabled
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Seed` | 0 – 18446744073709551615; the three modes decide how it changes after each queue |
+| Output | `Seed` | Value actually used this time, can feed multiple samplers |
+
+> Ported from AusBoss (card appearance) and rgthree-comfy (value and random logic), MIT, original source preserved.
+
+---
+
+## Color Correct (six sliders for full color grading)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ColorCorrect`) · based on the usage of "ColorCorrect" from comfyui-art-venture (MIT); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Six sliders make one complete color grade, no need to chain a long string of nodes. They act in the order of photographic color grading:
+
+**Temperature → Lightness → Contrast → Gamma → Saturation → Hue**
+
+- **Temperature** — warm/cool. Negative adds blue, positive adds yellow. The three-channel gains are normalized by Rec.709 luma weights,
+  so **adjusting it only changes color, not overall brightness**
+- **Hue** — rotates the hue of the whole image, ±180 is a full circle. It goes through HSV and rotates H only, leaving saturation and value untouched,
+  so **pure red rotated 120° is pure green**, not a muddy gray
+- **Lightness / Contrast** — lightness is an overall multiplier (−100 all black, +100 doubles brightness);
+  contrast stretches around middle gray 0.5 (−100 turns the whole image to 0.5 gray)
+- **Saturation** — blended by luminance, so **−100 is pure black-and-white with brightness unchanged**, +100 doubles color intensity
+- **Gamma** — affects only midtones, leaving the two ends alone. Better than adjusting lightness directly when you want to lift shadows without blowing out highlights
+
+Everything is computed in float: no 8-bit round trip, no per-frame PIL conversion, no OpenCV dependency, so gradients don't band and the whole batch is processed at once. Parameters at their defaults skip that step — with gamma at 1.0 and everything else at 0, the output is **byte-for-byte identical** to the input.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Image` | Whole batch processed at once; alpha channel preserved as-is |
+| Input | `Temperature` / `Hue` / `Lightness` / `Contrast` / `Saturation` / `Gamma` | See above; the six parameters don't interfere with each other and can be combined freely |
+| Output | `Image` | Same size and batch count as the input |
+
+---
+
+## Color Match (transfer one image's palette to another)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ColorMatch`)
+<!-- QG-ORIGIN:END -->
+
+Give it a target image and a reference image, and it transfers the reference's **hue, contrast, and overall color cast** while keeping the target's composition and tonal layering. Typical uses: matching a generated image to a real-world plate, unifying the look of a video, or keeping color consistent when cutting together footage from different sources.
+
+**Nine methods** (plus a mean-only option), ordered by "how aggressively color is changed":
+
+| Method | What it does | When to use |
+|---|---|---|
+| **Wavelet Transform** | Haar wavelet decomposition, 3 levels; the **lowest-frequency subband is replaced wholesale by the reference's**, while the target's detail subbands stay untouched. Wherever the reference is red or blue lands at the corresponding spot in the output | Material with lots of detail (fabric, skin, hair, text) where you also want to keep the reference's spatial color layout (e.g. red-background ID photo color matching). Texture, edges, and noise stay put |
+| **Adaptive Instance Normalization** | AdaIN's per-channel `(x-μ)/σ`, done **in sRGB** | Same-source material, stylized transfer. "Harder" than Reinhard, doesn't separate luminance from chroma |
+| **Maximum Mean Discrepancy** | Minimizes MMD²(P′,Q) under an RBF kernel, 60 iterations to solve for an affine mapping | When the reference distribution is multimodal rather than Gaussian-like: a closer fit than covariance methods |
+| **Histogram Matching** | Per-channel quantile remapping to the reference's distribution (CDF matching) | When you want an "exact match". Mean, variance, and skew all line up, but it's also the most prone to distortion |
+| **Reinhard Color Transfer** | Convert to CIELAB then per-channel `(x-μ)/σ` alignment (Reinhard 2001) | **The default.** Decouples luminance from chroma, so color changes without altering tonal layering |
+| **Multivariate Gaussian Distribution** | 3×3 covariance matching in LAB (the core of Pitié 2007 linear MKL: whiten then recolor) | Cleanest for fixing color casts; accounts for cross-channel correlations beyond per-channel methods |
+| **Histogram Matching–Multivariate Gaussian–Histogram Matching** | Three steps in series: bring marginal distributions closer, correct correlations, finish with a histogram pass | When marginal distributions also need to be precisely aligned; more stable than a single histogram pass |
+| **Histogram Matching–Maximum Mean Discrepancy–Histogram Matching** | Same as above with kernel mean matching in the middle | Same as above, and when the reference distribution is clearly non-Gaussian |
+| **Reinhard Lab GPU Algorithm** | The same math as Reinhard, but broadcast over the whole 4D batch tensor with no per-frame loop | Faster on large images, long batches, or GPU. Pixel-identical to Reinhard |
+| **Mean Only** | Transfers only the average color, leaving contrast alone | Most conservative. When you only want to change the overall cast without altering the look |
+
+A few implementation trade-offs:
+
+- **Wavelet only touches low frequencies on purpose** — matching the detail subbands too would alter the texture, turning it into a "repaint"
+- **Wavelet is a spatial swap, not a statistics transfer** — it moves the reference's lowest-frequency subband onto the target (red here, blue there lands in the same place), while the other methods move global statistics such as mean / variance / distribution. Use wavelet for full-image color chasing that keeps the reference's spatial layout; use Reinhard / MKL when you only want a unified tone and don't care about spatial layout
+- **MMD solves for an affine mapping**, not per-pixel kernel regression. The latter is mathematically more "orthodox", but the variance of E[Y|X] can't exceed that of Y; in testing the output σ was down to 40% of the reference and the image went gray, while the affine version matches both first- and second-order statistics and preserves the image's own local structure
+- **In "Histogram Matching–…–Histogram Matching", the reference doesn't change in the middle step** — all three steps work against the same reference image, not passed along from one step to the next
+- **No hard clamping at the exit** — colors that fall outside sRGB after matching have their saturation reduced along LCh's C axis (hue and lightness unchanged). Per-channel clamping changes the ratio of the three primaries, i.e. **changes the hue** (measured saturated-color shift of 2–8°), which the W3C gamut-mapping guidelines explicitly say to avoid
+- **Source-side statistics have a floor** — when the target is very flat (fog, solid background, underexposed shadows), σ can be so small that σ_reference/σ_source blows up dozens of times, amplifying noise and banding together. The floor is set to 2% of normalized L (about 5/255); on the same near-solid-color image, deviation was 0.12 without the floor and 0.013 with it
+- **A mask has two jobs — don't mix them up** — one is "where the result is applied", the other is "where statistics are taken from". The latter is Photoshop's "Use Selection to Calculate Colors" in Match Color: when compositing a subject into a new background, background pixels shouldn't contribute to the target-side mean / covariance or the subject's statistics get diluted. On a test image with the subject on the left and a strong green right half, leaving statistics unrestricted skewed the result by 0.17 (normalized Lab), while restricting them landed exactly on the reference mean
+- **The reference can also take its own mask** — when the reference contains large irrelevant areas (sky, water, watermarks, subtitles), only the selected region contributes to statistics. On a test reference warm orange on the left and cool blue on the right, whole-image statistics pulled the result to the middle (b −0.06), while restricting to the left half brought b to 0.21, right on the left half's real value
+- **Detail restoration fills in the difference, not the original value** — when histogram matching stretches low-contrast material, grain and noise get amplified along with it (called the grain effect in the literature; measured high-frequency energy 0.047 → 0.086); compressing in the other direction smooths detail away. Restoring by "original high frequency − result high frequency" works in both directions, and the difference is mean-subtracted per channel, so the measured sRGB channel-mean change is < 1e-4 — texture changes, brightness doesn't
+- **Wavelet masks are spatial switches** — wavelet swaps the low-frequency subband rather than computing pixel statistics, so `Mask Usage` / `Reference Mask` no longer mean "statistical scope" but "which regions receive / provide the reference's low frequencies": the source mask's white area receives the reference's low frequencies and its black area keeps its own; the reference mask's black area provides nothing and falls back to the target's own low frequencies. The mask is downsampled to the lowest-frequency subband size first, decided by "more than half inside the block"
+
+Common parameters:
+
+- **Strength** — linear blend between the result and the original. 0 = original, 1 = full match, and **around 0.5 usually looks most natural** (keeping half the original's character). For a "slight look unification" don't push it to 1
+- **Reference Frames** — when the reference is a batch: `Merge All` (all frames pooled into one sample set for statistics, most stable) / `First Frame Only` / `Frame by Frame` (cycles through reference frames if there aren't enough)
+- **Target Statistics** — how source-side statistics are computed when the target is a batch: `Per Frame` (one set per frame, closest for stills) / `Whole Batch` (one set for the whole batch, preserving relative differences between frames, so **video doesn't flicker**). Always use `Whole Batch` for video / sequences / AnimateDiff; with a single frame the two are equivalent
+- **Match Range** — `All` (change both luminance and chroma) / `Chroma Only` (keep the original's tonal layering, change only hue) / `Luminance Only` (keep the original hue, change only contrast and overall brightness). Useful for compositing or when you only want to unify the look
+- **Mask Usage** — `Result Only` (only decides where the result is applied; statistics still come from the whole image) / `Also Limit Target Statistics` (statistics also taken only from inside the mask). **Use the latter when compositing a subject into another background** — the background no longer dilutes the subject's statistics
+- **Detail Restoration** — bring high frequencies (texture, grain, edge sharpness) back to the original's level. Set to 0.3–0.6 when histogram matching turns gradients into bands or blows up noise in low-contrast material; 0 = leave it alone
+- **Mask Feather** — Gaussian feather width at the mask edge (pixels), 0 = hard edge. Set 8–32 when using a mask for local color changes and the seam will disappear
+- **Mask** — **area of effect**: matching is applied where it's white, the original is kept where it's black. Just connect a mask for local recoloring or to unify only the background's color
+- **Reference Mask** (optional) — **statistical region on the reference**: only white pixels contribute to statistics. Connect one when the reference contains large irrelevant areas (sky, background, watermarks) so they don't skew the palette
+
+The reference **doesn't need to be the same size as the target** — it's statistics that are taken, not a pixel-by-pixel correspondence.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Image` | Target image to change; processed frame by frame in a batch; alpha channel preserved as-is |
+| Input | `Reference Image` | Palette is taken from this; any size |
+| Input | `Method` | Nine methods plus mean-only, see table above; defaults to "Reinhard Color Transfer" |
+| Input | `Strength` | 0–1, default 1.0 |
+| Input | `Reference Frames` | Merge All / First Frame Only / Frame by Frame, default Merge All |
+| Input | `Target Statistics` | Per Frame / Whole Batch, default Per Frame |
+| Input | `Match Range` | All / Chroma Only / Luminance Only, default All |
+| Input | `Mask Feather` | 0–256 pixels, default 0 (hard edge) |
+| Input | `Mask Usage` | Result Only / Also Limit Target Statistics, default Result Only |
+| Input | `Detail Restoration` | 0–1, default 0 (none) |
+| Input | `Mask` (optional) | Area of effect; the whole image if not connected |
+| Input | `Reference Mask` (optional) | Statistical region on the reference; the whole reference if not connected |
+| Output | `Image` | Same size and batch count as the target |
+
+Everything is computed in float: LAB goes sRGB → linear → XYZ → Lab (D65), out-of-gamut colors have their chroma reduced before being clamped back to `[0,1]`, with no 8-bit round trip in between, so gradients don't band. The wavelet uses orthonormal Haar, with forward/inverse round-trip error on the order of `1e-7`.
+
+---
+
+## Color Match Pro (nine methods + built-in preview)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ColorMatchPro`)
+<!-- QG-ORIGIN:END -->
+
+Transfers the reference's palette onto the target. This section is the **all-in-one integration** of "Color Match" above: method names match that Pro node (default `mkl`) and the controls are laid out to match it too — the only additions are "Preserve Luminance", "Multithreading", and "Preview". The algorithms **all reuse this plugin's existing pure-torch implementations** — no `color-matcher` download, no kornia, and no external code ported in.
+
+| Method | Corresponding self-written algorithm |
+|---|---|
+| `mkl` | LAB 3×3 covariance matching (the core of Pitié 2007 linear MKL: whiten then recolor) |
+| `hm` | Per-channel CDF quantile matching, marginal distributions aligned exactly |
+| `reinhard` / `mvgd` | Reinhard LAB mean/variance / multivariate Gaussian distribution |
+| `hm-mvgd-hm` / `hm-mkl-hm` | Histogram–Multivariate Gaussian–Histogram / Histogram–MMD–Histogram in series |
+| `reinhard_lab` | Reinhard LAB over the whole 4D batch tensor, fastest |
+| `wavelet` / `adain` | Haar wavelet replacing the target's low frequencies with the reference's / per-channel instance normalization in sRGB |
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Target Image` / `Reference Image` | Composition from the target, color from the reference; the reference **always takes the first frame**, so batches never get mis-paired |
+| Input | `Mask` | Recolor only white areas; black areas keep the original pixel for pixel |
+| Control | `Method` | Nine methods in the table above, default `mkl` |
+| Control | `Strength` | 0 = original (passed straight through, no computation), 1 = full match, above 1 overshoots the reference and is clamped at the exit |
+| Control | `Mask Feather` | Gaussian feather in pixels, 8~32 usually natural, 0 = hard edge |
+| Control | `Preserve Luminance` | Change only hue / chroma, reusing the target's Lab L channel — change the ambient light while keeping the subject's sense of depth |
+| Control | `Multithreading` | UI compatibility item: the built-in torch algorithm is already vectorized by batch, so this switch doesn't change the result |
+| Control | `Preview` | Result is shown directly in the preview panel; when off, only the IMAGE tensor is output |
+| Output | `image` | Same size and batch count as the input, alpha channel carried through as-is |
+
+Difference from "Color Match": here it's a **deterministic single reference** (always the first frame); a broken frame falls back to the original rather than dropping the whole batch, and the preview is built into the node itself. For more control (reference mask, target statistics mode, detail restoration), use "Color Match" above.
+
+---
+
+## Add Watermark (text or image, 3x3 anchors + tile + rotate)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_AddWatermark`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_AddWatermark"
+<!-- QG-ORIGIN:END -->
+
+
+Overlay a text or image watermark on an image; both kinds of watermark share the same positioning and opacity settings.
+
+- **Text watermark** — font size is a percentage of the **base image's height**, color is `#RRGGBB`, font is picked from the system font directory (a `fonts/` folder placed in the plugin directory takes priority)
+- **Image watermark** — connect an image to use as the watermark, scaled by a percentage of **the watermark's own size**; when connected, all the text settings are ignored
+- **3x3 anchors + percentage offset** — choose any of nine anchors, then shift it inward by a percentage of the base image's width / height
+- **Tile** — fill the whole image, with spacing as a percentage of the base image's height; in tile mode the anchor and both offsets are ignored
+- **Rotate** — ±90°, the canvas auto-expands after rotation so corners aren't cropped
+- **Alpha channel** — switch decides whether the output is RGB or RGBA
+
+⚠️ **Only the first frame of a batch is processed**, and the output is a single frame — this is the reference implementation's behavior, not an omission.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Image` | Image to watermark; only the first frame is used |
+| Input | `Watermark Text` / `Font` / `Text Color` | Content and appearance of the text watermark |
+| Input | `Watermark Size %` / `Watermark Opacity` / `Watermark Angle` | Size as a percentage of base image height; image watermark by its own size |
+| Input | `Horizontal Position` / `Vertical Position` / `X Offset %` / `Y Offset %` | 3x3 anchor positioning |
+| Input | `Watermark Tile` / `Watermark Spacing` / `Output Alpha Channel` | Tiling and output format |
+| Input (optional) | `Watermark Image` | When connected, used as the watermark and all text settings are ignored |
+| Output | `Image` | Watermarked image (single frame) |
+
+> Parameters align item by item with "Goohai – Add Image Watermark": the same settings produce bit-identical results on both sides, so they're directly interchangeable.
+
+---
+
+## Image Grid
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageGrid`) · based on the usage of "MuyeGridImageConcat" from ComfyUI_Muye (MIT); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Combine multiple images into one grid image, with the result previewed right on the node.
+
+- **Up to 16 images** — accepts a batch tensor or a list of tensors
+- **Uniform size** — on: all cells match the first image's size, with the image centered proportionally inside the cell without cropping; off: each image keeps its original size
+- **Drop all-black frames** — black placeholders added by upstream batch nodes for unconnected inputs would pollute the grid, so they're discarded by default; turn off if not needed
+- **Gap and background** — pixel gap between cells, and the fill color for gaps / padding (black / white)
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Image List` | Batch tensor or list; only the first 16 images are used |
+| Input | `Uniform Size` / `Drop All-Black Frames` / `Cell Gap` / `Background Color` | Layout options |
+| Output | `Image` | Assembled grid image (also previewed on the node) |
+
+> Ported from ComfyUI_Muye (Image Grid), MIT, original source preserved.
+
+---
+
+## Image Scale (Range)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageScaleRange`) · based on the usage of "Image Scale (Range) Goohai" from Goohaitools-comfyui (GPL-3.0-or-later); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Scale images and masks with range limits: pick a **Limit Mode** to decide which edge the range governs; if the image exceeds the range it's scaled down proportionally, keeping the aspect ratio.
+
+- **Limit Mode** — long side / short side / width / height / width and height; the range `[Min Size, Max Size]` governs that edge
+- **Min Size / Max Size** — 1024 / 3000 by default, 10~10240
+- **Divisor** — when greater than 0, round to a multiple of it using cover-style proportional scaling followed by **center cropping**, so the subject isn't squashed and the excess edges are cut off; 0 disables this
+
+Images and masks go through the same geometry frame by frame; when both are connected their batch counts must match. When the mask is all black or not connected, the output is an all-black mask the same size as the result image; when only a mask is connected, the image output is empty.
+
+The size calculations were checked item by item against golden references obtained by running the Goohai node on a real machine (13 cases across the five modes plus divisor). The reference implementation's "Width and Height" mode, on an extreme strip (e.g. 4000×100), only scales the short side up to the minimum while missing the max check on the long side, and in testing emits a giant 40960×1024 image; this node prioritizes the maximum size when the two constraints conflict, avoiding memory blowups, while matching the reference item by item at normal ratios.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (optional) | `Image` / `Mask` | At least one must be connected; batch counts must match when both are connected |
+| Input | `Limit Mode` | Long Side / Short Side / Width / Height / Width and Height, default Long Side |
+| Input | `Min Size` / `Max Size` | Lower / upper bound of the range, default 1024 / 3000 |
+| Input | `Divisor` | Round to a multiple (cover + center crop), default 0 |
+| Output | `Image` / `Mask` | Scaled image and mask (mask is all black if missing) |
+
+> Self-written. Functionally matches the Goohai toolbox's "Image Scale (Range)"; code rewritten, no source copied.
+
+---
+
+## Solid Color Image
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ColorImage`) · based on the usage of "LayerUtility: ColorImage V2" from ComfyUI_LayerStyle (GPL-3.0-or-later); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Generate a solid-color image from a color. Size comes from three sources, in priority order:
+
+1. **Reference Size** — if an image / mask / latent is connected, take its width and height (latent read from `[B,C,H,W]` of `samples`);
+2. **Size** — a preset such as `1024x1024` uses that preset's width and height;
+3. **Custom** — when Size is `custom`, use Custom Width / Custom Height.
+
+**Color** is written as `#RRGGBB` (`#RGB` and values without `#` are also accepted), filled into a float32 tensor as 0~1 floats, and can be fed straight into any node that takes an IMAGE.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Size` | Preset (256²~1536×1024) or `custom` |
+| Input | `Custom Width` / `Custom Height` | Used when Size is `custom`, default 512×512 |
+| Input | `Color` | Hex fill color, default `#000000` |
+| Input (optional) | `Reference Size` | Take width / height from a connected image / mask / latent; overrides all the size settings above |
+| Output | `Image` | A solid image, all one color |
+
+> Self-written. Functionally matches LayerStyle's "ColorImage V2"; code rewritten, no source copied.
+
+---
+
+## Image Merge (Mask)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageMergeMask`) · based on the usage of "Goohai – Image Merge (Mask)" from Goohaitools-comfyui (GPL-3.0-or-later); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Overlay an overlay image onto a background image using a mask: **white areas of the mask take the overlay, black areas keep the background**, with intermediate values blending. Good for local face swaps / outfit changes / pasting elements and then merging the result back into the original — the rest of the background is neither scaled nor rewritten.
+
+- **Opacity** — overall weight of the overlay within the masked area; 0 keeps the background completely
+- **Mask Grow** — expand (positive) or shrink (negative) the painted area by pixels before compositing; outside the canvas is treated as unpainted
+- **Blur Radius** — Gaussian feather on the mask edge, 0 = hard edge
+- **Match Image Size** — when on, scale the overlay to the background's size before compositing; when off, the overlay **keeps its own size and is pasted centered**, with anything past the bottom-right corner cropped off, without squashing the subject
+- **Mask** — optional; if not connected the whole image is selected
+
+Processed frame by frame for the whole batch: an overlay or mask with only one frame is broadcast to every background frame. The mask is composited as continuous alpha, never quantized to 8 bits, so soft feathered edges leave no steps.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Background Image` / `Overlay Image` | Base image, and the image to paste on it |
+| Input (optional) | `Mask` | White = fully shown, black = hidden, gray = blend; leaving it empty selects the whole image |
+| Input | `Opacity` | Overlay's weight in the masked area, 0~1 default 1 |
+| Input | `Mask Grow` | Expand / shrink the mask by pixels, -100~100 default 0 |
+| Input | `Blur Radius` | Feather the mask edge, 0~100 default 0 |
+| Input | `Match Image Size` | Whether to scale the overlay to the background's size, default off |
+| Output | `Image` | Composited result |
+
+> Self-written. Functionally matches the Goohai toolbox (GPL-3.0) "Image Merge (Mask)"; code rewritten, no source copied.
+
+---
+
+## Mask Colorize
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskColorize`) · based on the usage of "MaskColorize" from ComfyUI_Muye (MIT); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Paint a mask region a solid color, for visually checking a mask or flattening the area before local redraw.
+
+- **Six built-in colors** — black / white / gray / red / green / blue, or connect `[R, G, B]` for a custom color
+- **Hard cut at 0.5** — a soft mask is treated as a hard edge at the 0.5 threshold, so the painted boundary is clean
+- **Batch support** — a single mask is applied to the whole batch; one mask per frame paints each frame separately
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Base Image` / `Mask` | Areas where the mask is white (>0.5) are painted; black areas keep the original |
+| Input | `Built-in Color` | One of six |
+| Input (optional) | `Custom RGB` | When connected, takes precedence |
+| Output | `Image` | Colorized image |
+
+> Ported from ComfyUI_Muye (Colorize Mask Area), MIT, original source preserved.
+
+---
+
+## Mask Concat
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskConcat`) · based on the usage of "MaskConcatenate" from ComfyUI_Muye (MIT); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Join two masks side by side or top and bottom into one.
+
+- **Two directions** — `Left/Right` joins horizontally, `Top/Bottom` joins vertically
+- **Uniform size** — on: stretch the smaller mask to the larger one's size; off: keep each at its original size
+- **Standard tensor** — outputs `(1, H, W)`, so downstream MASK dimension checks won't be off
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Mask 1` / `Mask 2` | The two masks to join |
+| Input | `Uniform Size` / `Concat Direction` | Layout options |
+| Output | `Mask` | Joined mask |
+
+> Ported from ComfyUI_Muye (Mask Concat), MIT, original source preserved.
+
+---
+
+## Mask Blend
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskBlend`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_MaskBlend"
+<!-- QG-ORIGIN:END -->
+
+Run two masks through a boolean operation, then draw the result's bounding box as a solid white rectangle using BBOX rules, and also report the rectangle's width and height — no separate measurement needed when feeding an "output size" node.
+
+| Mode | What it does |
+|---|---|
+| Add / Subtract / Intersect / Exclude | Per pixel. Exclude is NOR (where neither mask covers), not XOR |
+| Take Left / Right / Top / Bottom Half | Compare the two masks' actual extents, cut along the nearer edge, and keep only that half of Mask 1 |
+
+Six BBOX options: Off (output the blended mask as-is, with width / height still reported from the bounding box), Original Ratio, Long-Side Square, Short-Side Square, Width-Based Square, Height-Based Square. The alignment (Left / Right / Center / Top / Bottom) decides where the new rectangle lands; when the rectangle extends beyond the canvas it's translated back into view, and **the reported width / height are the size actually drawn**, never inflated.
+
+- Masks of different sizes are scaled automatically; no "sizes must match" error.
+- For a multi-frame batch the bounding box is computed from **all frames** together, not just frame 0; in BBOX mode every frame draws the same rectangle.
+- When neither input is connected, it returns a 1×1 empty mask and 0/0 rather than faking a size.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | Mask 1 / Mask 2 | Optional. Canvas follows Mask 1; if Mask 2 isn't connected it's treated as an all-black mask of the same size |
+| Output | Mask / Width / Height | Slot names `mask` / `width` / `height` |
+
+> Not to be confused with "Mask Concat": that one places two masks side by side on a larger canvas, this one does per-pixel operations and produces a bounding box. Both coexist.
+
+---
+
+## Mask Analysis
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskAnalysis`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_MaskAnalysis"
+<!-- QG-ORIGIN:END -->
+
+Measure the box of a mask's nonzero region, push each of the four edges outward or inward by a percentage, fill the result as a solid white rectangle, and report the canvas size, rectangle size, and rectangle center — no separate measurement needed when feeding nodes like "output size" or "center placement".
+
+- Percentages are computed against the original box size **on that edge's axis**: top / bottom use box height, left / right use box width. Positive pushes outward, negative pulls inward.
+- 🔴 Shrink protection is aligned item by item with "Goohai – Mask Analysis": it compares "the sum of the two sides' percentages" with "0.9 × the box's pixel count", which are inconsistent units, and when shrinking it also swallows the other side's positive expansion into 0. It looks like a bug, but so that the same set of parameters can be swapped directly between the two nodes, it's **kept deliberately** and not "fixed".
+- Valid pixels are judged by `>= 0.5`; darker parts of a soft mask don't count toward the box.
+- For a multi-frame batch one box is computed from **all frames** together; the output keeps all frames, each drawing the same rectangle (it doesn't collapse to frame 0).
+- An all-black mask no longer pretends to have a size: box width and height are reported truthfully as 0, and the center is the canvas center.
+- When the box goes outside the canvas it's clamped into view first, and **the reported width / height are the size actually drawn**.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Mask` | Mask to measure. Accepts 2D / 3D / 4D, always output as 3D |
+| Input | `Top Expand %` / `Bottom Expand %` / `Left Expand %` / `Right Expand %` | -90 ~ 1000, default 0 |
+| Output | `Mask` / `Canvas Width` / `Canvas Height` / `Mask Width` / `Mask Height` / `Mask Center X` / `Mask Center Y` | Slot names `mask` / `canvas_width` / `canvas_height` / `mask_width` / `mask_height` / `center_x` / `center_y` |
+
+> Not the same as "Mask Crop" or "Mask Align": one crops an image by a mask, the other translates a mask into alignment; this one only measures size, outputting a white mask filling the rectangle plus coordinates, without touching the original or moving content.
+
+---
+
+## Mask Detect (is the usable area large enough?)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskDetect`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_MaskDetect"
+<!-- QG-ORIGIN:END -->
+
+One mask in, one boolean out: is this mask big enough to be worth running? Connect it as the condition for nodes like "If / Else" or "Route Blocker" to avoid running a whole chain with an empty mask.
+
+- **Valid pixels are strictly > 0.5** — the rest of this pack usually uses `>= 0.5`; here it's deliberately not applied, to stay consistent with the reference node.
+- **Ratio is computed over the whole batch** — after `squeeze()` all frames share one denominator, not a per-frame judgment. With 1 of 10 frames having content and 9 all black, the result is 10%, not True.
+- **Set the minimum filter to 0 to skip the area check** — as long as there's one valid pixel it's True, for asking "is there any?" rather than "is there enough?".
+- **All black is always False** — whatever the threshold.
+- The ratio is expressed as a percentage (0 ~ 10), default 3.0.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Mask` | Mask to check; accepts 2D ~ 5D |
+| Input | `Minimum Filter` | 0 ~ 10, default 3.0; 0 only checks whether any valid pixel exists |
+| Output | `Mask Exists` | Boolean, slot name `has_mask` |
+
+> **Not the same as "Exists"**: that one asks "did any value arrive" (any type accepted, a mask whose maximum is below 0.02 counts as empty, an all-zero latent counts as empty) and is used as the condition for "nothing is connected"; this one accepts only masks and asks "is it big enough" (hard cut at 0.5 + adjustable area percentage), used as the condition for "mask too small to be worth running".
+
+---
+## Mask Refine
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskRefine`) · based on the usage of "Mask Refine 🆎" from ComfyUI-AusBoss (MIT); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Refine a mask in a **fixed order** — the sequence is hard-coded, no need to assemble nodes yourself:
+
+`Grow/Shrink → Fill Holes → Smooth → Feather → Edge Refine → Levels`
+
+- **Grow/Shrink** — grow outward or shrink inward by whole pixels, using separable max / min pooling, always two passes no matter the distance
+- **Fill Holes** — only fill enclosed holes; a gap touching the image edge is never a hole; `Max Hole Fill` limits by area percentage, so 2% closes a stray pen stroke while preserving a person you deliberately left unpainted
+- **Smooth** — binarize → Gaussian → binarize again, and **add only the difference back**: jaggies are smoothed away while the soft mask's original alpha isn't lost at all
+- **Feather** — separable Gaussian, 0 keeps a hard edge
+- **Edge Refine** — use a guide image to snap edges to hair strands and collars; guided filtering needs `opencv-contrib-python` and matting needs `pymatting`; if they're missing you only get a clear dependency message, other settings are unaffected
+- **Levels** — one black / white point pass to clean up the gray haze left by soft segmentation
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Mask` | BHW mask, white = selected |
+| Input | `Grow/Shrink` / `Feather` | Pixel-level grow / shrink, Gaussian feather strength |
+| Input | `Fill Holes` / `Max Hole Fill` | Whether to fill holes, and the maximum percentage of the image to fill |
+| Input | `Smooth` | Number of pixels to smooth away jaggies, without adding feather |
+| Input | `Edge Refine` / `Guide Image` | Off / Guided Filter / Matting; the latter two need a guide image connected |
+| Input | `Black Point` / `White Point` | Levels, the last step |
+| Input (optional) | `Preview` | Draw the result on the node face, on by default |
+| Output | `Mask` | Refined mask |
+| Output | `Inverted Mask` | Inverted, for nodes that process the background |
+
+> Ported from ComfyUI-AusBoss "Mask Refine", MIT, original source preserved.
+
+---
+
+## Mask Crop / Crop Restore
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskCrop`) · based on the usage of "GH_MaskCropV2" from the Goohai toolbox (Goohaitools-comfyui, GPL-3.0); code written from scratch
+> **Source**: Original (`QG_CropRestore`) · based on the usage of "GH_CropRestore" from the Goohai toolbox (Goohaitools-comfyui, GPL-3.0); code written from scratch
+<!-- QG-ORIGIN:END -->
+
+A companion pair of nodes following the pattern "crop the small piece, work on it, then paste it back in place":
+
+`Extract by mask → send for upscale / redraw → paste back`
+
+- **Mask Crop** — measure the bounding box from the drawn mask, leave an adjustable margin on each side (as a multiple of the mask's **shortest side**; 1.4 means 40% extra), then round to a multiple of 8 for latent input. Areas cropped outside the canvas are filled with the edge's own color rather than black
+- **Crop Restore** — scale the processed crop back to the original rectangle and blend it into the original via the mask. **Pixels outside the mask are pixel-for-pixel identical to the original**; not a single pixel of the rest of the image goes through scaling
+
+There are three ways to determine the size:
+
+| Size Mode | What it does | When to use |
+|---|---|---|
+| `Original Size` | Mask + margin, rounded up to a multiple | The common "crop just right" case |
+| `Square` | Pad to a square of the longest side | For resolution presets that only take square images |
+| `Custom` | Frame to a specified width / height (**cover**, not fit) | When the model requires e.g. 1024×1024 |
+
+With `Custom`, if only one side is filled and the other is 0, the 0 side is derived proportionally. Framing is **cover**: first pad the rectangle to the target ratio, then scale to the target size, so the subject **isn't squashed** and the excess is fill color.
+
+### Inputs / Outputs
+
+**Mask Crop**
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Image` / `Mask` | Image to crop, and the region to keep |
+| Input | `Size Mode` | Original Size / Square / Custom |
+| Input | `Custom Width` / `Custom Height` | Used only in Custom, default 1024 × 1024 |
+| Input | `Round to Multiple` | Round up to an integer multiple of it, default 8; 1 disables |
+| Input | `Top Expand` / `Right Expand` / `Bottom Expand` / `Left Expand` | Multiples of the mask's shortest side; 1.0 hugs the edge |
+| Input | `Fill Holes in Mask` | Fill holes enclosed by the mask itself before measuring |
+| Input | `Fill Method` | Edge color / Edge stretch / Black |
+| Output | `Seam` | Everything needed to restore (original image + rectangle + crop size), connect to Crop Restore |
+| Output | `Cropped Image` / `Cropped Mask` | The cropped piece |
+
+**Crop Restore**
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Seam` / `Image` | Crop seam + processed crop (any size, it'll be scaled back) |
+| Input | `Mask Grow` | Enlarge the mask a few pixels before pasting; 4~16 covers redraw seams |
+| Input | `Feather` | Edge transitions over this many pixels, 0 = hard edge |
+| Input | `Color Match` | Median color alignment to remove brightness drift from the scale round trip |
+| Input (optional) | `Cropped Mask` / `Background Image` | Modified crop mask; paste onto a different background |
+| Output | `Image` | Whole image after pasting back |
+
+The whole batch (multiple frames) shares **one** crop rectangle (the union of all frames' masks), so video doesn't jitter with a different framing each frame.
+
+**No error if no mask has been drawn yet** — the whole image passes through unchanged (with a note in the log). This usually means the workflow isn't finished yet, and that's no reason to interrupt the whole flow. Once the mask is drawn, a normal run performs the crop.
+
+> Self-written. Functionally matches the Goohai toolbox (GPL-3.0) "Mask Crop V2 / Crop Restore"; code rewritten.
+
+---
+
+## Remove BG by Mask
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_RemoveBGByMask`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_RemoveBGByMask"
+<!-- QG-ORIGIN:END -->
+
+Given an image and a mask, keep the foreground according to the mask and cut everything else out to transparent. Three outputs: RGBA image (transparent background), RGB image (transparent areas filled with the outline color, so you can see the effect directly), and the cropped mask. Ideal for turning a mask from something like BiRefNet into a finished PNG.
+
+| Behavior | Description |
+|---|---|
+| Hole filling | Only fills enclosed holes surrounded by the foreground, leaving the outside background untouched; three-tier fallback of `scipy → cv2 → pass-through`, which runs even if neither is installed, just skipping this step |
+| Auto crop | Trims the surrounding blank space according to the foreground bounding box; `Crop factor` 1.0 is tight, 1.2 leaves a little margin; multiple frames in a batch share the union of their bounding boxes, so output sizes are uniform |
+| Outline | Expands outward from the foreground edge by the specified number of pixels; the color supports `#RRGGBB` / `#RGB`, and a typo falls back to the default color rather than raising an error |
+| Out-of-bounds padding | The crop box may extend beyond the original image boundaries; out-of-bounds areas are filled with transparent pixels and a zero mask, without compressing the picture |
+
+Does not call `_qg_mask_helpers`; self-contained implementation; `binary_dilation` / `cv2.dilate` / `binary_fill_holes` all treat "outside the canvas = 0", consistent with this pack's mask semantics. Unlike `Mask Crop / Crop Restore`, there is no pasting back here — the output is the finished cutout.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | Image / Mask | Mask brighter than 127 is kept; size mismatches are automatically scaled to the image size; if there are too few frames, the last one is reused |
+| Output | RGBA image / RGB image / Mask | Three outputs, with slot names `rgba` / `rgb` / `mask` |
+
+---
+## Mask Align
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskAlign`) · based on the usage of "Guohai - Mask Align" from Goohai Toolbox (Goohaitools-comfyui) (GPL-3.0), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Translate a drawn region to align it with another mask; if no reference is connected, align to the canvas itself.
+
+`Horizontal` and `Vertical` each choose an anchor:
+
+| Anchor | Effect |
+|---|---|
+| `Center` | Center the subject within the reference |
+| `Left` / `Top` | Align the two **near edges** |
+| `Right` / `Bottom` | Align the two **far edges** |
+| `Unchanged` | Leave this axis as-is |
+
+Choose one of two outputs: `Mask` is the moved mask itself (**soft edges move along with it**, it is not redrawn as a hard-edged rectangle), while `Bounding box` is a solid rectangle covering the landing spot — the bounding box is exactly what the crop node wants to receive; checking `Merge bounding boxes` also includes the reference's box.
+
+Only **one** offset is computed for the whole batch (bounding boxes are unioned), so video frames stay aligned and don't each drift by a few pixels.
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Mask` | The mask to move |
+| Input | `Horizontal align` / `Vertical align` | Anchor for each axis |
+| Input | `Output` | Mask / Bounding box |
+| Input | `Merge bounding boxes` | In bounding-box mode, include the reference's box as well |
+| Input (optional) | `Reference mask` | Alignment reference; anything not fully transparent counts |
+| Output | `Mask` | The moved mask, unchanged in size |
+
+> Written from scratch. Functionally equivalent to "Mask Align v2" from Goohai Toolbox (GPL-3.0), with the code rewritten.
+
+---
+
+## Crop For Inpaint / Stitch Inpaint
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_CropForInpaint`) · based on the usage of "Crop For Inpaint 🆎" from ComfyUI-AusBoss (MIT), code written from scratch
+> **Source**: Original (`QG_StitchInpaint`) · based on the usage of "Stitch Inpaint 🆎" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+A pair of nodes for "inpainting": `Crop For Inpaint` cuts out the area to be painted according to the mask, and `Stitch Inpaint` pastes the finished result back.
+
+How it differs from `Mask Crop → Crop Restore`:
+
+| | Mask Crop → Crop Restore | Crop For Inpaint → Stitch Inpaint |
+|---|---|---|
+| Purpose | Pure geometric cropping, cut out for upscaling, face swapping, or individual processing | Inpainting / outpainting, where the model needs to understand the surroundings |
+| Context | Expands by a multiple of the shortest side | `Context multiplier` + `Extra context`, and can also resample by target area |
+| Pasting back | Hard paste, blended only by feathering | Feather blending + color matching + edge halo repair + gradient along the image's own edges |
+| Data | Its own pair `QGSeam` | `AUSBOSS_STITCHER`, interoperable with AusBoss |
+
+### Crop For Inpaint
+
+Crops the region according to the mask bounding box, with context around it, scales it to a size the sampler accepts, and outputs a copy of **stitching data** at the same time.
+
+- `Context multiplier` — 1.0 hugs the mask, 1.2 is the default
+- `Paste-back feathering` — feathers only the paste-back edge, leaving the sampling mask untouched; to change the inpaint range use `Mask Grow/Shrink` / `Mask Feather`
+- `Target area` / `Target width & height` — scales the cropped image to the target size; `Size alignment` ensures it is accepted by the sampler
+- `Expand left / right / top / bottom` — directly grows the canvas; this is its outpainting usage
+- `No overflow` (on by default) — context stops when it hits the image edge, so the model only sees real pixels
+
+Three outputs: `Cropped image`, `Sampling mask`, `Stitching data`.
+
+**If the mask is empty, the whole image is selected**, and stitching back leaves it unchanged. The 64×64 placeholder given by the core "Load Image" when no mask is drawn counts as "empty", not "error", so it won't block the entire prompt.
+
+### Stitch Inpaint
+
+- `Stitching data` — connect to `Crop For Inpaint`; when outpainting with a padded canvas, it can also come from `Crop + Rotate + Pad`
+- `Inpainted image` — the result from the sampler; it's fine if the sampler changed the size, it will first be scaled back to the crop window
+- `Seam method` — `Classic paste-back` (default, used by existing workflows) / `Blend into image` (more natural for outpainting and diagonal rotations, with the gradient along the image's own edges handled by the original image)
+- `Color matching` — pulls newly generated areas back when they come out too bright, too dark, or too warm; only meaningful with feathering
+- `Edge halo repair` — turn on when a feathered seam leaves a dark or bright ring; requires the optional `pymatting`
+
+Pixels untouched by stitching are **bit-for-bit identical to the original image**, with no resampling. The `Blend mask` marks the changed area and can be fed to color matching or composite nodes.
+
+### Interoperability with AusBoss
+
+When both plugins are installed, either side's crop can feed either side's stitch, with pixel-identical results — the
+type name used for interoperability is deliberately preserved; renaming it would make the two sides fail to recognize each other and break old workflows outright. See the internal identifiers and assertions in
+[Implementation Notes · Interoperability with AusBoss](docs/implementation-notes.md#与-ausboss-互通的内部标识).
+
+---
+
+## Text Replace
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TextReplace`) · based on the usage of "CR_TextReplace" from ComfyUI_Comfyroll_CustomNodes (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Up to three "find → replace" pairs, letting you set up a whole cleanup chain at once.
+
+- **Selectable mode** — `Literal` (default): parentheses, dots, vertical bars, and backslashes are ordinary characters, so `(red:1.3)`
+  in a prompt can be removed as a whole; `Regex`: processed as a regular expression, and the replacement can use `\1` backreferences — **a malformed regex raises an error directly**
+- **Three rule sets** — applied in order 1 → 2 → 3; later rules see the results of earlier ones
+- **Skip when empty** — if a "find" field is left empty, that whole rule set is skipped. The upstream inserts the replacement between every character
+  (`hello` → `XhXeXlXlXoX`); QG adds a guard so an accidental replacement value won't ruin the text
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (required connection) | `Text` | The text to change, connected from upstream |
+| Input (dropdown) | `Mode` | `Literal` / `Regex`, default Literal |
+| Input (optional) | `Find 1` / `Replace 1` … `Find 3` / `Replace 3` | Three replacement rules |
+| Output | `String` | The replaced text |
+
+> Ported from Comfyroll Studio (`CR Text Replace`), MIT, original source retained.
+
+> **Automatic migration of old workflows**: in v0.9.3 and earlier this node was ported from elsewhere; `Text` was a
+> text box typed directly into the node, with an extra "Text List" slot. Now `Text` can only be connected from upstream; when opening an old save, the mode is reset automatically,
+> the originally hand-typed text gets a "Multiline Text" node connected to it, and the empty "Text List" slot is removed.
+> If "Text List" in an old save **has a wire connected**, that wire is left untouched; you need to reconnect the upstream to `Text`.
+
+---
+
+## Text Split
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TextSplit`) · based on the usage of "TextSplitByDelimiterEnhanced" from ComfyUI_Muye (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Splits text by a delimiter; the default delimiter is `<think>` — exactly cutting out the model's thinking block.
+
+- **Three outputs** — `All segments` (the combined result of splitting all inputs), `Single split` (the complete split of the selected input), `Specified segment` (the Nth segment)
+- **Each with its own index** — the pick position for the three outputs is controlled by `Summary index` / `List index` / `Segment index` respectively (1-based; 0 = empty)
+- **Regex delimiter support** — turn on `Use regex` to interpret the delimiter as a regular expression
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Input source` | `Text box` uses the single text below; `External list` uses the connected `External text list` |
+| Input | `Text` / `Delimiter` / `Use regex` | Splitting criteria |
+| Input | `Segment index` / `List index` / `Summary index` | Pick position for the three outputs |
+| Input (optional) | `External text list` | Input in `External list` mode |
+| Output | `All segments` / `Single split` / `Specified segment` | The first two are lists, the third is a single string |
+
+> Ported from ComfyUI_Muye (Text Split by Delimiter), MIT, original source retained.
+
+---
+
+## String Constant / String Constant Multiline
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_StringConstant`) · based on the usage of "StringConstant" from ComfyUI-KJNodes (GPL-3.0-or-later), code written from scratch
+> **Source**: Original (`QG_StringConstantMultiline`) · based on the usage of "StringConstantMultiline" from ComfyUI-KJNodes (GPL-3.0-or-later), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Write a fixed piece of text on the node and feed it directly downstream as a STRING output — no need to connect an upstream text node for fixed prompts, filename fragments, or tags.
+
+- **Single-line version**: one text box; whatever you type is output as-is, with no trimming or rewriting
+- **Multiline version**: a multiline text box plus a `Remove line breaks` toggle. When on (default), all line breaks and leading/trailing whitespace are removed, turning a prompt written across lines into a clean single line; when off, output is verbatim
+- Both versions are plain strings; the save key is the English `string`, shown as "字符串" (String) in the Chinese interface via the language pack
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `String` | The fixed text entered on the node (can span lines in the multiline version) |
+| Input (multiline version) | `Remove line breaks` | On = remove all line breaks and leading/trailing whitespace; Off = pass through verbatim |
+| Output | `String` | The constant text, output verbatim or cleaned according to the toggle |
+
+---
+
+## Text Concat
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TextConcat`) · based on the usage of "CR_TextConcatenate" from ComfyUI_Comfyroll_CustomNodes (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+`text1 + delimiter + text2 + …`. Text inputs are all **slots** (must be connected from upstream); the delimiter is a widget.
+
+- **Slots grow automatically** — the backend declares eight slots, `text1`–`text8`, while the UI shows only the first two by default;
+  connecting the last one automatically grows the next, up to eight, and disconnecting the last slot retracts it.
+  All eight keys existed before the refactor (older versions had only `text1`/`text2`), so old workflows still open
+- **No trimming at all** — joining an empty string and `b` with `-` gives `-b`. If you want a space, put a space in the
+  delimiter; for something like `subject, modifier`, fill in `, `
+- **Delimiter inserted verbatim** — a line break gives a line break, `|` gives a vertical bar; no escaping
+- **The useless upstream output was removed** — the original declared two output ports, but the function returned only one item,
+  so the second port never got a value; it was dropped when porting
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Text 1` … `Text 8` | The segments to concatenate, all connected from upstream; only the first two shown by default |
+| Input | `Delimiter` | What is inserted between segments, copied verbatim |
+| Output | `String` | The concatenated whole |
+
+> Ported from Comfyroll Studio (`CR_TextConcatenate`), MIT, original source retained.
+
+---
+
+## Prompt Line
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_PromptLine`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_PromptLine"
+<!-- QG-ORIGIN:END -->
+
+
+A big block of prompts, one per line, split entirely into a list for downstream to use line by line. Both output ports carry the same content:
+`STRING` is a list of strings, `COMBO` is the same data as a list of options (which can directly drive a downstream dropdown input).
+
+- **Splits only on line breaks** — ignores commas, vertical bars, and spaces, and does not support regex. To split by a delimiter use "Text Split"
+- **Remove empty lines** — when on (default), blank lines and whitespace-only lines are dropped before slicing by start index / maximum rows;
+  when off, they are preserved verbatim and empty lines still occupy a position
+- **Start index never errors out of range** — if it exceeds the last line, the last line is used; if the text is entirely empty, an empty list is returned
+- **Get values from COMBO link** — a button on the canvas. After connecting this node's `COMBO` port to a dropdown input and clicking it,
+  all options of that dropdown are filled into the text box line by line, saving you from copying a long list of model names / sampler names by hand
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (required) | `prompt` | Multiline text, one item per line |
+| Input (required) | `start_index` | Which line to start from (0 is the first line) |
+| Input (required) | `max_rows` | Maximum number of lines to take; if fewer are available, the actual count is used |
+| Input (required) | `remove_empty_lines` | Whether to drop blank and whitespace-only lines first |
+| Output | `STRING` | The selected lines, in order, as a list of strings |
+| Output | `COMBO` | The same line data, output as a list of options |
+
+> Not redundant with "Text Split": that one splits by a delimiter (regex supported) and then picks a segment by index, with mixed scalar +
+> list outputs; this one splits only on line breaks and outputs the whole list, with no notion of delimiters or picking segments, and adds the COMBO port and the button for copying options.
+
+---
+
+## Size Selector
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_SizeSelector`) · based on the usage of "MuyeSizeSelector" from ComfyUI_Muye (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Pick a ratio and the node directly gives you an empty Latent plus the actual width and height.
+
+- **Presets + custom** — the preset list covers common ratios; you can also enter your own in `Ratio`, e.g. `16:9`, `2.39:1`, `1 1`
+- **Long-side scaling** — `Long side` = 0 uses the preset's original size; set it to N to scale the long side to N while keeping the ratio
+- **Megapixels** — `Megapixels` = `1.0` / `2.0` determines size by area, with shape still decided by the ratio
+- **Latent channels** — 4 for SD1.5 / SDXL, 16 for Flux / SD3 / video models (**upstream hardcodes 16, here it is optional**)
+- **Frame count and alignment** — `Frame count` greater than 0 means a video model; `Alignment multiple` snaps width and height to multiples of 8/16/32
+- **No ratio drift** — when ratio and alignment multiple are both active, solve as `w = rx·k`, `h = ry·k`, so both dimensions
+  land on the grid while the ratio stays exact; upstream instead "changes the ratio first, then rounds each up separately", which drifts (16:9 at 32
+  was once computed as 1344×768 = 7:4)
+- **Automatically adapts to the model's downscale factor** — the output Latent declares "made with 8× downsampling"; 16× models
+  (Qwen Image 2.x, Flux 2 Klein) are converted by the sampler itself; without this declaration, the output would be exactly twice the set value
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Preset size` / `Batch size` | Starting size and batch size |
+| Input | `Long side` / `Ratio` / `Frame count` / `Alignment multiple` / `Latent channels` | Fine-tuning of size |
+| Input (optional) | `Width (override)` / `Height (override)` | Connect any value; if greater than 0, it takes priority |
+| Input (optional) | `Megapixels` | 0 = unused; non-zero determines size by this area |
+| Output | `Latent` / `Width` / `Height` / `Frame count` | Empty latent tensor + the values actually used |
+
+> Ported from ComfyUI_Muye (Size Selector), MIT, original source retained.
+
+---
+
+## Empty Latent Resolution (ratio + megapixels in one step)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_EmptyLatentResolution`) · merged in from the author's own plugin ComfyUI-EmptyLatentResolution (MIT) "EmptyLatentResolution"
+<!-- QG-ORIGIN:END -->
+
+The official "Resolution Selector" computes width and height, and the official "Empty Latent" consumes them, requiring two wires in between. This node combines the two steps into one:
+pick a ratio, give megapixels, and get an empty Latent directly, with the computed width and height also sent out.
+
+- **Two wires saved** — width and height are computed and used inside the node, while `width` / `height` are also output as integers,
+  so places downstream that need dimensions no longer need an extra measurement node
+- **Eight ratios, named in photographic terms** — `1:1` / `3:2` / `2:3` / `4:3` / `3:4` / `16:9` / `9:16` / `21:9`,
+  labeled in the dropdown as Square / Portrait Photo / Widescreen and so on; those with Portrait are portrait orientation
+- **Size by area** — `Megapixels` = `1.0` / `2.0` computes by total pixels, with shape still set by the ratio:
+  1.0 MP at 1:1 is about 1024×1024, and 2.0 MP at 3:4 is 1256×1672
+- **Adjustable alignment multiple** — `Alignment multiple` defaults to 8 (aligned with the latent's 8× downsampling); 16 / 32 / 64 are for newer-generation models;
+  width and height are first rounded to the multiple and then aligned, so no half-cells occur
+- **Same as the official calculation** — the sizing algorithm is line-for-line identical to the official `ResolutionSelector` (same `sqrt` scaling,
+  same multiple rounding), with **all 128 parameter combinations tested identical** across 8 ratios × 4 megapixel levels × 4 multiples;
+  the latent structure also matches the official `EmptyLatentImage` (4 channels, same `intermediate_device` /
+  `intermediate_dtype`, and likewise carrying `downscale_ratio_spacial=8`) — so replacing those two nodes with this one
+  does not change the output size
+- **See the result right on the node** — comes with a resolution preview box that draws the resulting shape live as you drag the ratio or megapixels,
+  so you don't have to run once to find out the computed size
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Aspect ratio` (`aspect_ratio`) | Eight preset ratios, determining the shape |
+| Input | `Megapixels` (`megapixels`) | Target total pixels (in millions), determining the size |
+| Input | `Batch size` (`batch_size`) | How many empty latents to produce at once |
+| Input (advanced) | `Alignment multiple` (`multiple`) | Width and height are rounded to this multiple, default 8 |
+| Input (optional) | `Resolution preview` (`preview`) | Preview widget, reads the three widgets above, not part of submission |
+| Output | `Latent` / `Width` / `Height` | Empty latent tensor + final pixel width and height |
+
+---
+
+## Image Fit Resize
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageFitResize`) · based on the usage of "Image Resize" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Resizes images by "pixel budget / side length / width & height / multiple", adding two more targets and "fit to canvas" compared with Image Scale:
+
+```
+Image 1024×768  →  target = pixel budget 1.0MP  →  1155×866 (~1.00MP)
+Image 1024×768  →  target = width/height 1000×1000 + fit to canvas  →  1000×750 (no crop, no padding)
+Image 1024×768  →  target = width/height 1000×1000 + crop  →  1000×1000 (center-crop the overflow)
+```
+
+- The mask follows exactly the same geometry as the image; strips added by padding modes are 1.0 in the mask and can be used directly as an inpaint mask
+- Only "width/height" mode can actually encounter a ratio mismatch; in other modes the target box is derived from the source ratio (no cropping or padding)
+- **Anchor** (center / top / bottom / left / right) determines which side is kept when cropping and which side gets the padding strip; it appears only in those two strategies, since stretch and fit-to-canvas have no spare space
+- Divisible-by snaps the final width and height to the nearest multiple (16 for WAN), meeting latent-space size requirements
+- Nearest neighbor uses `nearest-exact` (in phase with `common_upscale` in the ComfyUI ecosystem), not torch's default `nearest` — the latter is offset by half a pixel overall, causing a one-pixel shift when combined with other nodes
+
+---
+
+## Batch Split
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_BatchSplit`) · based on the usage of "Split Batch" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Splits a batch of images into two segments by frame number, to be sent to different processing:
+
+```
+6 frames + split point 2  →  a: frames 1–2   b: frames 3–6
+```
+
+- Both segments must keep at least one frame — the valid range is stated directly in the error, rather than silently returning an empty half
+- The cut parts are slice views; pixels are not copied
+
+---
+
+## Batch Merge
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_BatchMerge`) · based on the usage of "Merge Batches" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Merges two batches back into one, with A's frames first:
+
+```
+A (3 frames) + B (2 frames)  →  5 frames
+```
+
+- When resolutions differ, "size mismatch" decides which side to scale (bilinear) or raises an error directly
+- A channel-count mismatch raises an error directly — silently adding / dropping the alpha channel is not this node's job
+
+---
+
+## Tiled Upscale Stitch
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TiledUpscaleStitch`) · based on the usage of "Tiled Upscale Stitch 🆎" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+After the sampler has repainted each tile, use this to stitch the tiles back to the original image size:
+
+```
+4 tiles repainted by the sampler + the tiled-upscale stitcher → 1 finished image
+```
+
+- The overlapping bands of adjacent tiles are gradient-blended (triangular weights summing to 1), leaving no hard seams
+- By default, each tile's color is pulled back to the corresponding area of the original image using LAB (linear fitting, noise-resistant), avoiding color differences between tiles
+- Set "Keep original colors" to 0 to use the model's colors entirely; a batch of images in gives a batch of finished images out
+- When "Registration alignment" is on, each tile is first aligned to its corresponding area in the original image with ECC before stitching, eliminating slight shifts from generative repainting; off by default, behavior is exactly as before
+- "Color matching method" can be Wavelet / Lab / AdaIN / Covariance, with strength controlled by "Keep original colors"; the default "Keep original colors" keeps the original LAB fitting
+
+---
+
+## Tiled Upscale
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TiledUpscale`) · based on the usage of "Tiled Upscale 🆎" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Cuts a large image into tiles the model can handle, repaints each tile, then stitches them back:
+
+```
+A 512×768 image → target 4MP
+     ↓ Tiled Upscale
+Output: 4 tiles (sent to the sampler for per-tile repaint) + stitcher + reference image + 2464×1632
+     ↓ sampler repaints each tile
+     ↓ Tiled Upscale Stitch (connect the stitcher)
+Finished: 2464×1632, seams gradient-blended, each tile's color pulled back to the original
+```
+
+- Images smaller than "megapixels per tile" stay whole and uncut; every side of the target size is snapped to "Divisible-by"
+- Small images are not force-repainted to a size far beyond their own detail ("Repaint limit"); the remainder uses ordinary upscaling
+- Default overlap is 128px; when stitching back, the overlapping bands are gradient-blended, so no hard seams are visible
+- The "Reference image" is the original image simply upscaled, for side-by-side comparison with the finished result
+- The report states whether "image too small, suggested target megapixels" was triggered
+
+---
+
+## Realign to Source
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_RealignToSource`) · based on the usage of "Realign to Source (EXPERIMENTAL) 🆎" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Measures an "edited image" back onto the position of the "original image":
+
+```
+Editing model finishes → image was scaled up by 3.8% and translated by (6, -4)
+     ↓ this node
+Measure the drift → one-shot affine pull-back → output an edited image that aligns pixel-for-pixel with the original
+```
+
+- Phase correlation + block matching to measure drift (sub-second on CPU within 768px); integer-pixel translations are cropped directly, without resampling
+- "Empty strip fill" handles strips sliding off the edge: stretch the edge / fill from the original image / fill flat gray for repainting
+- If the image was padded before editing, connect the stitcher — the result returns directly to the unpadded size, with real image content all the way to the edges
+- The output "Report" is a one-line plain-language note: drift amount, confidence, and how many pixels to pad next time
+
+---
+
+## Batch Frame (one frame by integer index + index string)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_BatchFrame`) · based on the usage of "GetImagesFromBatchIndexed" from ComfyUI-KJNodes (GPL-3.0-or-later), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Takes **one frame** from an image batch by integer index, and outputs the index converted to a string verbatim. Designed for loops: connect the loop's incrementing index directly, take one frame at a time, and use the string to name files by sequence number.
+
+```
+Image batch (5 frames) + index 2  →  frame 2 + "2"
+Index -1  →  last frame + "-1"
+Index 7 + index wraparound on  →  frame 2 (7 mod 5) + "7"
+```
+
+- **Negative indexing**: -1 is the last frame, -2 is the second-to-last.
+- **Out of range**: by default an error is raised with the batch length, making it easy to spot a misconfigured loop count; turn on "Index wraparound" to use modulo instead, so the loop never breaks due to an out-of-range index.
+- The two outputs each do one job: "Image" goes to sampling/saving, "Index string" goes to filenames; leaving either unconnected does not affect the other.
+
+---
+
+## Batch Every Nth
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_BatchEveryNth`) · based on the usage of "Select Every Nth" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Picks one image every n frames, thinning out the batch:
+
+```
+7 frames + interval 2 + skip 0  →  frames 1, 3, 5, 7 (4 frames)
+7 frames + interval 2 + skip 1  →  frames 2, 4, 6
+```
+
+- Connect the video loader's fps and the output gives fps ÷ interval — the clip duration stays the same after thinning
+- The skip count must be less than the number of frames in the batch; skipping them all is illegal, just like an empty batch
+
+---
+
+## Image Scale (image + mask together, 10 controls)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageScale`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_ImageScale"
+<!-- QG-ORIGIN:END -->
+
+
+The image and its accompanying mask are scaled together, and **the actual width and height are output as integers along the way**, so places downstream that compute dimensions no longer need a measurement node.
+
+- **Three sizing methods** — `By long side, proportional` / `By short side, proportional` (both use the length in "Scale side to") / `Custom width & height` (uses the width and height above; 0 means derive from the other side)
+- **Six scaling modes** — stretch / crop / three paddings (custom color, border color, edge pixels) / proportional by total pixels
+- **Five interpolations** — bilinear / bicubic / area / nearest-exact / Lanczos. **The mask uses the same interpolation as the image**, not nearest, which is common for masks
+- **Fixed direction** — which side to keep when cropping or padding: center / top / bottom / left / right
+- **Execution condition** — always run, or only act when the longest side is greater than / the shortest side is less than the target
+- **Divisible-by** — aligns the result to a multiple such as 8 / 16 / 64; rounding direction differs by mode
+- **Connect at least one** — if only the mask is connected, the image output is a black placeholder; if the mask is not connected, the output is all black
+
+🔴 **Several behaviors that "look wrong" but are preserved as-is** (so the same set of parameters can be swapped directly with "Image Scale V2 Guohai"):
+
+- When scaling proportionally by long/short side and Divisible-by ≤ 1, the **scaling mode is completely ignored** — cropping and all padding modes have no effect
+- The four corners of Fill\_Edge Pixels stay black and are not extended outward
+- Total Pixels\_Proportional starts from `sqrt(total pixels / original aspect ratio)`, and picks a candidate within ±1 when necessary
+- In the "no scaling needed" branch, a smaller Divisible-by causes a direct crop, with no re-interpolation
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Width` / `Height` | Used in custom width & height mode; 0 means derive from the other side |
+| Input | `Scaling method` | By long side, proportional / By short side, proportional / Custom width & height |
+| Input | `Scale side to` | Target side length in proportional modes; also used in condition checks |
+| Input | `Scaling interpolation` | Five interpolations, shared by image and mask |
+| Input | `Scaling mode` | Stretch / crop / three paddings / proportional by total pixels |
+| Input | `Fixed direction` | Center / top / bottom / left / right |
+| Input | `Execution condition` | Always / when longest side is greater / when shortest side is less |
+| Input | `Fill color` | `#RRGGBB`, default `#364254` (this pack has no color picker; enter it manually) |
+| Input | `Divisible-by` | 0 or 1 means no alignment |
+| Input (optional) | `Image` / `Mask` | Connect at least one |
+| Output | `Image` / `Width` / `Height` / `Mask` | Scaled result + actual width and height + the synchronously scaled mask |
+
+> Parameters are aligned item by item with Goohaitools' "Image Scale V2 Guohai", so the same values can be carried straight over.
+>
+> This node **replaces** the former "Image Scale (pixels or percentage, crop / pad / contain)". The two are interface-incompatible
+> (old: 6 widgets / 3 outputs; new: 10 widgets / 4 outputs), so the ID was changed instead of reused — opening an old workflow will
+> report "node type does not exist", rather than packing 5 values positionally into 10 widgets and producing a wrong image.
+
+---
+
+## Image Normalize (fit images into model resolution buckets)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageNormalize`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_ImageNormalize"
+<!-- QG-ORIGIN:END -->
+
+
+Models like Qwen-Image, SDXL, and Flux don't "accept just any size" — each has a set of
+standard sizes used during training (resolution buckets). This node fits an image of any size into one of those buckets: **pick the nearest bucket by ratio → scale proportionally to
+cover it → center-crop the excess**. The output is always that bucket's standard size, with no stretching or distortion.
+
+- **Model family and tier in one pick** — `Qwen-Image 1K` / `2K`, `SDXL 1K`, `SD 1.5 512` / `768`,
+  `Flux 1MP` / `2MP`. ComfyUI dropdowns are static, so model family and resolution tier cannot be linked; hence the combined item
+- **13 ratios** — 1:1, 4:3, 3:4, 5:4, 4:5, 3:2, 2:3, 16:9, 9:16, 21:9, 9:21, 2:1, 1:2.
+  Official SDXL has only 9; ratios like 5:4 / 2:1 match the nearest neighbor
+- **The cost is cropping, not distortion** — fitting a 5:4 image into a 16:9 bucket cuts off a large chunk on the left and right. To keep the whole frame, use
+  the padding mode of "Image Scale"
+- **Reports how much was cropped** — `Matched ratio` tells you which tier it landed in; `Width` / `Height` are the actual output dimensions,
+  and `Base side length` is that tier's square side length (used to infer the scaling factor)
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (required) | `Image` | The image to normalize; frame count unchanged |
+| Input (required) | `Model tier` | Seven model families + tier combinations |
+| Input (required) | `Scaling algorithm` | lanczos (default, sharpest) / bicubic / bilinear / nearest |
+| Output | `Image` | The image after cropping to the matched bucket |
+| Output | `Width` / `Height` | The matched bucket dimensions |
+| Output | `Matched ratio` | The bucket's ratio name, e.g. `16:9` |
+| Output | `Base side length` | The 1:1 side length of that tier |
+
+> **Not redundant with "Image Scale"**: that one is free (you decide all ten widgets — scaling mode, interpolation, Divisible-by, mask sync, fill color),
+> so it is whatever size you make it; here the size is not up to you but determined by the **model tier**, and all it does is
+> "fit into the nearest bucket". Choose this for images destined for Qwen-Image; choose that one for precise pixel control.
+
+---
+
+## Image or Latent Size (width / height / frame count in one place)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageOrLatentSize`) · based on the usage of "Image or Latent Size" from rgthree-comfy (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+
+Anything goes — image, mask, or Latent; the node returns three integers: `Width` / `Height` / `Frame count`.
+
+- **Latent is automatically ×8** — a Latent stores the downsampled dimensions (`(B, 4, H/8, W/8)`);
+  this multiplies them back to give you the real pixel size
+- **`Frame count` is the batch dimension** — 8 images give 8, a single `(H,W)` mask gives 1, and an empty batch gives 0.
+  It can be used directly to connect the batch of `EmptyLatentImage`, compute total frames, or check "whether this batch is empty"
+- **Masks and images are distinguished automatically by dimensionality** — 2 / 3 / 4 dimensions are all recognized: `(B,H,W)`, `(B,1,H,W)`, `(H,W)`
+  count as masks, and `(B,H,W,C)` as an image. In 4D the two look alike, so the criterion is **whether the last dimension is a channel count**
+  (1 / 3 / 4); therefore **an image with height 1 is also read correctly** — one more thing this does than upstream
+- **Non-torch inputs are accepted too** — numpy arrays and nested lists can all be read for shape, without falling into "cannot read"
+- **Nothing connected returns 0 / 0 / 0** — no error, convenient for laying wires first and connecting upstream later
+- Typical uses: connect after "Image Scale" to see the actual size, provide
+  input to branches that "compute a scaling ratio from the current size", check the original size before upscaling, and use `Frame count` to assemble total duration
+
+| Direction | Name | Description |
+|---|---|---|
+| Input (optional) | `Input` | Accepts image / mask / Latent |
+| Output | `Width` / `Height` | Width and height; Latent already multiplied back by 8 |
+| Output | `Frame count` | The batch dimension. A single `(H,W)` mask counts as 1; for Latent, dimension 0 of samples is used |
+
+> 🔴 **Behavior change (2026-11-08)**: when something is connected but **width and height cannot be read**, it now **raises an error** instead of silently returning
+> `0 / 0`. Previously, connecting a 1D tensor or a string gave 0 here, and eventually blew up at `EmptyLatentImage` with
+> "width must be > 0", with no way to tell where the 0 came from. **Nothing connected still returns 0** — that is the contract.
+>
+> The `Frame count` output was merged this round from the author's own plugin `QG_GetImageSize` (almost entirely overlapping with this node, so no
+> second similar node was ported in). The same set of shapes was compared group by group on both sides: 108 groups in 4D, 27 in 3D, and 9 in 2D,
+> with width / height / frame count all identical. For 5D video latents the **time dimension is not guessed** (there is no standard dimension order);
+> only batch is reported.
+
+> Ported from rgthree-comfy (`Image or Latent Size`), MIT, original source retained.
+
+---
+
+## Ratio Resolution (compute width and height from a ratio)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_RatioResolution`) · merged in from the author's own plugin ComfyUI-QG-Multipack v0.1.0 (GPL-3.0-or-later) "QG_RatioResolution"
+<!-- QG-ORIGIN:END -->
+
+
+Given a ratio and a sizing method, compute width and height. **It does not produce a latent** — it only computes numbers, to be connected to anything that needs dimensions.
+
+- **Six sizing methods** — fixed long side / fixed short side / fixed width / fixed height / total pixels / long-side range
+- **Total pixels uses the same formula as the official one** — megapixels are computed as area via 1024² and then square-rooted, just like ComfyUI's built-in Resolution Selector
+- **Long-side range follows the source image** — connect an image and its long side is clamped between "Long side min ~ Long side max"; without an image, 1536 is the fallback. If min is set larger than max, the two are swapped automatically
+- **Original ratio** — with an image connected, its aspect ratio is used; otherwise 1:1
+- **Cyan live preview next to the outputs** — change any widget and the predicted values appear immediately beside Width / Height; after execution the real result is shown (when other image nodes sit in between and dimensions can't be read before the run, the values appear only after execution finishes)
+- **Widgets show/hide automatically** — selecting "Custom width & height" leaves only the two width/height boxes; "Total pixels" leaves only megapixels; "Long-side range" leaves only min / max. Unused items take no space
+- **Multiple rounding** — width and height are each rounded to the nearest multiple of N (default 16). When the result is below one multiple, one multiple is still returned, never 0
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Ratio` / `Mode` | 13 ratios (including Original / Custom) + 6 sizing methods |
+| Input | `Fixed side pixels` | Side length used by fixed long side / short side / width / height, default 1024 |
+| Input | `Megapixels` | Area in total-pixels mode, default 2.0 |
+| Input | `Long side min` / `Long side max` | Clamp range for long-side-range mode, default 512 ~ 2048 |
+| Input | `Custom width` / `Custom height` | Values used directly in custom width & height mode, default 1024 |
+| Input | `Multiple rounding` | Default 16; 0 means round to an integer |
+| Input (optional) | `Image` | Original ratio reads its aspect ratio; long-side range reads its long side |
+| Output | `Ratio` / `Width` / `Height` | Ratio string (Original / Custom give the simplest integer ratio) + two integers |
+
+> 🔴 **Not the same as "Empty Latent Resolution" or "Size Selector"**: those two produce a `LATENT` directly, for "generating a blank canvas"; this node only computes numbers and outputs integers that can be connected to any width / height parameter. To create a canvas, connect an `Empty Latent Image` after it.
+>
+> The algorithm is aligned item by item with Goohaitools' "Ratio Resolution", with identical results on both sides for the same parameters (1248 comparison groups).
+
+## Image Compare
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Ported (`QG_ImageCompare`) · from "Image Compare A/B 🆎" by ComfyUI-AusBoss (MIT), with only the class name / category / display name / Chinese text changed
+<!-- QG-ORIGIN:END -->
+
+
+View two versions (before / after) of an image side by side, without toggling nodes back and forth.
+
+- **Slide** — move the pointer over the image and a vertical line follows: A is revealed on the left, B on the right. Two small A / B labels sit on either side of the line
+- **A only / B only** — click `A` or `B` on the switch bar below and the panel locks to that image
+- **Erase** — one image is layered over the other, and the brush erases a patch of the top one to reveal the one underneath.
+  The tool row lets you change brush width, softness, and which image is on top; `Undo` / `Clear` manage the strokes:
+  - Keyboard: `[` `]` change brush width, `Shift` + `[` `]` change softness, `E` erases, `B` paints back,
+    `Ctrl+Z` undoes, `Esc` cancels the stroke in progress
+  - Mouse: hold `Ctrl` or the right mouse button to do the inverse of the current tool; `Alt` + right-drag adjusts the brush directly
+  - **Save** — writes the blended image at its original size into ComfyUI's output directory (not an upscaled preview).
+    Checking `PSD` also saves a two-layer PSD (with the strokes as the layer mask of the top layer) and a mask PNG
+  - **Copy** — goes straight to the clipboard, paste into an editor or chat window (only for pages opened via localhost / https)
+- **Stay on result** — when the pointer leaves the image, it returns to the "result" image. Which side counts as the result is decided by the wiring:
+  B is by default the one edited from A; if B in turn feeds the source of "the image that made A", then A is treated as the result instead.
+  This can be turned off in settings (`QG-tools › Image Compare › Stay on result`); when off, it snaps to whichever whole image is nearest
+- **Pass-through verbatim** — the output is the entire batch of input A, so the node can be inserted in the middle of a flow and downstream continues as normal
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Image A` / `Image B` | Two IMAGE inputs, each using its first frame for the preview |
+| Optional input | `Filename` | Connect a wire to name the saved file (e.g. the source image's filename); directory and extension are stripped. If unconnected, the name typed in the erase row is used |
+| Output | `Image` | Input A sent through verbatim |
+
+> Ported from ComfyUI-AusBoss (Image Compare A/B), MIT, original source retained.
+> Strokes are stored as **strokes** rather than a bitmap, so saving redraws them at the original image size regardless of the panel's display size;
+> when the image is changed (and its size differs), old strokes are discarded automatically.
+
+---
+
+## Export Image (JPEG / PNG / WEBP, quality set at save time)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ExportImage`)
+<!-- QG-ORIGIN:END -->
+
+
+The native `SaveImage` only writes PNG. Most community JPG save nodes hardcode `quality` to 90 and have you put a
+"compress" node in front — that **doesn't work**: the compress node hands over a tensor, the save node re-encodes it,
+and final quality is decided by the save node; that earlier knob only ruins the image once for nothing.
+
+So here the quality knob is placed at **the step that actually encodes**:
+
+- **Three formats** — `JPEG` (lossy, smallest) / `PNG` (lossless, largest) / `WEBP` (a compromise, supports transparency)
+- **`Quality` affects JPEG / WEBP only** — PNG is lossless, so the value is ignored (compression level fixed at 4,
+  the same as native SaveImage)
+- **`Chroma subsampling` affects JPEG only** — `4:4:4` keeps all color detail; `4:2:2` saves about 15% in size,
+  with red/orange edges starting to soften; `4:2:0` saves a bit more
+- **How transparency is handled** — composite onto white / composite onto black / keep transparency (supported by PNG and WEBP). When JPEG is selected,
+  "Keep transparency" automatically degrades to white, so no black fringe appears
+- **Filenames match the native format** — `ComfyUI_00001_.jpg`, five-digit increment, scanning the directory for the maximum and adding 1,
+  so saving to the same folder as native `SaveImage` **never overwrites each other**
+- **Prefix supports templates** — inside `%date:yyyyMMdd%` / `%time:HHmmss%` you can use
+  `yyyy yy MM dd HH hh mm ss`; there is also `%INDEX%` (the image's position in the batch) and `%BATCH%` (the total).
+  The native set `%width% %height% %year% %month% %day% %hour% %minute% %second% %batch_num%`
+  is also recognized, and the two sets can be mixed
+- **Can save to any directory** — leave empty to write to `output`; `auto images/2026` means a subdirectory under output;
+  absolute paths, network shares (`\\NAS\share\images`), environment variables (`%USERPROFILE%\Desktop\images`), or
+  `~\Desktop\images` also work. **System directories, drive roots, and a bare drive letter (`D:`) are rejected outright**,
+  and relative paths may not escape `output`
+- **Previews work in custom directories too** — ComfyUI's `/view` only serves `output`, so a thumbnail with the long side at most
+  1600 is saved separately to `temp` for the node to display, without saving another full image just for the preview
+- **Never skipped by caching** — the save node really writes to disk every time; it won't skip saving because "the input hasn't changed"
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Image` | Image batch; each image is saved as a separate file |
+| Input | `Format` | JPEG / PNG / WEBP |
+| Input | `Quality` | 1–100, default 90 (JPEG / WEBP only) |
+| Input | `Chroma subsampling` | 4:4:4 / 4:2:2 / 4:2:0 (JPEG only) |
+| Input | `Transparency handling` | Composite onto white / composite onto black / keep transparency |
+| Input | `Filename prefix` | Prefix + date/time and sequence-number templates |
+| Input (optional) | `Save path` | Target directory; empty = `output` |
+| Output | — | No output slot (terminal node) |
+
+> Original. Only borrowed the conclusion from similar nodes that "the quality knob belongs at the encoding step"; no code was ported.
+
+---
+
+## Color Picker (click a swatch, output HEX / RGB / HSL)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ColorPicker`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Color Picker"
+<!-- QG-ORIGIN:END -->
+
+Click the swatch to pop up a palette and pick a color; you can also type a hex value directly without picking.
+
+- **Two outputs**: "Color widget" gives a lowercase 3/6-digit color value (all downstream color inputs accept this), while "String" is formatted by mode — HEX outputs uppercase `#RRGGBB`, RGB outputs `255, 128, 0`, and HSL outputs `120, 80%, 50%` (with a space after each comma, consistent with Guohai's color picker, whose downstream parser is written to expect this).
+- Invalid color values fall back to `#213d50`; dirty strings are not passed downstream.
+- Division of labor with "Color Convert": this is the color **source** (the starting point of a workflow), while that is an **intermediate converter**.
+
+---
+
+## Dual Color Picker (mode + primary + secondary, three outputs)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_DualColorPicker`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Dual Color Picker"
+<!-- QG-ORIGIN:END -->
+
+Get "color mode + primary color + secondary color" in one go, designed as the upstream for gradient-type nodes.
+
+- The `mode` output is a combo type and can connect directly to a downstream mode dropdown (such as `mode` on Custom Color); the two have exactly the same set of values.
+- Both colors are normalized to lowercase `#rrggbb` before output.
+- All three outputs can be used independently; with mode unconnected it simply acts as two color pickers.
+
+---
+
+## Color Convert (hex / RGB / HSL / 0-1 float conversion)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ColorConvert`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Color Convert"
+<!-- QG-ORIGIN:END -->
+
+Accepts any common notation, outputs in the target format, and additionally gives a normalized hex output.
+
+- Recognizes: `#abc` / `abc` / `#aabbcc` / `255,128,0` / `120,80%,50%` / `1,0.5,0`; full-width commas, parentheses, and spaces are all handled.
+- Output options: `#HEX` (with the hash), `HEX` (without), `RGB` (integers), `HSL` (percentages).
+- Parse failures fall back to white, without raising an error that would interrupt the pipeline.
+
+---
+
+## Custom Color (solid / vertical gradient / center gradient backdrop)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_CustomColor`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Custom Color"
+<!-- QG-ORIGIN:END -->
+
+Generates a solid-color or gradient canvas at the given width and height, with optional grayscale grain.
+
+- **Three modes**: solid color, vertical gradient (top to bottom), center gradient (center to edge).
+- **Scale** controls how fast the gradient advances or its radius; 100 is standard; at 0, the vertical gradient degrades to a normal gradient and the center gradient takes color 1 across the whole image; above 100 the transition is stretched (the interpolation coefficient is clamped to 0–1, so no color overflow).
+- **Grain** is grayscale noise with the same value in all three channels; intensity = Grain/100 × 0.15.
+- Large images are computed in blocks, so even an 8192-wide image won't consume hundreds of MB at once.
+
+---
+
+## Dominant Color (outputs uppercase #RRGGBB)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_DominantColor`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Dominant Color"
+<!-- QG-ORIGIN:END -->
+
+Counts the most prevalent color in an image and gives it directly as `#RRGGBB`.
+
+- **Downsample first**: shrink by a factor before counting, so a few stray pixels don't steal the dominant color; 8× by default.
+- **Discard black/white borders**: pixels with average luminance below 15 or above 240 are thrown out as black/white borders; if all are discarded, fall back to all pixels.
+- **Tolerance bucketing**: each channel is quantized by the tolerance before counting buckets, tolerating similar colors; tolerance 0 means counting exact original colors.
+- Ties in frequency go to the bucket with higher luminance; only the first frame of a batch is examined. An empty batch gives an explicit error rather than silently returning a default color.
+
+---
+
+## Image Batch Builder (24 slots, combine as many as connected)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageBatchBuilder`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Image Batch Builder"
+<!-- QG-ORIGIN:END -->
+
+No need to chain a bunch of "Batch Merge" nodes — connect one slot, add another, up to 24 images.
+
+- One slot is shown by default; connect an image to the last slot and an empty slot appears automatically; disconnect the last wire and the extra empty slot retracts.
+- Each slot can hold a single image or a whole batch, which is expanded in order.
+- **Size mismatch**: `Scale to the first image` aligns with bicubic (default), or `Error on size mismatch` (catch a wrong crop spec early).
+- Channel count is unified to the first frame: RGBA to RGB drops alpha, RGB to RGBA adds opaque alpha.
+- The output includes the actual number of frames combined.
+
+---
+
+## Image Composite (paste a source image onto a canvas by coordinates)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageComposite`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Image Composite"
+<!-- QG-ORIGIN:END -->
+
+The backdrop has a fixed size; the source image is placed at `(x + offset_x, y + offset_y)`, with optional mask blending.
+
+- **Negative coordinates mean cropping**, unlike direct slicing, which would take pixels from the other side of the canvas and paste the left onto the right.
+- **Out-of-bounds on all four sides is cropped uniformly**; when the source image falls entirely outside the canvas, the backdrop is returned unchanged with a one-line notice.
+- **Frame count is the larger of the two**; the shorter side repeats its last frame to fill, so extra frames in the backdrop are not lost.
+- A mask with a mismatched size is bicubically scaled to the source image size; a single-frame mask is applied to all frames.
+- `offset` is an additive amount, convenient for letting an upstream dynamic value drive the position; leave it 0 when used alone.
+
+---
+
+## Mask Order Filter (sort / group / filter / dedupe / merge)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskOrderFilter`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Mask Order Filter"
+<!-- QG-ORIGIN:END -->
+
+Sorts a batch of masks by area, width/height, or position, then picks the needed segments by index.
+
+- **Priority rule**: Area / Width / Height (forward order, largest to smallest); Top-Bottom Left-Right (columns by X, columns left to right, within a column top to bottom); Bottom-Top Left-Right (within a column bottom to top).
+- **Grouping threshold**: if a left edge differs from the first segment in the same column by no more than this many pixels, it counts as the same column; 0 counts only exactly identical left edges. The group's first item is the reference, not a chained comparison, so people standing in a horizontal row won't be merged into one column.
+- **Start index / Filter count**: which segment to start from and how many to take; count 0 means take to the end, and going past the tail wraps around to the beginning to fill the count.
+- **Overlap factor**: skip any segment whose bounding-box IoU with an already-kept segment exceeds this ratio; 0 disables deduplication.
+- **Merge masks**: Merge = take the per-pixel maximum to produce one image; Frame by frame = stack in order into a batch.
+- Two outputs: `segs` on top (a custom `QG_SEGS` carrying each segment's box/label/score) and `MASK` below. A `segs` input port is also accepted (same type as Multipack's detection nodes, so it can be connected across packs).
+
+---
+
+## Image Mask Preview (colorized mask + segment numbers)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageMaskPreview`) · merged in from the author's own plugin ComfyUI-QG-Multipack v2.22.13 (GPL-3.0-or-later) "QG Image and Mask Preview"
+<!-- QG-ORIGIN:END -->
+
+Colorizes the mask regions and numbers each segment, so you can tell at a glance who is who.
+
+- Each frame of a mask batch `[B,H,W]` is treated as a separate object, colored and numbered individually (starting from 1).
+- **Mask opacity** controls the strength of the coloring; **Number opacity** controls the transparency of the numbers.
+- **Number scaling**: scale with the mask (font size based on each mask's own height) or fixed size (one font size for all, based on the tallest mask).
+- **Number ratio** is the font size as a multiple of mask height; 0.1–0.2 is recommended for dense crowd scenes.
+- The font dropdown lists files that can actually be read in the plugin's `fonts/` directory and the system font directory; without a Chinese font, numbers may show as boxes — just drop a TTF into the plugin directory.
+- Colors are ordinary hex strings; pick with the swatch or type them in manually.
+
+---
+
+## Step Preview
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_StepPreview`)
+<!-- QG-ORIGIN:END -->
+
+
+`--preview-method` is a **startup argument**: once written into the launcher, every workflow on the server follows it,
+and changing it requires restarting ComfyUI. So you either turn it off globally (to peek at the sampling process you must restart),
+or leave it on globally (workflows that don't want a preview are slowed down too).
+
+This node gives the switch **per workflow**: drop it anywhere on the canvas, no wiring needed, and only the workflow it lives in
+shows intermediate sampling steps; it resets automatically after the run, leaving other workflows and the next queue unaffected.
+
+- **See the image right in the node** — the picture grows inside this node during sampling, no need to watch the KSampler
+- **Step count at a glance** — the status bar at the bottom reads `step 7 / 20` and changes to "Done" when finished
+- **Can be stopped anytime** — there is a STOP at the bottom. If the output goes off track, you don't have to wait for it to finish; after interruption the image stays on the node
+- **Three preview modes** — `Fast` (direct Latent2RGB mapping, loads no model) / `Clear` (TAESD decoding, close to the real image) / `Off`
+- **Adjustable preview size** — maximum side length 64–2048, default 512. When connected to a remote server, setting it to 256 noticeably reduces data transfer
+- **No wiring needed** — just drop it anywhere on the canvas; it is not in the data flow and only flips the switch
+- **Can turn it off even when globally enabled** — if the startup argument is `auto` but this workflow doesn't want a preview, just set the mode to `Off`.
+  **What gets turned off is the intermediate sampling frames, not the finished image**: when the run completes, the finished image from `Preview Image` / `Save Image` still shows
+  (the finished image comes from ComfyUI's execution results and has nothing to do with sampling preview)
+- **Three parameters tucked into the gear** — preview mode / maximum side length / hide thumbnails do not take up node space;
+  click the ⚙ at the bottom right to expand; when collapsed, the node is just one block of image
+- **Thumbnails only in the panel** — check "Hide sampler thumbnails" and the image appears only in this node,
+  with no duplicate small image attached to the KSampler. This is a display-layer matter; the preview itself keeps running,
+  **saving no server overhead** — it just tidies up the canvas
+
+All three parameters are in the ⚙ at the bottom right:
+
+| Name | Description |
+|---|---|
+| `Preview mode` | Auto / Fast / Clear / Off |
+| `Maximum side length` | Maximum pixel side length of the preview; affects only the preview, not the output image |
+| `Hide sampler thumbnails` | When checked, no thumbnail is shown on the sampler node; the image appears only in the panel |
+
+After the run, if there is a `Preview Image` / `Save Image`, the node switches to the **finished image**; otherwise it keeps the last preview frame
+(which is a blurry Latent2RGB image — normal). The `Off` mode has no intermediate frames, so only the finished image appears —
+when the workflow has no `Preview Image` / `Save Image` at all, the node is empty after the run.
+
+**How it takes effect**: newer ComfyUI reads `extra_data["preview_method"]` (the first line of `PromptExecutor.execute_async`
+is `set_preview_method(...)`, and passing `None` restores the startup default). This node rewrites that field **before** queuing via
+`PromptServer.add_on_prompt_handler`, without patching a single byte of backend code;
+the next workflow without this node leaves the field naturally empty, and ComfyUI resets itself.
+
+The image is emitted step by step by ComfyUI's sampler itself, and the frontend feeds those frames into the canvas inside the node;
+STOP calls ComfyUI's own interruption interface, the same one as "Cancel" on the toolbar.
+
+On older ComfyUI versions without the `extra_data` field, it falls back to changing the global setting directly when the node executes —
+this only affects samplers executed afterwards and is slightly less precise, but still better than restarting the whole server.
+See [Implementation Notes](docs/implementation-notes.md#采样预览不重启按工作流切换的机制) for the ComfyUI internals used here.
+
+---
+
+## Nodes 2.0 (Vue rendering)
+
+With Vue rendering enabled, this pack migrates the nodes originally drawn on canvas (number / toggle / run timer / Export Image)
+to the DOM, with consistent behavior in both rendering modes; switching in place does not reload the workflow, and positions and wires are preserved.
+For implementation details (why canvas nodes disappear, how `draw()` short-circuits, and how sizes are computed from the shell) see
+[Implementation Notes · Nodes 2.0 adaptation](docs/implementation-notes.md#nodes-20vue-渲染适配).
+
+---
+
+## QG node appearance
+
+All QG nodes share one color-theme extension:
+
+- New nodes are colored automatically according to the current theme, and the title bar has a `?` badge (click for the description).
+- Right-click any QG node → **QG color theme** to change just that node, or switch the whole theme.
+- Nodes whose colors were manually chosen **are not overwritten automatically** — to unify them, click the last item in the color-theme submenu,
+  "Refresh all QG nodes with the current theme" (choosing `Theme default` clears the color).
+- 15 built-in themes: QG-tools, Graphite, Slate Gray, Cyan-Green, Moss Green, Plum Purple, Rust, Navy Blue,
+  Amber, Wine Red, Indigo, Emerald, Sand Brown, plus "Theme default" (no coloring) and "Custom" (pick the title color yourself,
+  with the body color automatically darkened).
+- Highlights on the node panel ("Off | On", the Done button, segment selection, input focus) follow the theme:
+  choose Plum Purple and the whole card is purple, not a purple shell with cyan highlights inside.
+- Panel highlights use the color from the "QG custom accent color" palette by default (the factory value is the QG-tools cyan);
+  to make them follow the theme, turn off the "Use custom accent color" toggle. Right next to it,
+  "Use custom guide color" is the toggle and palette for the canvas alignment guides (off by default, following the theme),
+  controlling those alignment lines during drag/zoom, independently of panel highlights.
+- "QG custom node color" takes effect only when "QG node color theme" is set to "Custom"; it controls the title bar color of the node shell
+  (the body color is derived by darkening automatically).
+
+---
+
+## Chinese interface
+
+Just switch ComfyUI's own interface language: **the Chinese interface shows Chinese, the English interface shows English** — no translation plugin needed.
+
+- Coverage: node titles, input / output names, each input's tooltip, the `?` description card on the right, and the display names of dropdown options.
+  Dropdowns are **registered one by one**: all 23 nodes with dropdowns, 40 dropdown inputs, and 347 option values in this pack have Chinese names
+  (including the translation node's 106 language codes, with `af` shown as "南非荷兰语" (Afrikaans)). Lists such as filenames and model names, and
+  values identical in Chinese and English like `JPEG` / `PNG`, are deliberately left untranslated.
+- Dropdown option **values are in English** (like `on-white`), while the Chinese interface shows the corresponding translated name (`合成白底`, "composite onto white").
+  What is saved into the workflow is the English value, so the same workflow runs in both interfaces and won't break when you switch languages.
+- **Old workflows need no changes**: saves from before v0.9.4 stored Chinese option values; on opening, the frontend replaces them in place with English values;
+  bypassing the frontend (direct API calls, batch scripts) still works, with a second fallback inside the node.
+- When a translation plugin such as [ComfyUI-Chinese-Translation](https://github.com/DrippyForever/ComfyUI-Chinese-Translation) is installed,
+  this pack additionally provides Chinese text for frontend panel copy (buttons, menus, status messages).
+- Node titles have no `QG` prefix (the category remains under `QG-tools`), so title bars are clean and the search box isn't flooded with a string of identical prefixes.
+
+For how the language pack is layered on, why dropdowns store English values, and how old saves are migrated, see
+[Implementation Notes · Chinese interface](docs/implementation-notes.md#中文界面语言包与英文值).
+
+> Node and option names in this document (`Add Watermark` / `Composite onto white` / `Use ratio`, displayed as `添加水印` / `合成白底` / `采用比例` in the Chinese interface) are all
+> **names as seen in the Chinese interface**; in the English interface they are equivalent English values, with option values like `on-white` and
+> `from-preset` (lowercase + hyphens). Both forms refer to the same thing, and Chinese values in old workflows
+> are migrated automatically, with no manual edit needed.
+
+## Searching in English and Chinese
+
+Node titles follow the interface language (`Add Watermark` in English, `添加水印` in the Chinese interface),
+and **both Chinese and English searches work**: Chinese via the translated names in the language pack, English via the title itself. In addition, every node registers a set of
+colloquial names, written into the node definition as search aliases when the page loads; ComfyUI's search box fuzzy-matches them together with the title.
+
+Nodes whose Chinese names contain spaces (such as `空 Latent 分辨率`, "Empty Latent Resolution") also register **spaceless forms**:
+typing `空latent`, `空Latent`, or `空latent分辨率` all find it.
+
+| Looking for | Try searching |
+|---|---|
+| Image Compare | `compare` / `image compare` / `ab compare` / `diff` / `before after` |
+| Add Watermark | `watermark` / `logo` / `stamp` |
+| Image Crop + Rotate + Pad | `crop` / `rotate` / `pad` / `outpaint` |
+| Model Loader | `triple loader` / `model loader` / `checkpoint` / `unet clip vae` |
+| Size Selector | `size selector` / `aspect ratio` / `resolution` |
+| Empty Latent Resolution | `空latent` / `空 latent` / `empty latent` / `megapixel` / `百万像素` |
+| Mask Colorize / Concat | `mask colorize` / `mask concat` / `merge masks` |
+
+When searching a hypernym like `image`, this pack's image-related nodes are promoted; searching `text` puts
+"QG Text" and "QG Text Split" in the top two slots (the search box only takes the first 64 results, so if they aren't promoted they won't be found).
+For where the alias file lives, how to add terms, and why at most 2 are promoted, see
+[Implementation Notes · English/Chinese search](docs/implementation-notes.md#中英文搜索别名与排序机制).
+
+## Activation and troubleshooting
+
+1. On first installation, **fully restart ComfyUI** (not just refresh the page).
+2. Afterwards, when the frontend is updated, hard-refresh the browser with `Ctrl+Shift+R` — ComfyUI reads the extension list only once at page load.
+   (This plugin's frontend submodules all carry version strings, so under normal circumstances a plain F5 will also fetch the new code.)
+3. To confirm the backend extension loaded correctly, run these commands and check that the version and LoRA list return:
+
+   ```bash
+   curl http://127.0.0.1:8188/qg/pack_version
+   curl http://127.0.0.1:8188/qg/lora/list
+   ```
+
+4. Don't see the orange alignment guides while dragging? First check that grid snapping is off. Both change the drag landing point (one rounds to the grid,
+   the other aligns to other nodes), and when both are on they override each other, so the guides **yield by default** — with no error and no notice,
+   so it looks like the feature is broken. Run this line in the console; a return of `true` means it has been taken over:
+
+   ```js
+   LiteGraph.alwaysSnapToGrid
+   ```
+
+   This value is controlled by the ComfyUI-Custom-Scripts (pysssss) setting "🐍 Always snap to grid".
+   Two ways to handle it; pick whichever you need:
+
+   - **Keep grid snapping and still see the guides**: enable this plugin's setting
+     "Show guides even when grid snapping is on (QG)" (`QG-tools › Canvas › Snap into line`).
+     In this mode only the lines are drawn, without changing the landing point — the grid requires positions to be multiples of 10 px,
+     and node-edge alignment rarely lands on the grid; forcing a write would be pulled back by the grid on mouse release.
+   - **Want the snapping behavior of the guides**: turn off grid snapping. Takes effect immediately, no page refresh needed:
+
+     ```js
+     app.ui.settings.setSettingValue("pysssss.SnapToGrid", false)
+     ```
+
+   Also, holding Shift while dragging temporarily disables guide snapping.
+
+## License
+
+This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) for the full text.
+
+Node extraction sources:
+
+Of the 99 nodes, **6 are ported** (renamed + translated + a few upstream bug fixes) and **93 are original** — of those, 60
+were inspired by others' ideas but rewritten from scratch, 23 come from the author's own older plugins, and 10 were written from zero.
+The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
+referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names
+and copy, counts as ported.
+For the file-level mapping of each node see [`PORTED.json`](PORTED.json); the authoritative list is [`ORIGINS.json`](ORIGINS.json).
+For a **standalone distributable** third-party notice (upstream authors / licenses / contributed nodes / summary of changes), see
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+
+| Source | License | Nodes contributed |
+|---|---|---|
+| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | LoRA Loader, Image Crop + Rotate + Pad, Workflow Note, Workflow Toggle, Run Timer, Image Compare (slide / A / B / erase + save blended image), Seed (card UI) |
+| [ComfyUI-Muye-nodes](https://github.com/muyexiuluo/ComfyUI-Muye-nodes) | MIT | Text, Grid Image Concat, Mask Colorize, Mask Concat, Text Split, Size Selector (the former "Image Watermark / Text Overlay on Image" two nodes were removed and merged into Add Watermark) |
+| [ComfyUI_Comfyroll_CustomNodes](https://github.com/Suzie1/ComfyUI_Comfyroll_CustomNodes) | MIT | Text Replace, Text Concat |
+| [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) | MIT | Image Scale, Image or Latent Size, Seed (value logic) |
+| Goohai Toolbox (Goohaitools-comfyui) | GPL-3.0 | Any Switch, Show Any, Route Block |
+| [ComfyUI-Easy-Use](https://github.com/yolain/ComfyUI-Easy-Use) | GPL-3.0 | If/Else check (the unselected branch is lazily executed) |
+| [ComfyUI-Crystools](https://github.com/crystian/ComfyUI-Crystools) | GPL-3.0 | String Switch (**idea only, counts as original**: code and copy fully rewritten) |
+| [comfyui-art-venture](https://github.com/kaibioinfo/comfyui-art-venture) | MIT | Color Correction (**only the six-slider parameter split borrowed, counts as original**: rewritten in pure torch) |
+| Author's own older plugins (ComfyUI-MD-Reader / ComfyUI-TripleLoader / ComfyUI-EmptyLatentResolution) | This project | Load Document, Model Loader, Empty Latent Resolution (**originally written in-house, counts as original**) |
+| Original (no upstream code) | This project | Boolean Toggle, Number, Number Slider, Math, Existence Check, Color Match, Export Image |
+
+Full original license texts for MIT sources are kept in [`licenses/`](licenses/); GPL-3.0 sources share this project's license,
+and source attributions are kept at the end of each node's section as required by the GPL. Original copyright of rewritten parts remains with the original authors.
+MIT is compatible with GPLv3, so distributing the whole under GPLv3 is compliant.
+
+The parts written by the author (the three-in-one Model Loader, Load Document, Empty Latent Resolution, String Switch, Color Correction, Color Match, and those 7
+nodes with no upstream code above) are copyrighted by the author and likewise released under GPL-3.0-or-later.

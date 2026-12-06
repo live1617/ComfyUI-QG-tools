@@ -117,35 +117,35 @@ def transform_inputs(*, feather: int = 24, fill_color: str = "#808080") -> dict[
         ),
         "crop_x": (
             "INT",
-            {"default": 0, "min": 0, "max": 65536, "step": 1, "tooltip": "Left edge of the crop in pixels, measured on the rotated image."},
+            {"default": 0, "min": 0, "max": 16384, "step": 1, "tooltip": "Left edge of the crop in pixels, measured on the rotated image."},
         ),
         "crop_y": (
             "INT",
-            {"default": 0, "min": 0, "max": 65536, "step": 1, "tooltip": "Top edge of the crop in pixels, measured on the rotated image."},
+            {"default": 0, "min": 0, "max": 16384, "step": 1, "tooltip": "Top edge of the crop in pixels, measured on the rotated image."},
         ),
         "crop_width": (
             "INT",
-            {"default": 0, "min": 0, "max": 65536, "step": 1, "tooltip": "0 keeps the full available width."},
+            {"default": 0, "min": 0, "max": 16384, "step": 1, "tooltip": "0 keeps the full available width."},
         ),
         "crop_height": (
             "INT",
-            {"default": 0, "min": 0, "max": 65536, "step": 1, "tooltip": "0 keeps the full available height."},
+            {"default": 0, "min": 0, "max": 16384, "step": 1, "tooltip": "0 keeps the full available height."},
         ),
         "pad_left": (
             "INT",
-            {"default": 0, "min": 0, "max": 32768, "step": 1, "tooltip": "Fill-color pixels added on the left; padding lands in the output mask."},
+            {"default": 0, "min": 0, "max": 16384, "step": 1, "tooltip": "Fill-color pixels added on the left; padding lands in the output mask."},
         ),
         "pad_top": (
             "INT",
-            {"default": 0, "min": 0, "max": 32768, "step": 1, "tooltip": "Fill-color pixels added on top; padding lands in the output mask."},
+            {"default": 0, "min": 0, "max": 16384, "step": 1, "tooltip": "Fill-color pixels added on top; padding lands in the output mask."},
         ),
         "pad_right": (
             "INT",
-            {"default": 0, "min": 0, "max": 32768, "step": 1, "tooltip": "Fill-color pixels added on the right; padding lands in the output mask."},
+            {"default": 0, "min": 0, "max": 16384, "step": 1, "tooltip": "Fill-color pixels added on the right; padding lands in the output mask."},
         ),
         "pad_bottom": (
             "INT",
-            {"default": 0, "min": 0, "max": 32768, "step": 1, "tooltip": "Fill-color pixels added on the bottom; padding lands in the output mask."},
+            {"default": 0, "min": 0, "max": 16384, "step": 1, "tooltip": "Fill-color pixels added on the bottom; padding lands in the output mask."},
         ),
         "feather": (
             "INT",

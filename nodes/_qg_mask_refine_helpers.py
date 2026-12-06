@@ -403,6 +403,39 @@ def remap_mask(mask: torch.Tensor, black_point: float, white_point: float) -> to
     return ((mask - black) / span).clamp(0.0, 1.0)
 
 
+def _dilate_binary(mask):
+    return functional.max_pool2d(mask.unsqueeze(1), 3, 1, 1).squeeze(1)
+
+
+def _erode_binary(mask):
+    return 1.0 - functional.max_pool2d(1.0 - mask.unsqueeze(1), 3, 1, 1).squeeze(1)
+
+
+def distance_feather(mask, inner_px=0, outer_px=0):
+    """Two-sided feather by iterated dilation / erosion (an EDT approximation).
+
+    The mask is first binarised at 0.5. ``outer_px`` softens the outside edge
+    from 1 down to 0 and ``inner_px`` softens the inside edge the other way.
+    A pure-torch approximation keeps the node dependency-free; it is close
+    enough for anti-aliasing a painted region, not a metric-accurate EDT.
+    """
+    binary = (mask > 0.5).to(torch.float32)
+    out = binary.clone()
+    grown = binary
+    for i in range(1, max(0, int(outer_px)) + 1):
+        nxt = _dilate_binary(grown)
+        weight = 1.0 - i / (float(outer_px) + 1.0)
+        out = out + (nxt - grown) * weight
+        grown = nxt
+    shrunk = binary
+    for i in range(1, max(0, int(inner_px)) + 1):
+        nxt = _erode_binary(shrunk)
+        weight = 1.0 - i / (float(inner_px) + 1.0)
+        out = out - (shrunk - nxt) * weight
+        shrunk = nxt
+    return out.clamp(0.0, 1.0)
+
+
 def refine_mask(
     mask: torch.Tensor,
     expand: int,
@@ -414,6 +447,9 @@ def refine_mask(
     edge_refine: str = "off",
     guide_image=None,
     max_hole_size: float = 0.0,
+    feather_mode: str = "gaussian",
+    inner_feather: int = 0,
+    outer_feather: int = 0,
 ):
     """扩张 → 补洞 → 平滑 → 羽化 → 边缘细化 → 色阶，返回 (遮罩, 反相遮罩)。"""
     if edge_refine not in EDGE_REFINE_MODES:
@@ -438,7 +474,10 @@ def refine_mask(
     if fill_holes:
         refined = fill_mask_holes(refined, max_hole_size)
     refined = smooth_mask(refined, int(smooth))
-    refined = blur_mask(refined, blur).clamp(0.0, 1.0)
+    if str(feather_mode) == "distance":
+        refined = distance_feather(refined, int(inner_feather), int(outer_feather))
+    else:
+        refined = blur_mask(refined, blur).clamp(0.0, 1.0)
     if edge_refine == "guided filter":
         refined = guided_filter_refine(refined, guide_image, expand)
     elif edge_refine == "matting":
@@ -451,6 +490,7 @@ __all__ = [
     "EDGE_REFINE_MODES",
     "NO_MASK_PAINTED",
     "blur_mask",
+    "distance_feather",
     "fill_mask_holes",
     "grow_shrink_mask",
     "guided_filter_refine",

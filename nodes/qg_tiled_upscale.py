@@ -13,6 +13,10 @@ from comfy_api.latest import io
 from ._qg_tile_helpers import describe_plan, plan_tiles
 from ._qg_tile_image_helpers import STITCHER_KIND, _model_enlarge, _resample, _rgb
 
+# Qwen-Image 2.1 accepts at most 2048x2048 per redraw (~4.19 MP). 4.6 MP leaves
+# a little headroom for the same grid math AusBoss uses.
+QWEN_SAFE_TILE_MP = 4.6
+
 class QGTiledUpscale(io.ComfyNode):
     """按目标兆像素把图切成模型能逐块重绘的 tiles。"""
 
@@ -104,6 +108,16 @@ class QGTiledUpscale(io.ComfyNode):
                         "a tiny picture at a big size anyway."
                     ),
                 ),
+                io.Boolean.Input(
+                    "enforce_qwen_tile_limit",
+                    optional=True,
+                    default=False,
+                    tooltip=(
+                        "Qwen-Image 2.1 guard: if any tile would exceed about 4.6 MP, "
+                        "lower Tile Megapixels automatically until the grid fits and "
+                        "say so in the report. Off keeps the values you typed."
+                    ),
+                ),
             ],
             outputs=[
                 io.Image.Output(
@@ -130,9 +144,24 @@ class QGTiledUpscale(io.ComfyNode):
 
     @classmethod
     def execute(cls, image, megapixels, upscale_model=None, tile_megapixels=2.0,
-                overlap=128, multiple=32, max_growth=8.0):
+                overlap=128, multiple=32, max_growth=8.0,
+                enforce_qwen_tile_limit=False):
         source = _rgb(image, "Tiled Upscale")
         height, width = int(source.shape[1]), int(source.shape[2])
+        note = ""
+        if enforce_qwen_tile_limit:
+            for _ in range(10):
+                plan = plan_tiles(
+                    width, height, megapixels, tile_megapixels, overlap, multiple, max_growth
+                )
+                peak = max(
+                    (box[2] - box[0]) * (box[3] - box[1]) for box in plan["boxes"]
+                ) / 1e6
+                if peak <= QWEN_SAFE_TILE_MP:
+                    break
+                tile_megapixels = max(0.25, tile_megapixels * 0.8)
+                note = ("Qwen guard: tile megapixels lowered to %.2f (largest tile %.2f MP)."
+                        % (tile_megapixels, peak))
         plan = plan_tiles(
             width, height, megapixels, tile_megapixels, overlap, multiple, max_growth
         )
@@ -151,6 +180,8 @@ class QGTiledUpscale(io.ComfyNode):
         ]
         stitcher = {"kind": STITCHER_KIND, "version": 1, "plan": plan, "tiles": tiles}
         report = describe_plan(plan)
+        if note:
+            report = note + " " + report
         return io.NodeOutput(tiles, stitcher, before, result_width, result_height, report)
 
 

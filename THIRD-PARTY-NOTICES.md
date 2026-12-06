@@ -8,7 +8,7 @@
 
 - 本插件：ComfyUI-QG-tools · GPL-3.0-or-later · https://github.com/live1617/ComfyUI-QG-tools
 - 依据：`ORIGINS.json`（更新于 2026-11-25）
-- 规模：88 个节点 = **6 个搬运** + **82 个原创**
+- 规模：99 个节点 = **6 个搬运** + **93 个原创**
 
 ## 口径
 
@@ -105,8 +105,6 @@
 | `QG_PromptLine` | 提示词行 | ComfyUI-QG-Multipack v0.1.0「QG_PromptLine」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
 | `QG_ImageNormalize` | 图片标准化 | ComfyUI-QG-Multipack v0.1.0「QG_ImageNormalize」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
 | `QG_Note` | 注释 | ComfyUI-QG-Multipack v0.1.0「QG_Note」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
-| `QG_SetPoint` | 设置点 | ComfyUI-QG-Multipack v0.1.0「QG_SetPoint」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
-| `QG_GetPoint` | 获取点 | ComfyUI-QG-Multipack v0.1.0「QG_GetPoint」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
 | `QG_LongShortSide` | 长短边 | 孤海工具箱 Goohaitools-comfyui「长边短边」 | GPL-3.0 | 参考思路，代码自行实现 |
 | `QG_LoraSwitchStack` | QG LoRA堆 | ComfyUI-AusBoss「LoRA Loader 🆎」 | MIT | 参考思路，代码自行实现 |
 | `QG_ImageFitResize` | 图像适配缩放 | ComfyUI-AusBoss「Image Resize」 | MIT | 参考思路，代码自行实现 |
@@ -133,12 +131,19 @@
 | `QG_LoadImageFolder` | 加载图像文件夹 | ComfyUI-KJNodes「LoadImagesFromFolderKJ」 | GPL-3.0-or-later | 参考思路，代码自行实现 |
 | `QG_ImageSmartSharpen` | 图像智能锐化 | ComfyUI_essentials「ImageSmartSharpen+」 | MIT | 参考思路，代码自行实现 |
 | `QG_Levels` | 色阶 | ComfyUI_LayerStyle「LayerColor: Levels」 | MIT | 参考思路，代码自行实现 |
+| `QG_ClearCache` | 清理缓存 | 第三方单文件节点（用户提供）「清理缓存-Heihe」 | 未标注 | 参考思路，代码自行实现 |
+| `QG_SetAlpha` | 设置 Alpha | ItsGemTools「Set Image Alpha / Set Masked Alpha」 | MIT | 参考思路，代码自行实现 |
+| `QG_SkinBeauty` | 皮肤美颜 | ItsGemTools「Skin Beauty」 | MIT | 参考思路，代码自行实现 |
+| `QG_ColorCalibrator` | 颜色校准器 | ItsGemTools「GemColorCalibrator」 | MIT | 参考思路，代码自行实现 |
+| `QG_ImageBlend` | 图像混合 | W3C Compositing and Blending Level 1「blend modes (multiply / screen / overlay / soft-light ...)」 | W3C Specification | 参考思路，代码自行实现 |
+| `QG_ChannelMerge` | 通道合并 | ComfyUI_LayerStyle「LayerUtility: ImageChannelSplit / ImageChannelMerge」 | GPL-3.0-or-later | 参考思路，代码自行实现 |
+| `QG_ChannelSplit` | 通道拆分 | ComfyUI_LayerStyle「LayerUtility: ImageChannelSplit / ImageChannelMerge」 | GPL-3.0-or-later | 参考思路，代码自行实现 |
 
 ## 完全原创（无上游参考）
 
-10 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`。
+16 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_SaveVideo`。
 
-另有 25 个节点合并自作者自己的插件（`QG_RemoveBGByMask`、`QG_MaskBlend`、`QG_MaskAnalysis`、`QG_MaskDetect`、`QG_RunTimer`、`QG_AddWatermark`、`QG_EmptyLatentResolution`、`QG_ImageScale`、`QG_RatioResolution`、`QG_MDReader`、`QG_TripleLoader`、`QG_PromptLine`、`QG_ImageNormalize`、`QG_Note`、`QG_SetPoint`、`QG_GetPoint`、`QG_ColorPicker`、`QG_DualColorPicker`、`QG_ColorConvert`、`QG_CustomColor`、`QG_DominantColor`、`QG_ImageBatchBuilder`、`QG_ImageComposite`、`QG_MaskOrderFilter`、`QG_ImageMaskPreview`），版权同属作者。
+另有 23 个节点合并自作者自己的插件（`QG_RemoveBGByMask`、`QG_MaskBlend`、`QG_MaskAnalysis`、`QG_MaskDetect`、`QG_RunTimer`、`QG_AddWatermark`、`QG_EmptyLatentResolution`、`QG_ImageScale`、`QG_RatioResolution`、`QG_MDReader`、`QG_TripleLoader`、`QG_PromptLine`、`QG_ImageNormalize`、`QG_Note`、`QG_ColorPicker`、`QG_DualColorPicker`、`QG_ColorConvert`、`QG_CustomColor`、`QG_DominantColor`、`QG_ImageBatchBuilder`、`QG_ImageComposite`、`QG_MaskOrderFilter`、`QG_ImageMaskPreview`），版权同属作者。
 
 > 合并自自有插件不等于整包搬过来：随包资源按许可与体积另作判断。例如 ComfyUI-QG-Multipack 的 `assets/fonts/`（54 MB，含苹方、华文细黑等商业授权字体）不进本仓库，`QG_ImageMaskPreview` 因此改成读系统字体与插件自己的 `fonts/` 目录，与 `QG_AddWatermark` 的口径一致。
 

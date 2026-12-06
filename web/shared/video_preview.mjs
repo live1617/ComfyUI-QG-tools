@@ -1,4 +1,4 @@
-import { clamp } from "./math_utils.mjs?v=202611292240";
+import { clamp } from "./math_utils.mjs?v=202612061815";
 export { clamp };
 
 const DEFAULT_WIDTH = 320;

@@ -446,13 +446,36 @@ def _weighted_mean_std(x, mask, floor):
 
 
 def _wavelet_match(src, ref, levels=WAVELET_LEVELS, src_mask=None, ref_mask=None):
-    """(1, C, H, W) 两份 → 只迁移最低频子带，细节子带原样保留。
+    """(1, C, H, W) 两份 → 目标高频 + 参考低频，空间追色。
 
-    最小图先补到 ``2**levels`` 的倍数（replicate），否则 1x1 / 3x5 这种尺寸
-    连一层都分不了；补出来的部分最后裁掉。遮罩给了就只按遮罩内的低频块算
-    统计量 —— 补出来的边缘按「没选中」处理，不参与统计。
+    2026-12-03 口径改为「空间置换」：参考图的低频子带整块搬到目标上，目标的
+    高频细节（纹理 / 边缘）原样保留。这样参考图「哪里红、哪里蓝」的空间分布
+    会落到输出对应位置，而不是旧版 AdaIN 那样只搬全局均值 / 方差、把参考拍成
+    一个平均色。
+
+    原理与常见 wavelet color fix 一致（低频换源、高频留目标），本实现用本模块
+    已有的正交 Haar 分解，不依赖 color-matcher / kornia / OpenCV。
+
+    ``src_mask`` / ``ref_mask`` 给了就分别限定两侧参与低频置换的区域：源侧白区
+    接收参考低频、黑区保留自身；参考侧白区提供低频、黑区不参与（退化为源侧低频）。
+    遮罩先降采样到最低频子带尺寸，按「块内过半」判定，与 ``_low_mask`` 同口径。
     """
     _, _, h, w = src.shape
+
+    # 🔴 参考图与源图尺寸不同时必须先对齐：旧版（AdaIN 统计迁移）只取均值 /
+    # 方差，是标量，尺寸无关；改成子带置换后两边要做逐元素混合、再拿同一组
+    # 细节子带去反变换，形状必须严格一致，否则 RuntimeError（2026-12-05 实测：
+    # 64x64 源 + 128x128 参考，报 "size of tensor a (16) must match b (8)"）。
+    # 其它方法都允许尺寸不同，这里不能成为唯一例外。
+    if ref.shape[-2:] != (h, w):
+        ref = F.interpolate(ref, size=(h, w), mode="bilinear", align_corners=False)
+        if ref_mask is not None:
+            # 遮罩用最近邻，保持二值；布尔 / 浮点都先转 float 再回来
+            was_bool = ref_mask.dtype == torch.bool
+            m = ref_mask.to(torch.float32).unsqueeze(1)
+            m = F.interpolate(m, size=(h, w), mode="nearest").squeeze(1)
+            ref_mask = (m > 0.5) if was_bool else m
+
     k = 2 ** max(levels, 1)
 
     def prep(z, mask):
@@ -466,30 +489,25 @@ def _wavelet_match(src, ref, levels=WAVELET_LEVELS, src_mask=None, ref_mask=None
         for _ in range(levels):
             ll, det = _haar_dwt(ll)
             dets.append(det)
+        low = None
         if mask is not None:
-            mask = _low_mask(as_mask_batch(mask, "Color Match: mask"), ll.shape[-2:])
-        return ll, dets, mask
+            low = _low_mask(as_mask_batch(mask, "Color Match: mask"), ll.shape[-2:])
+        return ll, dets, low
 
-    ll_s, dets, mask_s = prep(src, src_mask)
-    ll_r, _, mask_r = prep(ref, ref_mask)
+    ll_s, dets, low_s = prep(src, src_mask)
+    ll_r, _, low_r = prep(ref, ref_mask)
 
-    if mask_s is not None:
-        m_s, s_s = _weighted_mean_std(ll_s, mask_s, STD_FLOOR)
+    # 空间置换：目标低频 = 参考低频（白区）。源侧遮罩为 None 时全图接收；
+    # 给了源侧遮罩就只在白区接收，黑区保留目标自己的低频。
+    if low_s is None:
+        ll = ll_r
     else:
-        m_s = ll_s.mean(dim=(-2, -1), keepdim=True)
-        s_s = ll_s.std(dim=(-2, -1), keepdim=True, unbiased=False).clamp_min(STD_FLOOR)
-    if mask_r is not None:
-        m_r, s_r = _weighted_mean_std(ll_r, mask_r, EPS)
-    else:
-        m_r = ll_r.mean(dim=(-2, -1), keepdim=True)
-        s_r = ll_r.std(dim=(-2, -1), keepdim=True, unbiased=False).clamp_min(EPS)
-    if mask_s is not None:
-        # 遮罩里可能正好是一块纯色：σ 会贴着下限，而遮罩外的内容与这块的均值
-        # 差得远，`(x - m) / s` 直接把它放大上万倍（实测值域 -95 ~ 0.5）。
-        # 这种通道只平移均值、缩放按 1 处理 —— 圈一片纯色是想让这块的色调对齐
-        # 参考，不是要炸掉整张图。与 `_instance_norm` 里 STD_FLOOR 的意图一致。
-        s_s = torch.where(s_s <= STD_FLOOR * 1.001, s_r, s_s)
-    ll = (ll_s - m_s) / s_s * s_r + m_r
+        sel = low_s.unsqueeze(1).to(ll_r.dtype)
+        ll = ll_r * sel + ll_s * (1.0 - sel)
+    # 参考侧遮罩黑区不提供低频：那些位置退回目标自己的低频
+    if low_r is not None:
+        sel = low_r.unsqueeze(1).to(ll_r.dtype)
+        ll = ll * sel + ll_s * (1.0 - sel)
 
     for i in range(levels - 1, -1, -1):
         ll = _haar_idwt(ll, dets[i])
@@ -647,8 +665,9 @@ class QGColorMatch(io.ComfyNode):
     DESCRIPTION = (
         "Brings the reference picture's color onto the target: the target keeps its "
         "own composition and light-and-dark structure and only takes the reference's "
-        "hue, contrast and overall cast. Nine methods - wavelet (low frequencies "
-        "only, texture untouched), adaptive instance normalization (AdaIN, on sRGB), "
+        "hue, contrast and overall cast. Nine methods - wavelet (the reference's "
+        "low-frequency band replaces the target's, so the reference's spatial color "
+        "layout lands on the target while texture is untouched), adaptive instance normalization (AdaIN, on sRGB), "
         "maximum mean discrepancy (kernel mean matching), histogram matching "
         "(distributions aligned exactly), Reinhard color transfer (the "
         "general-purpose one), multivariate Gaussian (corrects channel correlations "
@@ -701,7 +720,7 @@ class QGColorMatch(io.ComfyNode):
                 io.Image.Input("image", tooltip="The target image to recolor; a batch is processed frame by frame, and an alpha channel is passed through."),
                 io.Image.Input("reference", tooltip="The reference the color is taken from. It need not match the target's size; only its statistics are used."),
                 io.Combo.Input("method", options=list(METHODS), default="reinhard",
-                    tooltip="Reinhard is the general-purpose one; wavelet changes low frequencies only and leaves texture alone; AdaIN is the per-channel sRGB version and is most direct on material from the same source; MMD follows non-Gaussian distributions; histogram matching aligns the distributions exactly and is the easiest to overdo; multivariate Gaussian also corrects channel correlations; the two entries built around a histogram match are three-step chains with more accurate marginals; the GPU method is the same math as Reinhard, faster on big pictures; mean-only moves nothing but the average color."),
+                    tooltip="Reinhard is the general-purpose one; wavelet replaces the target's low frequencies with the reference's (spatial color layout follows the reference, texture stays with the target); AdaIN is the per-channel sRGB version and is most direct on material from the same source; MMD follows non-Gaussian distributions; histogram matching aligns the distributions exactly and is the easiest to overdo; multivariate Gaussian also corrects channel correlations; the two entries built around a histogram match are three-step chains with more accurate marginals; the GPU method is the same math as Reinhard, faster on big pictures; mean-only moves nothing but the average color."),
                 io.Float.Input("strength", default=1.0, min=0.0, max=1.0, step=0.1,
                     tooltip="How much of the result is mixed in: 0 is the original, 1 is a full match, and around 0.5 usually looks most natural while keeping half of the original's character."),
                 io.Combo.Input("ref_mode", options=list(REF_MODES), default=REF_MODES[0],
@@ -985,6 +1004,10 @@ class QGColorMatch(io.ComfyNode):
             raise ValueError("image / reference should be (B, H, W, C)")
         if x.shape[-1] < 3 or ref.shape[-1] < 3:
             raise ValueError("The image needs at least 3 channels")
+        # 空源 batch 以前会一路走到内部 stack，报 "stack expects a non-empty
+        # TensorList"（看不出是哪一头为空）；和参考侧一样提前给可读提示。
+        if x.shape[0] < 1:
+            raise ValueError("The input image is empty")
         if ref.shape[0] < 1:
             raise ValueError("The reference image is empty")
 

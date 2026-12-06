@@ -5,7 +5,7 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**88 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**99 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
@@ -30,7 +30,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202611292240";
+import { chainCallback } from "./index.mjs?v=202612061815";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -142,8 +142,6 @@ export const SIZES = {
     // 设置点 / 获取点（一对虚拟节点）。节点自己的 constructor 也写 [210, 60]，
     // 但表里必须登记：pinNodeSize 对「QG_ 开头却不在表里」的会回落 270，
     // 一登记这两块小方块就会被拉宽。own 不加 —— 它们没有自己的布局逻辑。
-    QG_SetPoint: { w: 210, minW: 140, h: 60, minH: 60 },
-    QG_GetPoint: { w: 210, minW: 140, h: 60, minH: 60 },
     // 双式数学运算：两个单行表达式 + 5 个输入槽 + 5 个输出槽，纯后端原生控件。
     // h 为真机 computeSize 实测值，见 tools/_probe_sizes_vs_table.cjs。
     QG_DualMath: { w: 270, minW: 220, h: 187, minH: 60 },
@@ -209,6 +207,32 @@ export const SIZES = {
     QG_ImageSmartSharpen: { w: 300, minW: 260, h: 130, minH: 120 },
     // 色阶：实测 computeSize=210x178（8 槽 / 6 控件），h 取实测值。
     QG_Levels: { w: 300, minW: 260, h: 178, minH: 140 },
+    // 清理缓存：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_ClearCache: { w: 210, minW: 180, h: 82, minH: 60 },
+    // 设置 Alpha：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_SetAlpha: { w: 270, minW: 220, h: 122, minH: 90 },
+    // 皮肤美颜：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_SkinBeauty: { w: 330, minW: 280, h: 294, minH: 200 },
+    // 颜色校准器：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_ColorCalibrator: { w: 330, minW: 280, h: 242, minH: 180 },
+    // 图像转遮罩：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_ImageToMask: { w: 300, minW: 240, h: 240, minH: 160 },
+    // 遮罩反相：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_MaskInvert: { w: 260, minW: 220, h: 90, minH: 60 },
+    // 图像混合：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_ImageBlend: { w: 300, minW: 240, h: 180, minH: 130 },
+    // 通道合并：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_ChannelMerge: { w: 280, minW: 230, h: 180, minH: 130 },
+    // 通道拆分：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_ChannelSplit: { w: 260, minW: 220, h: 120, minH: 90 },
+    // Latent 缩放：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_LatentScale: { w: 300, minW: 240, h: 290, minH: 200 },
+    // Latent 裁剪：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_LatentCrop: { w: 300, minW: 240, h: 310, minH: 210 },
+    // 文本条件判断：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_TextCondition: { w: 300, minW: 240, h: 220, minH: 160 },
+    // 保存视频：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_SaveVideo: { w: 300, minW: 240, h: 250, minH: 180 },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */

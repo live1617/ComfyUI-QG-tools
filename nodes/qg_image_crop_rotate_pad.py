@@ -35,6 +35,9 @@ from ._qg_transform_engine import (
 )
 from ._qg_transform_inputs import resize_inputs, spec_from_values, transform_inputs
 
+# 输出画布边长上限：与 Image Scale / Solid Color Image 同一口径（2026-12-05 审计）。
+_MAX_CANVAS = 16384
+
 
 def _spec_to_input(name, spec, *, upload=False, image_folder=None):
     """把共享 helper 的 V1 (type, dict) spec 转成 V3 io.Input（本节点专用）。"""
@@ -130,6 +133,19 @@ class QGImageCropRotatePad(io.ComfyNode):
         frames = load_image_frames(path)
         keep_picture = str(painted_area) == "keep picture"
         spec = spec_from_values(**values)
+        # 画布上限：四个 pad 各 32768 时输出可到 66k×66k（约 17 GB float32），
+        # 直接 MemoryError 把进程拖死（2026-12-05 上界扫描）。16384 与
+        # Image Scale / Solid Color Image 同一口径；API 直调也挡得住。
+        if frames:
+            frame_w, frame_h = frames[0].size
+            est_w = int(frame_w) + int(spec.pad_left) + int(spec.pad_right)
+            est_h = int(frame_h) + int(spec.pad_top) + int(spec.pad_bottom)
+            if est_w > _MAX_CANVAS or est_h > _MAX_CANVAS:
+                raise ValueError(
+                    "Image Crop + Rotate + Pad: the padded canvas would be %dx%d, "
+                    "above the %d px limit. Lower the padding values; a canvas that "
+                    "large would need more memory than this process can allocate."
+                    % (est_w, est_h, _MAX_CANVAS))
         output, mask, geometry, prompt_image = transform_pil_batch(
             frames, spec, view=True, keep_see_through=keep_picture
         )

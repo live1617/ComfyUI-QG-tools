@@ -21,8 +21,18 @@ import torch
 
 from comfy_api.latest import io
 
+from ._qg_blend_helpers import LEGACY_MODES, blend as blend_shared
 from ._qg_mask_helpers import blur_mask, grow_shrink_mask
 from ._qg_mask_crop_helpers import resize_image, resize_mask
+
+# The six modes this node has always offered. The formulas live in
+# _qg_blend_helpers so Image Blend cannot drift away from this node.
+BLEND_MODES = list(LEGACY_MODES)
+
+
+def _blend(bg, overlay, mode):
+    """Per-pixel Photoshop-style blend; both inputs are [B,H,W,3] in 0..1."""
+    return blend_shared(bg, overlay, mode)
 
 
 def _as_image(value):
@@ -177,6 +187,16 @@ class QGImageMergeMask(io.ComfyNode):
                     optional=True,
                     tooltip="Where the overlay shows. White copies it fully, black keeps the background. Leave empty to select everything.",
                 ),
+                io.Combo.Input(
+                    "blend_mode",
+                    options=list(BLEND_MODES),
+                    default="normal",
+                    tooltip=(
+                        "How the overlay mixes with the background inside the mask: "
+                        "normal copies it, multiply / screen darken / lighten, "
+                        "overlay and hard / soft light change contrast."
+                    ),
+                ),
             ],
             outputs=[
                 io.Image.Output(
@@ -196,6 +216,7 @@ class QGImageMergeMask(io.ComfyNode):
         blur_radius=0,
         match_size=False,
         mask=None,
+        blend_mode="normal",
     ):
         bg = _as_image(bg_image)
         overlay = _as_image(overlay_image)
@@ -216,7 +237,13 @@ class QGImageMergeMask(io.ComfyNode):
             alpha = blur_mask(alpha, float(int(blur_radius)))
         alpha = (alpha * float(opacity)).clamp(0.0, 1.0)
 
-        result = bg * (1.0 - alpha.unsqueeze(-1)) + overlay * alpha.unsqueeze(-1)
+        mode = str(blend_mode)
+        if mode not in BLEND_MODES:
+            raise ValueError(
+                "Image Merge Mask: unknown blend_mode %r; expected one of %s"
+                % (blend_mode, ", ".join(BLEND_MODES)))
+        combined = _blend(bg, overlay, mode).clamp(0.0, 1.0)
+        result = bg * (1.0 - alpha.unsqueeze(-1)) + combined * alpha.unsqueeze(-1)
         return io.NodeOutput(result.clamp(0.0, 1.0))
 
 

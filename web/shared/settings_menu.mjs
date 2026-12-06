@@ -8,10 +8,10 @@
 //                        title: "LoRA Loader settings",
 //                        onChange: (values, key) => rerender(values) });
 
-import { makeScrubInput } from "./scrub_input.mjs?v=202611292240";
-import { BRAND } from "./index.mjs?v=202611292240";
-import { isAppShortcut, keepKeyInField } from "./canvas_passthrough.mjs?v=202611292240";
-import { zh } from "./zh.mjs?v=202611292240";
+import { makeScrubInput } from "./scrub_input.mjs?v=202612061815";
+import { BRAND } from "./index.mjs?v=202612061815";
+import { isAppShortcut, keepKeyInField } from "./canvas_passthrough.mjs?v=202612061815";
+import { zh } from "./zh.mjs?v=202612061815";
 import {
   isOverrideActive,
   isOverrideEntry,
@@ -19,7 +19,7 @@ import {
   overrideEnableValue,
   overrideIsCustom,
   schemaDefaults,
-} from "./node_settings.mjs?v=202611292240";
+} from "./node_settings.mjs?v=202612061815";
 
 const CSS_ID = "qgtools-settings-css";
 

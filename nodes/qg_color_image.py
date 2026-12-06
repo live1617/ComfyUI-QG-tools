@@ -44,6 +44,11 @@ SIZE_PRESETS = (
 _HEX = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _SIZE = re.compile(r"^\s*(\d+)\s*[xX×]\s*(\d+)\s*$")
 
+# 输出边长上限：custom_width/height 原来是 99999，误填会 torch.empty 出
+# 99999×99999×3 的 float32 张量（约 120 GB）直接 MemoryError（2026-12-05 审计）。
+# 16384 与 Image Scale 保持一致。
+_MAX_SIDE = 16384
+
 
 def _parse_color(value):
     """``#RRGGBB`` / ``#RGB`` -> (r, g, b) 0..1；其它写法报英文错。"""
@@ -122,11 +127,11 @@ class QGColorImage(io.ComfyNode):
                     tooltip="Output size: a preset like 1024x1024, or custom to use the two fields below.",
                 ),
                 io.Int.Input(
-                    "custom_width", default=512, min=4, max=99999, step=1,
+                    "custom_width", default=512, min=4, max=_MAX_SIDE, step=1,
                     tooltip="Width when Size is custom. Ignored when Size As is connected.",
                 ),
                 io.Int.Input(
-                    "custom_height", default=512, min=4, max=99999, step=1,
+                    "custom_height", default=512, min=4, max=_MAX_SIDE, step=1,
                     tooltip="Height when Size is custom. Ignored when Size As is connected.",
                 ),
                 io.String.Input(
@@ -167,6 +172,11 @@ class QGColorImage(io.ComfyNode):
             if match:
                 width, height = int(match.group(1)), int(match.group(2))
         width, height = max(4, width), max(4, height)
+        if width > _MAX_SIDE or height > _MAX_SIDE:
+            raise ValueError(
+                "Solid Color Image: %dx%d is above the %d px limit. A canvas that "
+                "large would need more memory than this process can allocate; "
+                "use a smaller size." % (width, height, _MAX_SIDE))
 
         red, green, blue = _parse_color(color)
         image = torch.empty((1, height, width, 3), dtype=torch.float32)

@@ -12,8 +12,8 @@
 //
 // 数据源：nodes/_qg_combo_legacy.py 的 LEGACY 表（Python 侧执行期兜底用的是同一张表）。
 
-import { wantsChinese } from "./zh.mjs?v=202611292240";
-import { chainCallback } from "./index.mjs?v=202611292240";
+import { wantsChinese } from "./zh.mjs?v=202612061815";
+import { chainCallback } from "./index.mjs?v=202612061815";
 
 export const COMBO_ZH = {
     QG_ImageScaleRange: {
@@ -456,6 +456,106 @@ export const COMBO_ZH = {
             "red": "红",
             "green": "绿",
             "blue": "蓝",
+        },
+    },
+    QG_ColorCalibrator: {
+        outside_mode: {
+            "edited": "编辑图低频",
+            "original": "原图",
+        },
+    },
+    QG_ImageMergeMask: {
+        blend_mode: {
+            "normal": "正常",
+            "multiply": "正片叠底",
+            "screen": "滤色",
+            "overlay": "叠加",
+            "soft_light": "柔光",
+            "hard_light": "强光",
+        },
+    },
+    QG_MaskRefine: {
+        feather_mode: {
+            "gaussian": "高斯",
+            "distance": "距离场",
+        },
+    },
+    QG_ImageToMask: {
+        source: {
+            "luminance": "亮度",
+            "red": "红通道",
+            "green": "绿通道",
+            "blue": "蓝通道",
+            "max_channel": "三通道最大值",
+            "alpha": "Alpha",
+            "color_range": "颜色范围",
+        },
+    },
+    QG_ImageBlend: {
+        blend_mode: {
+            "normal": "正常",
+            "multiply": "正片叠底",
+            "screen": "滤色",
+            "overlay": "叠加",
+            "soft_light": "柔光",
+            "hard_light": "强光",
+            "darken": "变暗",
+            "lighten": "变亮",
+            "difference": "差值",
+            "add": "相加",
+            "subtract": "相减",
+        },
+        size_mode: {
+            "resize_foreground": "缩放到背景",
+            "resize_background": "缩放到前景",
+            "error": "尺寸不符时报错",
+        },
+    },
+    QG_LatentScale: {
+        mode: {
+            "scale_by": "按倍率",
+            "width_height": "指定宽高",
+            "long_side": "按长边",
+        },
+        upscale_method: {
+            "bilinear": "双线性",
+            "nearest": "最近邻",
+            "bicubic": "双三次",
+            "area": "区域",
+            "bislerp": "双线性 slerp",
+            "lanczos": "Lanczos",
+        },
+    },
+    QG_LatentCrop: {
+        coordinate_mode: {
+            "pixels": "像素",
+            "normalized": "归一化 0~1",
+        },
+        out_of_bounds: {
+            "clamp": "收缩到图内",
+            "pad_black": "补黑边",
+        },
+    },
+    QG_TextCondition: {
+        mode: {
+            "contains": "包含",
+            "not_contains": "不包含",
+            "equals": "完全相同",
+            "starts_with": "开头是",
+            "ends_with": "结尾是",
+            "regex": "正则表达式",
+        },
+    },
+    QG_SaveVideo: {
+        format: {
+            "mp4": "MP4",
+            "mkv": "MKV",
+            "webm": "WebM",
+        },
+        codec: {
+            "h264": "H.264",
+            "mpeg4": "MPEG-4",
+            "vp9": "VP9",
         },
     },
 };

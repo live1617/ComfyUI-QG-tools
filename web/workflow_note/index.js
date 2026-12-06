@@ -11,15 +11,15 @@
 // URLs become buttons or links (the parser already filtered them).
 
 import { api } from "/scripts/api.js";
-import { zh, zhPair } from "../shared/zh.mjs?v=202611292240";
+import { zh, zhPair } from "../shared/zh.mjs?v=202612061815";
 import { app } from "/scripts/app.js";
-import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202611292240";
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange } from "../shared/index.mjs?v=202611292240";
-import { collectGraphNodes } from "../shared/appearance.mjs?v=202611292240";
-import { copyToClipboard } from "../shared/clipboard.mjs?v=202611292240";
-import { confirmDiscard } from "../shared/discard_prompt.mjs?v=202611292240";
-import { WIDGET_FRAME, fillNodeHeight, holdNodeMinHeight } from "../shared/panel_layout.mjs?v=202611292240";
-import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202611292240";
+import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612061815";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange } from "../shared/index.mjs?v=202612061815";
+import { collectGraphNodes } from "../shared/appearance.mjs?v=202612061815";
+import { copyToClipboard } from "../shared/clipboard.mjs?v=202612061815";
+import { confirmDiscard } from "../shared/discard_prompt.mjs?v=202612061815";
+import { WIDGET_FRAME, fillNodeHeight, holdNodeMinHeight } from "../shared/panel_layout.mjs?v=202612061815";
+import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612061815";
 import {
   COMMON_FOLDERS,
   INPUT_FOLDER,
@@ -39,9 +39,9 @@ import {
   rowFromCells,
   serializeNote,
   subfolderOf,
-} from "../shared/workflow_note.mjs?v=202611292240";
-import { comboValues, commitWidgetValue } from "../shared/widget_card_math.mjs?v=202611292240";
-import { parseRows, serializeRows } from "../shared/lora_stack.mjs?v=202611292240";
+} from "../shared/workflow_note.mjs?v=202612061815";
+import { comboValues, commitWidgetValue } from "../shared/widget_card_math.mjs?v=202612061815";
+import { parseRows, serializeRows } from "../shared/lora_stack.mjs?v=202612061815";
 
 const NODE_CLASS = "QG_WorkflowNote";
 const CSS_ID = "qgtools-workflow-note-css";
