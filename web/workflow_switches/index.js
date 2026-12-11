@@ -28,23 +28,23 @@
 // decisions live in web/shared/workflow_switches.mjs.
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612061815";
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast, zhPair } from "../shared/index.mjs?v=202612061815";
-import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612061815";
-import { holdNodeMinWidth, holdVueNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612061815";
-import { cardHeight, commitWidgetValue, ensureCardCss } from "../shared/widget_card.mjs?v=202612061815";
+import { sizeFor } from "../shared/node_width.mjs?v=202612110945";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast, zhPair } from "../shared/index.mjs?v=202612110945";
+import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612110945";
+import { holdNodeMinWidth, holdVueNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612110945";
+import { cardHeight, commitWidgetValue, ensureCardCss } from "../shared/widget_card.mjs?v=202612110945";
 import {
   DEFAULT_SETTINGS, SETTINGS_PROPERTY, SWITCHES_MAX, TITLE_MAX, addMembers, addOffMembers, addSwitch, dropValues,
   flipTo, frameBounds, groupBounds, hasOffSide, heldCount, hideGroup, listedRows, modeMatters, moveSwitch, normalizeSettings, offFreshCount,
   offHeldCount, pairValue, placeNodes, readGroups, readSwitches, removeMembers, removeOffMembers, removeSwitch, renameSwitch, repointSwitches,
   findRow, rowLabel, rowsSignature, saveValues, sameFile, stackRows, suggestTitle, switchAllPlan, switchPlan, valueAllPlan, valuePlan,
   valuePairs,
-} from "../shared/workflow_switches.mjs?v=202612061815";
-import { onPaste } from "../shared/paste_remap.mjs?v=202612061815";
+} from "../shared/workflow_switches.mjs?v=202612110945";
+import { onPaste } from "../shared/paste_remap.mjs?v=202612110945";
 // Sentences the DOM translator cannot reach: every one here is built at
 // runtime (a name, a count, or a branch), or written onto a title after the
 // fact. zh() looks the whole English sentence up and falls back to it.
-import { zh, zhOn, zhReady, zhSep } from "../shared/zh.mjs?v=202612061815";
+import { zh, zhOn, zhReady, zhSep } from "../shared/zh.mjs?v=202612110945";
 
 const NODE_CLASS = "QG_WorkflowSwitches";
 const CSS_ID = "qgtools-workflow-switches-css";

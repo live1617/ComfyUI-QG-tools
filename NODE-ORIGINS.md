@@ -6,7 +6,7 @@
 
 ## 节点来源（原创 / 搬运）
 
-99 个节点 = **93 原创**（其中 54 个参考上游思路重写、23 个搬自作者自有插件） + **6 搬运**。
+103 个节点 = **97 原创**（其中 55 个参考上游思路重写、23 个搬自作者自有插件） + **6 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**
 
@@ -112,6 +112,10 @@
 | `QG_LatentCrop` | Latent 裁剪 | 原创 | 本插件自己写；自写，无参考实现：图像/遮罩能裁剪而 latent 不能，这条链缺一半。像素坐标按 downscale_ratio_spacial 换算成 latent 格，归一化模式直接用 0~1 比例；越界两档 clamp（收缩到图内）与 pad_black（补黑边，负起点也支持）；除 samples 外字典键保留。自带 tools/_check_latent_crop.py（20 项）收进 regress。 |
 | `QG_TextCondition` | 文本条件判断 | 原创 | 本插件自己写；自写，无参考实现：本包有 If/Else 但没有从文本内容产生布尔值的节点（唯一布尔来源是 QG_Math 的数值比较）。六种标准字符串判定用 Python 原生语义，正则用 re.search；大小写折叠与反相是独立开关；非法正则抛 ValueError 而不是静默 False，避免写错正则时 workflow 悄悄走错分支。自带 tools/_check_text_condition.py（23 项）收进 regress。 |
 | `QG_SaveVideo` | 保存视频 | 原创 | 本插件自己写；自写，无参考实现：本包输入侧能读视频帧，输出侧只能存单帧，链路断在末尾。用 PyAV 的 Python API 编码（与内核视频节点同一依赖），刻意不起 ffmpeg 子进程——nodes/ 禁子进程；av 延迟导入，缺依赖的节点仍可加载、用时给明确报错。格式与编码做兼容校验；奇数宽高补 1 像素到偶数（yuv420p 要求），NHWC 张量的 F.pad 元组必须写成 (0,0,0,W补,0,H补)，自测踩过写成 (0,W补,0,H补) 会补到通道维。输出路径走 folder_paths.get_save_image_path，防子目录穿越。自带 tools/_check_save_video.py（21 项，含 mp4/mkv/webm 真实编码）收进 regress。 |
+| `QG_AspectRatioScale` | 按宽高比缩放 | 原创 | 本插件自己写（参考 ComfyUI_LayerStyle（GPL-3.0-or-later）「LayerUtility: ImageScaleByAspectRatio V2」的用法，代码重写）；自写。实现前按用户要求读过本机 LayerStyle 的 image_scale_by_aspect_ratio_v2.py 与 imagefunc.py（fit_resize_image / num_round_up_to_multiple），据此确定输入项、下拉选项与数值语义，代码全部用本包 V3 + torch/PIL 体系自己实现，未复制其任何一行、不依赖该插件。保留原实现的 ratio>1/<=1 分支、letterbox/crop/fill 三种 fit、向上取整倍数与 total_pixel 千像素口径；改进：输入为空报错、颜色解析校验、尺寸上限保护、遮罩缺路用黑色占位保住固定输出口（与 QG_ImageScale 一致）。BOX 输出在 V3 无对应类型，改为 STRING 'WIDTHxHEIGHT'。自带 tools/_check_aspect_ratio_scale.py（35 项）收进 regress。 |
+| `QG_KandinskyUpscale` | Kandinsky SR2 超分 | 原创 | 本插件自己写；用户自有插件 QG-KandinskySR2 v0.1.0 合并进本包。原插件全部 Python 源码由用户独立编写（见其 SOURCE-NOTES.md），算法原理参考 Kandinsky-ImageSR-2.0 公开模型规格、diffusers 算子语义与 ComfyUI 原生 API，未复制第三方代码。合并时保留 qg_ksr2/ 五模块子包（constants/network/checkpoint/engine/nodes）与全部算法/数值契约不变，仅按本包规范把节点 widget 标识由中文改为英文、分类归入 QG-tools/Upscale、display_name 改英文并补中文别名与汉化词条。依赖 ComfyUI 原生接口与可选 comfy-kitchen（缺失自动降级），需外部权重：Kandinsky ImageSR 2.0（models/diffusion_models）+ FLUX ae.safetensors（models/vae），本机无权重故只做静态验证。 |
+| `QG_KandinskyMaskedDual` | Kandinsky SR2 遮罩双创造力 | 原创 | 本插件自己写；用户自有插件 QG-KandinskySR2 v0.1.0 合并进本包。原插件全部 Python 源码由用户独立编写（见其 SOURCE-NOTES.md），算法原理参考 Kandinsky-ImageSR-2.0 公开模型规格、diffusers 算子语义与 ComfyUI 原生 API，未复制第三方代码。合并时保留 qg_ksr2/ 五模块子包与全部算法/数值契约不变，仅按本包规范把节点 widget 标识由中文改为英文、分类归入 QG-tools/Upscale、display_name 改英文并补中文别名与汉化词条。遮罩内低创造力忠实重建、遮罩外高创造力补细节，边界羽化融合。依赖 ComfyUI 原生接口与可选 comfy-kitchen（缺失自动降级），需外部权重：Kandinsky ImageSR 2.0 + FLUX ae.safetensors，本机无权重故只做静态验证。 |
+| `QG_BackgroundRemove` | 一键抠图 | 原创 | 本插件自己写；自写。用户自有插件 QG-BGRemove v0.1.0（2026-12-10）合并进本包：单节点包装 ComfyUI 内核 comfy.bg_removal_model，英文标识/英文报错，模型下拉只列当前内核真正支持的 BiRefNet v1 权重（上游 README 写的 v2 键在本机内核无识别分支，列进下拉会导致可选但加载失败）。算法逻辑保留原包。 |
 | `QG_FreeMemory` | 释放显存 | 搬运 | ComfyUI-AusBoss（MIT）「Free Memory 🆎」 |
 | `QG_LoraLoader` | LoRA 加载器 | 搬运 | ComfyUI-AusBoss（MIT）「LoRA Loader 🆎」 |
 | `QG_WorkflowNote` | 工作流说明卡 | 搬运 | ComfyUI-AusBoss（MIT）「Workflow Note 🆎」 |

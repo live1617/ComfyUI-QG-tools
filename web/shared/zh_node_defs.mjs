@@ -4593,5 +4593,209 @@ export const ZH_NODE_DEFS =   {
           "tooltip": "保存的文件路径，相对于输出目录。"
         }
       }
+    },
+    "QG_AspectRatioScale": {
+      "display_name": "按宽高比缩放",
+      "description": "把图像或遮罩按比例缩放到指定画布：先选宽高比，再选缩放到哪条边和目标长度，最后选等比留边、等比裁切或直接拉伸。输出缩放后的图与遮罩、原始尺寸和最终宽高。",
+      "inputs": {
+        "aspect_ratio": {
+          "name": "宽高比",
+          "tooltip": "目标宽高比：原图、自定义，或 1:1 / 3:2 / 4:3 / 16:9 等预设。"
+        },
+        "proportional_width": {
+          "name": "比例宽",
+          "tooltip": "自定义宽高比的宽，仅当宽高比选自定义时生效。"
+        },
+        "proportional_height": {
+          "name": "比例高",
+          "tooltip": "自定义宽高比的高，仅当宽高比选自定义时生效。"
+        },
+        "fit": {
+          "name": "缩放模式",
+          "tooltip": "等比留边（letterbox）、等比裁切（crop）或直接拉伸（fill）。"
+        },
+        "method": {
+          "name": "采样方法",
+          "tooltip": "缩放时使用的重采样滤波器。"
+        },
+        "round_to_multiple": {
+          "name": "倍数取整",
+          "tooltip": "把最终宽高向上取整到所选倍数；None 表示不取整。"
+        },
+        "scale_to_side": {
+          "name": "缩放到边",
+          "tooltip": "缩放到长度指哪条边：最长边、最短边、宽、高、总像素或保持原尺寸。"
+        },
+        "scale_to_length": {
+          "name": "缩放到长度",
+          "tooltip": "目标长度（像素；总像素模式下按千像素计）。"
+        },
+        "background_color": {
+          "name": "背景颜色",
+          "tooltip": "等比留边时的填充色，支持 #RGB、#RRGGBB、R,G,B 或颜色名。"
+        },
+        "image": {
+          "name": "图像",
+          "tooltip": "要缩放的图像，与遮罩至少接一个。"
+        },
+        "mask": {
+          "name": "遮罩",
+          "tooltip": "与图像用同一套几何一起缩放的遮罩。"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "图像",
+          "tooltip": "缩放后的图像。"
+        },
+        "1": {
+          "name": "遮罩",
+          "tooltip": "缩放后的遮罩。"
+        },
+        "2": {
+          "name": "原始大小",
+          "tooltip": "输入图像的原始尺寸，格式为 宽x高。"
+        },
+        "3": {
+          "name": "宽",
+          "tooltip": "最终画布宽度。"
+        },
+        "4": {
+          "name": "高",
+          "tooltip": "最终画布高度。"
+        }
+      }
+    },
+    "QG_KandinskyUpscale": {
+      "display_name": "Kandinsky SR2 超分",
+      "description": "Kandinsky ImageSR 2.0 单步生成式超分：1 倍原生增强、2/4 倍单次放大、8/16 倍两阶段级联。模型与 VAE 直接在下拉框选择，无需单独加载器。",
+      "inputs": {
+        "image": {
+          "name": "图像",
+          "tooltip": "要超分的图像。"
+        },
+        "model": {
+          "name": "模型",
+          "tooltip": "来自 models/diffusion_models 的 Kandinsky ImageSR 2.0 权重（文件名需含 kandinsky/imagesr/image_sr）。"
+        },
+        "precision": {
+          "name": "精度",
+          "tooltip": "int8/BF16 权重反量化后的计算精度：auto 自动选 BF16；显存紧张可选 float16。"
+        },
+        "vae": {
+          "name": "VAE",
+          "tooltip": "来自 models/vae 的 FLUX.1 ae.safetensors。"
+        },
+        "scale_factor": {
+          "name": "倍率",
+          "tooltip": "1 原生增强；2/4 单次超分；8/16 两阶段级联（长边上限 12288）。"
+        },
+        "creativity": {
+          "name": "创造力",
+          "tooltip": "0 最忠实原图，4 均衡，8 细节最强但可能虚构（级联时只作用于第一阶段）。"
+        },
+        "overlap": {
+          "name": "重叠",
+          "tooltip": "分块重叠比例，用于羽化拼接。"
+        },
+        "tile_batch": {
+          "name": "分块批量",
+          "tooltip": "同时处理的分块数；显存小保持 1。"
+        },
+        "decode_mode": {
+          "name": "解码模式",
+          "tooltip": "VAE 解码与分块融合策略。"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "图像",
+          "tooltip": "超分后的图像。"
+        }
+      }
+    },
+    "QG_KandinskyMaskedDual": {
+      "display_name": "Kandinsky SR2 遮罩双创造力",
+      "description": "Kandinsky ImageSR 2.0 遮罩双创造力超分：遮罩内用低创造力忠实重建，遮罩外用高创造力补充细节，边界羽化融合。模型与 VAE 直接在下拉框选择。",
+      "inputs": {
+        "image": {
+          "name": "图像",
+          "tooltip": "要超分的图像。"
+        },
+        "mask": {
+          "name": "遮罩",
+          "tooltip": "保护区域：遮罩内低创造力忠实重建，遮罩外高创造力补细节。"
+        },
+        "model": {
+          "name": "模型",
+          "tooltip": "来自 models/diffusion_models 的 Kandinsky ImageSR 2.0 权重。"
+        },
+        "precision": {
+          "name": "精度",
+          "tooltip": "int8/BF16 权重反量化后的计算精度：auto 自动选 BF16；显存紧张可选 float16。"
+        },
+        "vae": {
+          "name": "VAE",
+          "tooltip": "来自 models/vae 的 FLUX.1 ae.safetensors。"
+        },
+        "scale_factor": {
+          "name": "倍率",
+          "tooltip": "1 原生增强；2/4 单次超分；8/16 两阶段级联（长边上限 12288）。"
+        },
+        "base_creativity": {
+          "name": "基础创造力",
+          "tooltip": "遮罩外的创造力，负责补充细节。"
+        },
+        "protect_creativity": {
+          "name": "保护创造力",
+          "tooltip": "遮罩内的创造力，负责忠实重建。"
+        },
+        "feather": {
+          "name": "羽化",
+          "tooltip": "遮罩边界的羽化半径。"
+        },
+        "overlap": {
+          "name": "重叠",
+          "tooltip": "分块重叠比例，用于羽化拼接。"
+        },
+        "tile_batch": {
+          "name": "分块批量",
+          "tooltip": "同时处理的分块数；显存小保持 1。"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "图像",
+          "tooltip": "融合后的超分图像。"
+        }
+      }
+    },
+    "QG_BackgroundRemove": {
+      "display_name": "一键抠图",
+      "description": "单节点背景移除：下拉选模型，直接输出前景遮罩与带透明通道的图。复用 ComfyUI 内核接口，只列当前内核能识别的权重。",
+      "inputs": {
+        "image": {
+          "name": "图像",
+          "tooltip": "输入图，3 或 4 通道均可；RGB 取前三通道。"
+        },
+        "model": {
+          "name": "模型",
+          "tooltip": "models/background_removal 下的背景移除权重，只列当前内核能识别的 BiRefNet v1 文件。"
+        },
+        "resolution": {
+          "name": "分辨率",
+          "tooltip": "推理前缩放到的正方形边长，默认 1024；BiRefNet_HR 用 2048，必须是 32 的倍数。"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "透明图像",
+          "tooltip": "原图 RGB + 遮罩作为 alpha 的 RGBA 图，可直接保存或合成。"
+        },
+        "1": {
+          "name": "遮罩",
+          "tooltip": "前景遮罩 [B,H,W]，数值范围 0~1。"
+        }
+      }
     }
   };

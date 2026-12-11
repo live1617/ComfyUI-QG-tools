@@ -13,7 +13,7 @@
 // 长度不等于 10 的不碰（更早/更晚的形态留给各自的迁移，宁可不猜）。
 
 import { app } from "/scripts/app.js";
-import { chainCallback } from "../shared/index.mjs?v=202612061815";
+import { chainCallback } from "../shared/index.mjs?v=202612110945";
 
 const TYPE = "QG_MaskCrop";
 

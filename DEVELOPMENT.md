@@ -10,7 +10,7 @@ ComfyUI-QG-tools/
 ├── ORIGINS.json                       # 节点来源清单（机器可读）：原创 / 搬运 + 参考来源
 ├── PORTED.json                        # 搬运清单（机器可读）：每个文件从哪来、改了什么
 ├── README.md                          # 面向使用者
-├── NODE-ORIGINS.md                    # 84 节点完整来源表（由 ORIGINS.json 生成，README 里是短引用）
+├── NODE-ORIGINS.md                    # 102 节点完整来源表（由 ORIGINS.json 生成，README 里是短引用）
 ├── DEVELOPMENT.md                      # 本文件
 ├── LICENSE                            # GPL-3.0-or-later 全文
 ├── pyproject.toml                     # ComfyUI Registry 元数据（Manager 一键安装靠它）
@@ -51,7 +51,7 @@ ComfyUI-QG-tools/
 
 ComfyUI 的节点默认宽度**不在 Python 里**，是前端按控件类型算的（带多行文本框的会被撑到
 400，普通节点 270，只有两个控件的甚至算成 159），`INPUT_TYPES` 里没法声明，grep 也 grep 不到。
-所以全部 99 个节点在一张表里登记，**改尺寸只改这一处**：
+所以全部 103 个节点在一张表里登记，**改尺寸只改这一处**：
 
 ```js
 export const SIZES = {
@@ -2609,7 +2609,7 @@ ValueError: No mask painted: right-click your picture, choose Open in MaskEditor
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.10.4  |  99 nodes loaded  |  11 categories
+  QG-tools v0.10.5  |  103 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```

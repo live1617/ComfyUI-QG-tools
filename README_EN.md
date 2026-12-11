@@ -13,9 +13,9 @@
 
 ---
 
-> 🎉 **Continuously updated** — 99 nodes covering images, masks, text, logic, numbers, loaders, and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 103 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
-> A ComfyUI custom node pack, currently containing 99 nodes:
+> A ComfyUI custom node pack, currently containing 103 nodes:
 
 ---
 
@@ -23,8 +23,9 @@
 |---|---|
 | **Loaders** | Triple Loader, LoRA Loader, LoRA Switch Stack |
 | **Canvas Editing** | Image Crop + Rotate + Pad, Outpaint Board, Image Compare, Load Image, Export Image, Step Preview, Image Mask Preview |
-| **Masks** | Remove BG by Mask, Mask Blend, Mask Analysis, Mask Detect, Mask Refine, Mask Crop, Crop Restore, Mask Align, Mask Colorize, Mask Concat, Mask Order Filter, Crop For Inpaint, Stitch Inpaint, Mask Invert, Image To Mask |
-| **Images** | Image Scale, Image Fit Resize, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Upscale Stitch, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
+| **Masks** | Remove BG by Mask, One-click BG Remove, Mask Blend, Mask Analysis, Mask Detect, Mask Refine, Mask Crop, Crop Restore, Mask Align, Mask Colorize, Mask Concat, Mask Order Filter, Crop For Inpaint, Stitch Inpaint, Mask Invert, Image To Mask |
+| **Images** | Image Scale, Image Fit Resize, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Upscale Stitch, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
+| **Upscale** | Kandinsky SR2 Upscale, Kandinsky SR2 Masked Dual |
 | **Colors** | Color Picker, Dual Color Picker, Color Convert, Custom Color, Dominant Color |
 | **Text** | Prompt Line, Text, String Constant, String Constant Multiline, Text Concat, Text Replace, Text Split, String Select, Load Document |
 | **Logic** | Any Switch, Display Any, Route Blocker, If / Else, Exists, String Switch, Boolean Toggle, Bool To Int, Batch Count, For Loop Start, For Loop End, Text Condition |
@@ -32,8 +33,8 @@
 | **Video** | Save Video |
 | **Workflow** | Workflow Note, Workflow Switches, Run Timer, Note, Clear Cache |
 
-> The table above groups nodes by **purpose**; in the node menu they are arranged under thirteen subcategories under `QG-tools` (Loaders / Text / Logic /
-> Display / Workflow / Mask / Image / Color / Tiling / Size / Loop / Latent / Video), which do not correspond one-to-one.
+> The table above groups nodes by **purpose**; in the node menu they are arranged under fourteen subcategories under `QG-tools` (Loaders / Text / Logic /
+> Display / Workflow / Mask / Image / Color / Tiling / Size / Loop / Latent / Video / Upscale), which do not correspond one-to-one.
 
 > Which nodes are **original to this plugin** and which are **ported from other plugins** (with the upstream node names and licenses): see
 > [NODE-ORIGINS.md](NODE-ORIGINS.md) for the complete source list; each node section also has a line under its heading.
@@ -214,14 +215,14 @@
 - When the pointer leaves, it automatically settles on the "Result" image — which side is the result is determined by the connections (B is usually the one derived from A)
 - A is passed through to the output unchanged, so this node can be inserted mid-flow without affecting downstream
 
-- **Current version**: v0.10.4 (supports Nodes 2.0 / Vue rendering)
-- **Nodes**: 99 (see the purpose-grouped table at the top for the complete list; not repeated here —
+- **Current version**: v0.10.5 (supports Nodes 2.0 / Vue rendering)
+- **Nodes**: 103 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
-- **Categories**: all under `QG-tools`, in thirteen subcategories
+- **Categories**: all under `QG-tools`, in fourteen subcategories
   `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
-  `Tiling` / `Size` / `Loop` / `Latent` / `Video`
+  `Tiling` / `Size` / `Loop` / `Latent` / `Video` / `Upscale`
   (shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 / 遮罩 / 图像 / 颜色 /
-  分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频)
+  分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分)
 - **Dependencies**: no extra pip packages. Only modules bundled with the ComfyUI runtime are used (torch / numpy / PIL / PyAV / folder_paths / comfy.*);
   `scipy` and `pymatting` are used only when available, with built-in fallbacks if missing, no errors.
 - **License**: [GPL-3.0-or-later](LICENSE)
@@ -255,15 +256,15 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.10.4  |  99 nodes loaded  |  11 categories
+  QG-tools v0.10.5  |  103 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
 
-No `pip install` is needed. All 99 nodes are under the `QG-tools` category
+No `pip install` is needed. All 103 nodes are under the `QG-tools` category
 (subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
-Tiling / Size / Loop / Latent / Video, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
-遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频);
+Tiling / Size / Loop / Latent / Video / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
+遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分);
 node titles follow the UI language (Chinese UI `添加水印`, English UI `Add Watermark`),
 and searching for English words such as `lora`, `crop`, `note`, `switch`, `timer`, `text`, `load`,
 `watermark`, `mask`, `size`, `compare` works too (see "Chinese and English search" below).
@@ -647,11 +648,11 @@ Image batch ──→ [Save Video] ──→ file path in the output folder
 
 ## Node Origins (Original / Ported)
 
-99 nodes = **93 original** (of which 54 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **6 ported**.
+103 nodes = **97 original** (of which 55 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **6 ported**.
 
 Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin.
 
-See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 99 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 103 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 <!-- QG-ORIGINS-LINK:END -->
 
 ---
@@ -2282,6 +2283,32 @@ The whole batch (multiple frames) shares **one** crop rectangle (the union of al
 
 ---
 
+## One-click BG Remove
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_BackgroundRemove`) · merged in from the author's own plugin QG-BGRemove v0.1.0 (GPL-3.0-or-later)
+<!-- QG-ORIGIN:END -->
+
+Generate a foreground mask and a transparent-background image in one node — no separate "load model → produce mask → merge alpha" chain.
+
+| Behavior | Description |
+|---|---|
+| Model dropdown | Lists weights from `models/background_removal`; only files recognized by the current ComfyUI core are shown (BiRefNet v1 and v2, including v2 lite) |
+| Model caching | Weights are cached by path, so consecutive images do not re-read hundreds of MB from disk |
+| Image input | 3- or 4-channel images are accepted; RGB is the first three channels and the generated mask becomes alpha |
+| Resolution | Square side length for inference (default 1024; 2048 for BiRefNet_HR); must be a multiple of 32 between 256 and 4096 |
+
+### Inputs / Outputs
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | Image / Model / Resolution | The model is a runtime dropdown; resolution is a socketless advanced widget |
+| Output | RGBA image / Mask | `rgba` is the original RGB plus the mask as alpha; `mask` is the foreground mask `[B, H, W]` |
+
+If no compatible weight is installed, the dropdown is empty — put a BiRefNet v1 or v2 weight (e.g. `birefnet_v2_dis5k_bf16.safetensors`) in `models/background_removal` first. Unlike **Remove BG by Mask**, which cuts an existing mask, this node generates the mask from the image directly.
+
+---
+
 ## Remove BG by Mask
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -2627,6 +2654,27 @@ Image 1024×768  →  target = width/height 1000×1000 + crop  →  1000×1000 (
 
 ---
 
+## Aspect Ratio Scale
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_AspectRatioScale`) · based on the usage of "LayerUtility: ImageScaleByAspectRatio V2" from ComfyUI_LayerStyle (GPL-3.0-or-later), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Pick the target aspect ratio first, then derive the canvas from an edge or a pixel budget. The original size and the final width/height are also output as values.
+
+```
+Image / mask → [Aspect Ratio Scale] → Image / Mask / Original Size / Width / Height
+                Ratio / Scale To Side / Scale To Length
+```
+
+- **Aspect ratio**: source ratio, a custom width/height ratio, or presets such as 1:1, 3:2, 4:3 and 16:9
+- **Scale to side**: `scale_to_length` can mean the longest side, shortest side, width, height, or total kilopixels; `None` keeps the source size and only applies the new ratio
+- **Fit**: letterbox (scale inside the canvas and pad with a background colour), crop (cover and centre-crop), or fill (stretch)
+- **Round to multiple**: snap the final width/height up to 8, 16, etc.; choose `None` to keep the exact size
+- Image and mask share one geometry and must have the same size; when only one is connected, the other is filled with black so the output ports stay valid
+
+---
+
 ## Batch Split
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -2703,6 +2751,49 @@ Finished: 2464×1632, seams gradient-blended, each tile's color pulled back to t
 - Default overlap is 128px; when stitching back, the overlapping bands are gradient-blended, so no hard seams are visible
 - The "Reference image" is the original image simply upscaled, for side-by-side comparison with the finished result
 - The report states whether "image too small, suggested target megapixels" was triggered
+
+---
+
+## Kandinsky SR2 Upscale
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_KandinskyUpscale`)
+<!-- QG-ORIGIN:END -->
+
+One-step generative super-resolution. The model and VAE are selected directly in dropdowns; no separate loader node is needed.
+
+```
+Image → [Kandinsky SR2 Upscale] → Image
+         Model / VAE / Scale Factor / Creativity
+```
+
+- **Scale factor**: 1x native enhancement without changing size; 2x/4x in a single pass; 8x/16x in two cascaded stages (second stage locked to creativity 1, long edge capped at 12288)
+- **Creativity**: 0–8; 0 is the most faithful, 4 is balanced, 8 adds the most detail and may invent some
+- **Model**: int8_convrot, official BF16 or packed v2 weights under `models/diffusion_models`; filenames must contain `kandinsky`, `imagesr` or `image_sr`
+- **VAE**: FLUX.1 `ae.safetensors` under `models/vae`
+- Weights are cached by path and precision, so the same model is read only once; no extra pip package is required
+
+The companion node "Kandinsky SR2 Masked Dual" rebuilds the masked region faithfully at low creativity and adds detail outside the mask at high creativity.
+
+---
+
+## Kandinsky SR2 Masked Dual
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_KandinskyMaskedDual`)
+<!-- QG-ORIGIN:END -->
+
+Uses low creativity inside the mask and high creativity outside it, then feather-blends the two results at the boundary.
+
+```
+Image + Mask → [Kandinsky SR2 Masked Dual] → Image
+               Model / VAE / Scale Factor / Base Creativity / Protect Creativity / Feather
+```
+
+- **Base creativity**: creativity outside the mask; higher values add more detail
+- **Protect creativity**: creativity inside the mask; lower values stay closer to the source
+- **Feather**: transition radius at the mask boundary, avoiding a visible seam between the two results
+- Other inputs (model, precision, VAE, scale factor, overlap, tile batch) behave the same as in Kandinsky SR2 Upscale
 
 ---
 
@@ -3321,7 +3412,7 @@ This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) fo
 
 Node extraction sources:
 
-Of the 99 nodes, **6 are ported** (renamed + translated + a few upstream bug fixes) and **93 are original** — of those, 60
+Of the 103 nodes, **6 are ported** (renamed + translated + a few upstream bug fixes) and **97 are original** — of those, 63
 were inspired by others' ideas but rewritten from scratch, 23 come from the author's own older plugins, and 10 were written from zero.
 The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
 referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names

@@ -21,7 +21,7 @@
  * 是否一致，漏一处就报错。
  */
 
-import { wantsChinese } from "./zh.mjs?v=202612061815";
+import { wantsChinese } from "./zh.mjs?v=202612110945";
 
 /** 子分类 → 中文菜单名。键必须跟后端 CATEGORY 的尾段逐字相同（含大小写）。 */
 export const CATEGORY_ZH = {
@@ -37,6 +37,8 @@ export const CATEGORY_ZH = {
     // 2026-12-06 新增：潜空间与视频各自成类。
     Latent: "潜空间",
     Video: "视频",
+    // 2026-12-10 新增：Kandinsky ImageSR 2.0 单步超分。
+    Upscale: "超分",
     // 2026-11-29 分类重排：分块 / 尺寸 / 循环各自成类，原 Inpaint 并入 Tiling。
     Tiling: "分块处理",
     Size: "尺寸",

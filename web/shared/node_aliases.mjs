@@ -369,6 +369,18 @@ export const NODE_ALIASES = {
     QG_SaveVideo: [
         "save video", "export video", "images to video", "frames to mp4", "保存视频", "导出视频", "帧转视频", "图像转视频", "qg",
     ],
+    QG_AspectRatioScale: [
+        "aspect ratio scale", "scale by aspect ratio", "image scale aspect ratio", "letterbox resize", "fit to aspect ratio", "resize to ratio", "按宽高比缩放", "宽高比缩放", "比例缩放", "letterbox", "qg",
+    ],
+    QG_KandinskyUpscale: [
+        "kandinsky", "kandinsky upscale", "imagesr", "sr2", "image super resolution", "超分", "放大", "图像超分", "kandinsky 超分", "生成式超分", "qg",
+    ],
+    QG_KandinskyMaskedDual: [
+        "kandinsky", "kandinsky masked", "imagesr", "sr2", "masked upscale", "dual creativity", "超分", "遮罩超分", "遮罩双创造力", "kandinsky 遮罩", "保护区域", "qg",
+    ],
+    QG_BackgroundRemove: [
+        "background removal", "bg remove", "one click cutout", "cutout", "alpha", "matting", "抠图", "去背景", "一键抠图", "背景移除", "qg",
+    ],
 };
 
 export const NODE_ALIAS_COUNT = Object.keys(NODE_ALIASES).length;

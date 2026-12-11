@@ -12,8 +12,8 @@
 //
 // 数据源：nodes/_qg_combo_legacy.py 的 LEGACY 表（Python 侧执行期兜底用的是同一张表）。
 
-import { wantsChinese } from "./zh.mjs?v=202612061815";
-import { chainCallback } from "./index.mjs?v=202612061815";
+import { wantsChinese } from "./zh.mjs?v=202612110945";
+import { chainCallback } from "./index.mjs?v=202612110945";
 
 export const COMBO_ZH = {
     QG_ImageScaleRange: {
@@ -556,6 +556,84 @@ export const COMBO_ZH = {
             "h264": "H.264",
             "mpeg4": "MPEG-4",
             "vp9": "VP9",
+        },
+    },
+    QG_AspectRatioScale: {
+        aspect_ratio: {
+            "original": "原始比例",
+            "custom": "自定义",
+            "1:1": "1:1",
+            "3:2": "3:2",
+            "4:3": "4:3",
+            "16:9": "16:9",
+            "2:3": "2:3",
+            "3:4": "3:4",
+            "9:16": "9:16",
+        },
+        fit: {
+            "letterbox": "等比留边",
+            "crop": "等比裁切",
+            "fill": "拉伸填满",
+        },
+        method: {
+            "lanczos": "Lanczos",
+            "bicubic": "双三次",
+            "hamming": "Hamming",
+            "bilinear": "双线性",
+            "box": "盒式",
+            "nearest": "邻近",
+        },
+        round_to_multiple: {
+            "None": "不取整",
+            "8": "8",
+            "16": "16",
+            "32": "32",
+            "64": "64",
+            "128": "128",
+            "256": "256",
+            "512": "512",
+        },
+        scale_to_side: {
+            "None": "保持原尺寸",
+            "longest": "最长边",
+            "shortest": "最短边",
+            "width": "宽",
+            "height": "高",
+            "total_pixel(kilo pixel)": "总像素（千像素）",
+        },
+    },
+    QG_KandinskyUpscale: {
+        precision: {
+            "auto": "自动",
+            "bfloat16": "BF16",
+            "float16": "FP16",
+        },
+        scale_factor: {
+            "1": "1 倍",
+            "2": "2 倍",
+            "4": "4 倍",
+            "8": "8 倍",
+            "16": "16 倍",
+        },
+        decode_mode: {
+            "fast_pixel_blend": "快速像素融合",
+            "fast_latent_blend": "快速潜空间融合",
+            "bf16_fused_pixel_blend": "BF16 融合像素融合",
+            "exact_stock_pixel_blend": "精确像素融合",
+        },
+    },
+    QG_KandinskyMaskedDual: {
+        precision: {
+            "auto": "自动",
+            "bfloat16": "BF16",
+            "float16": "FP16",
+        },
+        scale_factor: {
+            "1": "1 倍",
+            "2": "2 倍",
+            "4": "4 倍",
+            "8": "8 倍",
+            "16": "16 倍",
         },
     },
 };

@@ -5,7 +5,7 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**99 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**103 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
@@ -30,7 +30,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202612061815";
+import { chainCallback } from "./index.mjs?v=202612110945";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -233,6 +233,14 @@ export const SIZES = {
     QG_TextCondition: { w: 300, minW: 240, h: 220, minH: 160 },
     // 保存视频：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_SaveVideo: { w: 300, minW: 240, h: 250, minH: 180 },
+    // 按宽高比缩放：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_AspectRatioScale: { w: 210, minW: 180, h: 330, minH: 260 },
+    // Kandinsky SR2 超分：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_KandinskyUpscale: { w: 320, minW: 260, h: 300, minH: 220 },
+    // Kandinsky SR2 遮罩双创造力：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_KandinskyMaskedDual: { w: 320, minW: 260, h: 320, minH: 240 },
+    // 一键抠图：2026-12-10 实测 computeSize()=210x102。
+    QG_BackgroundRemove: { w: 270, minW: 220, h: 102, minH: 60 },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */
