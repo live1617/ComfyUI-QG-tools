@@ -6,7 +6,7 @@
 
 ## 节点来源（原创 / 搬运）
 
-103 个节点 = **97 原创**（其中 55 个参考上游思路重写、23 个搬自作者自有插件） + **6 搬运**。
+104 个节点 = **98 原创**（其中 55 个参考上游思路重写、23 个搬自作者自有插件） + **6 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**
 
@@ -116,6 +116,7 @@
 | `QG_KandinskyUpscale` | Kandinsky SR2 超分 | 原创 | 本插件自己写；用户自有插件 QG-KandinskySR2 v0.1.0 合并进本包。原插件全部 Python 源码由用户独立编写（见其 SOURCE-NOTES.md），算法原理参考 Kandinsky-ImageSR-2.0 公开模型规格、diffusers 算子语义与 ComfyUI 原生 API，未复制第三方代码。合并时保留 qg_ksr2/ 五模块子包（constants/network/checkpoint/engine/nodes）与全部算法/数值契约不变，仅按本包规范把节点 widget 标识由中文改为英文、分类归入 QG-tools/Upscale、display_name 改英文并补中文别名与汉化词条。依赖 ComfyUI 原生接口与可选 comfy-kitchen（缺失自动降级），需外部权重：Kandinsky ImageSR 2.0（models/diffusion_models）+ FLUX ae.safetensors（models/vae），本机无权重故只做静态验证。 |
 | `QG_KandinskyMaskedDual` | Kandinsky SR2 遮罩双创造力 | 原创 | 本插件自己写；用户自有插件 QG-KandinskySR2 v0.1.0 合并进本包。原插件全部 Python 源码由用户独立编写（见其 SOURCE-NOTES.md），算法原理参考 Kandinsky-ImageSR-2.0 公开模型规格、diffusers 算子语义与 ComfyUI 原生 API，未复制第三方代码。合并时保留 qg_ksr2/ 五模块子包与全部算法/数值契约不变，仅按本包规范把节点 widget 标识由中文改为英文、分类归入 QG-tools/Upscale、display_name 改英文并补中文别名与汉化词条。遮罩内低创造力忠实重建、遮罩外高创造力补细节，边界羽化融合。依赖 ComfyUI 原生接口与可选 comfy-kitchen（缺失自动降级），需外部权重：Kandinsky ImageSR 2.0 + FLUX ae.safetensors，本机无权重故只做静态验证。 |
 | `QG_BackgroundRemove` | 一键抠图 | 原创 | 本插件自己写；自写。用户自有插件 QG-BGRemove v0.1.0（2026-12-10）合并进本包：单节点包装 ComfyUI 内核 comfy.bg_removal_model，英文标识/英文报错，模型下拉只列当前内核真正支持的 BiRefNet v1 权重（上游 README 写的 v2 键在本机内核无识别分支，列进下拉会导致可选但加载失败）。算法逻辑保留原包。 |
+| `QG_IdeogramMagicPrompt` | Ideogram 魔法提示词 | 原创 | 本插件自己写；自写。用户自有插件 ComfyUI-QG-IdeogramPrompt v2.0.0（2026-12-13）合并进本包：把核心 Ideogram46MagicPrompt 与 magic prompt LoRA loader 合并成单节点，节点内固定模型强度 0 / CLIP 强度 1 叠加 LoRA，直接产出 Ideogram 4.6 JSON caption。提示词编排 / JSON 提取 / 宽高比 / 参考图预处理 / caption 组装 / LoRA 与 patcher 缓存均独立重写，不委托核心节点、不调 utils.json_util（逻辑相似度实测 0.031）。仅三段 MAGIC_PROMPT_* 系统提示词与两组键顺序按 LoRA 训练数据契约逐字保留（来自 ComfyUI 核心 nodes_ideogram4.py，GPL），满足 GPL 兼容。本包改造：node id QGIdeogramMagicPrompt→QG_IdeogramMagicPrompt（该独立插件从未装进主环境、用户工作流无引用，无断链风险）、英文标识/报错/tooltip、分类 text→QG-tools/Text、comfy_entrypoint→模块级双字典。 |
 | `QG_FreeMemory` | 释放显存 | 搬运 | ComfyUI-AusBoss（MIT）「Free Memory 🆎」 |
 | `QG_LoraLoader` | LoRA 加载器 | 搬运 | ComfyUI-AusBoss（MIT）「LoRA Loader 🆎」 |
 | `QG_WorkflowNote` | 工作流说明卡 | 搬运 | ComfyUI-AusBoss（MIT）「Workflow Note 🆎」 |

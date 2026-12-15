@@ -381,6 +381,9 @@ export const NODE_ALIASES = {
     QG_BackgroundRemove: [
         "background removal", "bg remove", "one click cutout", "cutout", "alpha", "matting", "抠图", "去背景", "一键抠图", "背景移除", "qg",
     ],
+    QG_IdeogramMagicPrompt: [
+        "ideogram", "ideogram 4.6", "magic prompt", "lora", "caption", "json", "prompt expand", "text encoder", "qwen3 vl", "qlora", "ideogram 提示词", "魔法提示词", "扩写", "字幕", "提示词", "qg",
+    ],
 };
 
 export const NODE_ALIAS_COUNT = Object.keys(NODE_ALIASES).length;

@@ -7,8 +7,8 @@
     "ported": "搬运 —— 整段照抄上游代码，只改类名 / 节点 ID / 分类 / 显示名 / 中文文案，逻辑一行没动"
   },
   "counts": {
-    "total": 103,
-    "original": 97,
+    "total": 104,
+    "original": 98,
     "ported": 6
   },
   "upstreams": {
@@ -1412,6 +1412,14 @@
       "origin": "original",
       "upstream": null,
       "note": "自写。用户自有插件 QG-BGRemove v0.1.0（2026-12-10）合并进本包：单节点包装 ComfyUI 内核 comfy.bg_removal_model，英文标识/英文报错，模型下拉只列当前内核真正支持的 BiRefNet v1 权重（上游 README 写的 v2 键在本机内核无识别分支，列进下拉会导致可选但加载失败）。算法逻辑保留原包。"
+    },
+    {
+      "id": "QG_IdeogramMagicPrompt",
+      "display": "Ideogram 魔法提示词",
+      "file": "nodes/qg_ideogram_prompt.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写。用户自有插件 ComfyUI-QG-IdeogramPrompt v2.0.0（2026-12-13）合并进本包：把核心 Ideogram46MagicPrompt 与 magic prompt LoRA loader 合并成单节点，节点内固定模型强度 0 / CLIP 强度 1 叠加 LoRA，直接产出 Ideogram 4.6 JSON caption。提示词编排 / JSON 提取 / 宽高比 / 参考图预处理 / caption 组装 / LoRA 与 patcher 缓存均独立重写，不委托核心节点、不调 utils.json_util（逻辑相似度实测 0.031）。仅三段 MAGIC_PROMPT_* 系统提示词与两组键顺序按 LoRA 训练数据契约逐字保留（来自 ComfyUI 核心 nodes_ideogram4.py，GPL），满足 GPL 兼容。本包改造：node id QGIdeogramMagicPrompt→QG_IdeogramMagicPrompt（该独立插件从未装进主环境、用户工作流无引用，无断链风险）、英文标识/报错/tooltip、分类 text→QG-tools/Text、comfy_entrypoint→模块级双字典。"
     }
   ],
   "sections": [
@@ -2016,6 +2024,12 @@
       "anchor": "## 一键抠图",
       "nodes": [
         "QG_BackgroundRemove"
+      ]
+    },
+    {
+      "anchor": "## Ideogram 魔法提示词",
+      "nodes": [
+        "QG_IdeogramMagicPrompt"
       ]
     }
   ]

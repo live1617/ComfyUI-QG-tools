@@ -4797,5 +4797,61 @@ export const ZH_NODE_DEFS =   {
           "tooltip": "前景遮罩 [B,H,W]，数值范围 0~1。"
         }
       }
+    },
+    "QG_IdeogramMagicPrompt": {
+      "display_name": "Ideogram 魔法提示词",
+      "description": "一个节点完成 Ideogram 4.6 的 magic prompt：内部把所选 LoRA 以固定强度叠到文本编码器（只动 CLIP，不改模型），再把短提示词扩写成 Ideogram 4.6 能直接读的紧凑 JSON caption。不接图走文生图两段扩写，接了图则按参考图比例生成编辑指令。",
+      "inputs": {
+        "clip": {
+          "name": "文本编码器",
+          "tooltip": "基础 Qwen3-VL 文本编码器；LoRA 只在节点内部临时叠加，不影响下游编码。"
+        },
+        "lora_name": {
+          "name": "LoRA 权重",
+          "tooltip": "Ideogram 4.6 magic prompt LoRA 权重文件；名字含 ideogram/magic/prompt 的会排在前面。"
+        },
+        "prompt": {
+          "name": "提示词",
+          "tooltip": "要扩写成结构化 caption 的短提示词。"
+        },
+        "width": {
+          "name": "宽度",
+          "tooltip": "输出宽度（像素）；文生图模式下用来算宽高比。"
+        },
+        "height": {
+          "name": "高度",
+          "tooltip": "输出高度（像素）；文生图模式下用来算宽高比。"
+        },
+        "seed": {
+          "name": "种子",
+          "tooltip": "文本编码器的采样种子。"
+        },
+        "max_length": {
+          "name": "最大长度",
+          "tooltip": "最多生成多少个 token。"
+        },
+        "temperature": {
+          "name": "温度",
+          "tooltip": "采样温度；0 用贪心解码。"
+        },
+        "top_k": {
+          "name": "Top-K",
+          "tooltip": "Top-K 采样截断。"
+        },
+        "top_p": {
+          "name": "Top-P",
+          "tooltip": "核采样（top-p）截断。"
+        },
+        "images": {
+          "name": "参考图",
+          "tooltip": "参考图，第一张为被编辑图；不接则走文生图 caption。"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "Caption",
+          "tooltip": "Ideogram 4.6 可直接读取的紧凑 JSON caption。"
+        }
+      }
     }
   };

@@ -13,9 +13,9 @@
 
 ---
 
-> 🎉 **Continuously updated** — 103 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 104 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
-> A ComfyUI custom node pack, currently containing 103 nodes:
+> A ComfyUI custom node pack, currently containing 104 nodes:
 
 ---
 
@@ -27,7 +27,7 @@
 | **Images** | Image Scale, Image Fit Resize, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Upscale Stitch, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
 | **Upscale** | Kandinsky SR2 Upscale, Kandinsky SR2 Masked Dual |
 | **Colors** | Color Picker, Dual Color Picker, Color Convert, Custom Color, Dominant Color |
-| **Text** | Prompt Line, Text, String Constant, String Constant Multiline, Text Concat, Text Replace, Text Split, String Select, Load Document |
+| **Text** | Prompt Line, Ideogram Magic Prompt, Text, String Constant, String Constant Multiline, Text Concat, Text Replace, Text Split, String Select, Load Document |
 | **Logic** | Any Switch, Display Any, Route Blocker, If / Else, Exists, String Switch, Boolean Toggle, Bool To Int, Batch Count, For Loop Start, For Loop End, Text Condition |
 | **Numbers** | Number, Number Slider, Math Expression, Dual Math Expression, Long / Short Sides, Seed, Size Selector, Empty Latent Resolution, Image or Latent Size, Ratio Resolution, Free Memory, Latent Scale, Latent Crop |
 | **Video** | Save Video |
@@ -215,7 +215,7 @@
 - When the pointer leaves, it automatically settles on the "Result" image — which side is the result is determined by the connections (B is usually the one derived from A)
 - A is passed through to the output unchanged, so this node can be inserted mid-flow without affecting downstream
 
-- **Current version**: v0.10.5 (supports Nodes 2.0 / Vue rendering)
+- **Current version**: v0.10.6 (supports Nodes 2.0 / Vue rendering)
 - **Nodes**: 103 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in fourteen subcategories
@@ -256,12 +256,12 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.10.5  |  103 nodes loaded  |  14 categories
+  QG-tools v0.10.6  |  104 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
 
-No `pip install` is needed. All 103 nodes are under the `QG-tools` category
+No `pip install` is needed. All 104 nodes are under the `QG-tools` category
 (subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
 Tiling / Size / Loop / Latent / Video / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
 遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分);
@@ -648,11 +648,11 @@ Image batch ──→ [Save Video] ──→ file path in the output folder
 
 ## Node Origins (Original / Ported)
 
-103 nodes = **97 original** (of which 55 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **6 ported**.
+104 nodes = **98 original** (of which 55 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **6 ported**.
 
 Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin.
 
-See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 103 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 104 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 <!-- QG-ORIGINS-LINK:END -->
 
 ---
@@ -1205,6 +1205,28 @@ Once a file is selected, the node contains a scrollable preview area:
 The scan skips directories like `.git`, `__pycache__`, `node_modules`, `venv`, `models`, `custom_nodes`, `web`,
 `output`, to avoid listing all the READMEs bundled with dependencies. When there are no documents at all, the dropdown only has
 `<no document>`, and the node prompts you to put a file in place and click Refresh.
+
+---
+
+## Ideogram Magic Prompt
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_IdeogramMagicPrompt`)
+<!-- QG-ORIGIN:END -->
+
+- One node replaces the "magic prompt LoRA loader + Ideogram 4.6 Magic Prompt" pair: it internally applies the LoRA at model strength 0 / CLIP strength 1 to the text encoder and directly outputs a JSON caption readable by Ideogram 4.6
+- **The original CLIP is never modified** — the LoRA is applied only temporarily inside the node; downstream still encodes the caption with the unmodified encoder, so no strength leaks into the actual generation
+- Two paths: **no image connected** goes text-to-image (first expands the short prompt into a brief, then assembles the caption); **reference image connected** goes the editing route (JSON generated to the reference's aspect ratio, first image is the one being edited)
+- The LoRA dropdown lists only weights in `models/loras/`; names containing ideogram / magic / prompt are sorted first; with no magic prompt weight installed the dropdown is empty — put one there first
+- Each LoRA weight is read from disk only once and each encoder+LoRA combination patched only once, so repeated seed changes don't keep reloading the 8B text encoder
+- Output is a compact JSON string (Chinese not escaped), ready for the Ideogram 4.6 text encoding chain
+
+```text
+CLIP + LoRA weight + prompt → Ideogram Magic Prompt → JSON caption (→ Ideogram 4.6 encoding)
+```
+
+- Division of labour with "LoRA Loader / LoRA Switch Stack": those two permanently apply LoRA to the model; this one borrows the LoRA only internally to generate the prompt and leaves your model untouched
+- This node needs the matching magic prompt LoRA weight (same one used by ComfyUI core's Ideogram 4.6 workflows); without the weight it's just an empty dropdown
 
 ---
 
@@ -3412,7 +3434,7 @@ This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) fo
 
 Node extraction sources:
 
-Of the 103 nodes, **6 are ported** (renamed + translated + a few upstream bug fixes) and **97 are original** — of those, 63
+Of the 104 nodes, **6 are ported** (renamed + translated + a few upstream bug fixes) and **98 are original** — of those, 65
 were inspired by others' ideas but rewritten from scratch, 23 come from the author's own older plugins, and 10 were written from zero.
 The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
 referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names
