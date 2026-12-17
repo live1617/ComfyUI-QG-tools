@@ -6,7 +6,7 @@
 
 ## 节点来源（原创 / 搬运）
 
-104 个节点 = **98 原创**（其中 55 个参考上游思路重写、23 个搬自作者自有插件） + **6 搬运**。
+106 个节点 = **100 原创**（其中 55 个参考上游思路重写、23 个搬自作者自有插件） + **6 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**
 
@@ -117,6 +117,8 @@
 | `QG_KandinskyMaskedDual` | Kandinsky SR2 遮罩双创造力 | 原创 | 本插件自己写；用户自有插件 QG-KandinskySR2 v0.1.0 合并进本包。原插件全部 Python 源码由用户独立编写（见其 SOURCE-NOTES.md），算法原理参考 Kandinsky-ImageSR-2.0 公开模型规格、diffusers 算子语义与 ComfyUI 原生 API，未复制第三方代码。合并时保留 qg_ksr2/ 五模块子包与全部算法/数值契约不变，仅按本包规范把节点 widget 标识由中文改为英文、分类归入 QG-tools/Upscale、display_name 改英文并补中文别名与汉化词条。遮罩内低创造力忠实重建、遮罩外高创造力补细节，边界羽化融合。依赖 ComfyUI 原生接口与可选 comfy-kitchen（缺失自动降级），需外部权重：Kandinsky ImageSR 2.0 + FLUX ae.safetensors，本机无权重故只做静态验证。 |
 | `QG_BackgroundRemove` | 一键抠图 | 原创 | 本插件自己写；自写。用户自有插件 QG-BGRemove v0.1.0（2026-12-10）合并进本包：单节点包装 ComfyUI 内核 comfy.bg_removal_model，英文标识/英文报错，模型下拉只列当前内核真正支持的 BiRefNet v1 权重（上游 README 写的 v2 键在本机内核无识别分支，列进下拉会导致可选但加载失败）。算法逻辑保留原包。 |
 | `QG_IdeogramMagicPrompt` | Ideogram 魔法提示词 | 原创 | 本插件自己写；自写。用户自有插件 ComfyUI-QG-IdeogramPrompt v2.0.0（2026-12-13）合并进本包：把核心 Ideogram46MagicPrompt 与 magic prompt LoRA loader 合并成单节点，节点内固定模型强度 0 / CLIP 强度 1 叠加 LoRA，直接产出 Ideogram 4.6 JSON caption。提示词编排 / JSON 提取 / 宽高比 / 参考图预处理 / caption 组装 / LoRA 与 patcher 缓存均独立重写，不委托核心节点、不调 utils.json_util（逻辑相似度实测 0.031）。仅三段 MAGIC_PROMPT_* 系统提示词与两组键顺序按 LoRA 训练数据契约逐字保留（来自 ComfyUI 核心 nodes_ideogram4.py，GPL），满足 GPL 兼容。本包改造：node id QGIdeogramMagicPrompt→QG_IdeogramMagicPrompt（该独立插件从未装进主环境、用户工作流无引用，无断链风险）、英文标识/报错/tooltip、分类 text→QG-tools/Text、comfy_entrypoint→模块级双字典。 |
+| `QG_ColorMatchExact` | 颜色匹配（精确） | 原创 | 本插件自己写；自写。2026-12-17 应用户要求补齐本包颜色匹配系列缺失的「精确」能力：当参考图与目标图是同一主体、只是换了颜色或光线时，把参考图颜色几乎逐像素还原上去。算法分三段：① 多尺度亮度光流对齐（Lucas-Kanade 迭代 + 鲁棒 IRLS 仿射剔外点，对齐失败或收益不足自动跳过）；② 邻域协方差求逐像素 3×3 颜色变换场并平滑上采样后作用原图；③ 二值遮罩统计 + 高斯羽化合成，correction 在全图扩展不被 crop 边界截断。借鉴的是同类产品的公开算法思路，代码结构 / 命名 / 参数化 / 注释全部自写，未复制其文件；wavelet 平滑以自写 3×3 二项式核 + dilation 等价实现，去除 comfy.ldm.seedvr.color_fix 私有依赖。数值等价自检 11/11 通过（同构图完全一致，轻微错位帧差值 <0.3%）。英文 tooltip / 报错，分类 QG-tools/Image。 |
+| `QG_ResizeImageMask` | 调整图像/遮罩大小 | 原创 | 本插件自己写；自写等价实现。2026-12-16 参照本机 ComfyUI 0.48.2 内置节点 ResizeImageMaskNode（comfy_extras/nodes_post_processing.py）的行为独立实现，代码结构 / 命名 / 分派方式全部自写，未复制源文件。等价范围：10 种缩放模式及各自默认参数 / 取值 / 几何取整、image(NHWC)/mask(NHW) 双类型跟随（MatchType 模板输入输出）、中心裁剪相位、common_upscale 重采样、各提前返回分支。重采样统一委托 comfy.utils.common_upscale（与内置同一底层函数）保证像素级一致；本文件只做几何规划与张量维度搬运。数值等价自检 264 项 + 极端边界 285 项全过，真机端到端 3/3 通过。node_id 加 QG_ 前缀、category 归 QG-tools/Image、tooltip/description 英文化（本包硬约束），下拉值沿用内置英文字符串。 |
 | `QG_FreeMemory` | 释放显存 | 搬运 | ComfyUI-AusBoss（MIT）「Free Memory 🆎」 |
 | `QG_LoraLoader` | LoRA 加载器 | 搬运 | ComfyUI-AusBoss（MIT）「LoRA Loader 🆎」 |
 | `QG_WorkflowNote` | 工作流说明卡 | 搬运 | ComfyUI-AusBoss（MIT）「Workflow Note 🆎」 |

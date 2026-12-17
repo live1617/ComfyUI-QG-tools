@@ -8,7 +8,7 @@
 
 - 本插件：ComfyUI-QG-tools · GPL-3.0-or-later · https://github.com/live1617/ComfyUI-QG-tools
 - 依据：`ORIGINS.json`（更新于 2026-11-25）
-- 规模：104 个节点 = **6 个搬运** + **98 个原创**
+- 规模：106 个节点 = **6 个搬运** + **100 个原创**
 
 ## 口径
 
@@ -142,7 +142,7 @@
 
 ## 完全原创（无上游参考）
 
-20 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_SaveVideo`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`。
+22 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_SaveVideo`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`。
 
 另有 23 个节点合并自作者自己的插件（`QG_RemoveBGByMask`、`QG_MaskBlend`、`QG_MaskAnalysis`、`QG_MaskDetect`、`QG_RunTimer`、`QG_AddWatermark`、`QG_EmptyLatentResolution`、`QG_ImageScale`、`QG_RatioResolution`、`QG_MDReader`、`QG_TripleLoader`、`QG_PromptLine`、`QG_ImageNormalize`、`QG_Note`、`QG_ColorPicker`、`QG_DualColorPicker`、`QG_ColorConvert`、`QG_CustomColor`、`QG_DominantColor`、`QG_ImageBatchBuilder`、`QG_ImageComposite`、`QG_MaskOrderFilter`、`QG_ImageMaskPreview`），版权同属作者。
 

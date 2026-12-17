@@ -1,6 +1,6 @@
-import { clamp, finiteNumber } from "../shared/video_preview.mjs?v=202612152008";
+import { clamp, finiteNumber } from "../shared/video_preview.mjs?v=202612171602";
 
-export { responsivePreviewHeight } from "../shared/video_preview.mjs?v=202612152008";
+export { responsivePreviewHeight } from "../shared/video_preview.mjs?v=202612171602";
 
 export const MIN_TRIM_SECONDS = 0.1;
 

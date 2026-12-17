@@ -384,6 +384,12 @@ export const NODE_ALIASES = {
     QG_IdeogramMagicPrompt: [
         "ideogram", "ideogram 4.6", "magic prompt", "lora", "caption", "json", "prompt expand", "text encoder", "qwen3 vl", "qlora", "ideogram 提示词", "魔法提示词", "扩写", "字幕", "提示词", "qg",
     ],
+    QG_ColorMatchExact: [
+        "color match", "colour match", "precise color match", "exact color match", "local color match", "color fit", "optical flow color", "reference color", "recolor", "颜色匹配", "精确匹配", "局部匹配", "追色", "换色", "取色", "qg",
+    ],
+    QG_ResizeImageMask: [
+        "resize", "resize image", "resize mask", "scale", "scale image", "scale mask", "image resize", "change size", "dimensions", "shrink", "enlarge", "调整大小", "缩放图像", "缩放遮罩", "图像缩放", "尺寸", "qg",
+    ],
 };
 
 export const NODE_ALIAS_COUNT = Object.keys(NODE_ALIASES).length;

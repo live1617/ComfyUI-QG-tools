@@ -320,6 +320,16 @@ LEGACY = {
             "gray": "平灰（给重绘）",
         },
     },
+    "QG_ResizeImageMask": {
+        # 与内置同名节点等价：五个插值值是内置英文 key，中文标签取本包统一口径。
+        "scale_method": {
+            "nearest-exact": "邻近-精确",
+            "bilinear": "双线性插值",
+            "area": "区域",
+            "bicubic": "双三次插值",
+            "lanczos": "Lanczos",
+        },
+    },
     "QG_ImageScale": {
         # 例外：源包这五个下拉的值**本来就是中文**，这一轮才换成英文 key，
         # 所以这里的方向真的是「老中文值 → 英文值」，不只是显示名。

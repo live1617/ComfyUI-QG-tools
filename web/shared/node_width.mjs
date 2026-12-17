@@ -5,7 +5,7 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**104 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**106 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
@@ -30,7 +30,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202612152008";
+import { chainCallback } from "./index.mjs?v=202612171602";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -243,6 +243,10 @@ export const SIZES = {
     QG_BackgroundRemove: { w: 270, minW: 220, h: 102, minH: 60 },
     // Ideogram 魔法提示词：h 由 tools/_probe_sizes_vs_table.cjs 实测回填（computeSize 210x336，13 槽 / 8 控件）。
     QG_IdeogramMagicPrompt: { w: 320, minW: 280, h: 336, minH: 200 },
+    // 颜色匹配（精确）：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_ColorMatchExact: { w: 320, minW: 280, h: 190, minH: 120 },
+    // 调整图像/遮罩大小：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    QG_ResizeImageMask: { w: 340, minW: 300, h: 154, minH: 120 },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */

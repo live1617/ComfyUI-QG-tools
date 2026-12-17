@@ -12,8 +12,8 @@
 //
 // 数据源：nodes/_qg_combo_legacy.py 的 LEGACY 表（Python 侧执行期兜底用的是同一张表）。
 
-import { wantsChinese } from "./zh.mjs?v=202612152008";
-import { chainCallback } from "./index.mjs?v=202612152008";
+import { wantsChinese } from "./zh.mjs?v=202612171602";
+import { chainCallback } from "./index.mjs?v=202612171602";
 
 export const COMBO_ZH = {
     QG_ImageScaleRange: {
@@ -273,6 +273,15 @@ export const COMBO_ZH = {
             "edge": "拉伸边缘",
             "source": "从原图填",
             "gray": "平灰（给重绘）",
+        },
+    },
+    QG_ResizeImageMask: {
+        scale_method: {
+            "nearest-exact": "邻近-精确",
+            "bilinear": "双线性插值",
+            "area": "区域",
+            "bicubic": "双三次插值",
+            "lanczos": "Lanczos",
         },
     },
     QG_ImageScale: {
