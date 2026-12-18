@@ -35,6 +35,7 @@ CASCADE_PLANS: dict[int, tuple[tuple[int, int | None], ...]] = {
 MAX_OUTPUT_EDGE = 12288  # 级联输出长边上限，防止超大图占满内存/显存
 
 VAE_SCALE = 0.3611          # 只乘缩放，不做 shift（权重 vae_shift_factor=0.0）
+VAE_SPACIAL_COMPRESSION = 8  # VAE 空间下采样倍率（latent 边长 = 像素边长 / 8）
 LAYER_NORM_EPS = 1e-5
 RMS_NORM_EPS = float(torch.finfo(torch.float32).eps)
 ROPE_BASE = 10000.0

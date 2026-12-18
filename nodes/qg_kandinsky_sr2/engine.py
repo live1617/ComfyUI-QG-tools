@@ -22,9 +22,14 @@ from .checkpoint import LoadedDenoiser
 from .constants import (CASCADE_PLANS, CREATIVITY_LADDER,
                         DEFAULT_CREATIVITY_INDEX, DECODE_MODE_ALIASES,
                         DECODE_MODES, MAX_OUTPUT_EDGE, NATIVE_X1_ROWS,
-                        SUPPORTED_FACTORS, VAE_SCALE)
+                        SUPPORTED_FACTORS, VAE_SCALE, VAE_SPACIAL_COMPRESSION)
+from .fast_vae import FastVAE
 
 log = logging.getLogger("QGKandinskySR2")
+
+# latent 域拼接一次解码整图的面积上限（像素）。超过则回退像素域逐块拼接，
+# 避免整图 latent 与解码结果同时占显存导致 OOM。16G 卡上 4096² 可安全容纳。
+LATENT_STITCH_MAX_AREA = 4096 * 4096
 
 
 def cascade_output_size(width: int, height: int, factor: int) -> tuple[int, int]:
@@ -108,6 +113,55 @@ def _as_bchw(images: torch.Tensor) -> torch.Tensor:
     return images[..., :3].permute(0, 3, 1, 2).contiguous().float().cpu().clamp(0, 1)
 
 
+def _resolve_mode(decode_mode: str) -> tuple[str, str | None]:
+    """把公开模式名归一到 (拼接域, decode 精度)。
+
+    - pixel + None：快速 VAE + 像素域羽化（默认）
+    - pixel + bf16：快速 VAE + bf16 强制解码
+    - latent + None：快速 VAE + latent 域羽化（只解码一次整图，最快）
+    - stock：标准 VAE encode/decode + 像素域羽化（基准/回退）
+    """
+    mode = DECODE_MODE_ALIASES.get(decode_mode, decode_mode)
+    if mode not in DECODE_MODES:
+        raise ValueError(f"不支持的解码模式：{decode_mode}")
+    if mode == "exact_stock_pixel_blend":
+        return "stock", None
+    if mode == "bf16_fused_pixel_blend":
+        return "pixel", "bf16"
+    if mode == "fast_latent_blend":
+        return "latent", None
+    return "pixel", None
+
+
+def _prepare_models(loaded: LoadedDenoiser, vae, fast: FastVAE | None) -> None:
+    """DiT 与 VAE 一次驻留 GPU，避免标准包装在每块上反复 load_models_gpu。
+
+    fast 不可用时按旧逻辑只加载 DiT（VAE 由标准 encode/decode 自行管理）。
+    """
+    if fast is not None and fast.usable and getattr(vae, "patcher", None) is not None:
+        try:
+            comfy.model_management.load_models_gpu([loaded.patcher, vae.patcher])
+            return
+        except Exception as exc:  # 双模型驻留失败 -> 退回仅 DiT，保证可用
+            log.warning("DiT+VAE 联合驻留失败，退回仅加载 DiT：%s", exc)
+    comfy.model_management.load_models_gpu([loaded.patcher])
+
+
+def _fast_encode(fast: FastVAE | None, vae, crop_bchw: torch.Tensor) -> torch.Tensor:
+    """编码一个 BCHW 分块，返回 raw latent（float32）。fast 优先，stock 回退。"""
+    if fast is not None and fast.usable:
+        return fast.encode_tile(crop_bchw)
+    return vae.encode(crop_bchw.movedim(1, -1).contiguous())
+
+
+def _fast_decode(fast: FastVAE | None, vae, raw_latent: torch.Tensor) -> torch.Tensor:
+    """解码 latent，返回 BHWC [1,H,W,3]。fast 直调 first_stage_model，stock 走包装。"""
+    if fast is not None and fast.usable:
+        # decode_tile 返回 BCHW [1,3,H,W]，统一成 BHWC 供拼接逻辑消费。
+        return fast.decode_tile(raw_latent).movedim(1, -1)
+    return vae.decode(raw_latent)
+
+
 def _plan(images: torch.Tensor, low_tile: int, stride: int):
     """为整批图像生成分块计划。"""
     b, h, w = images.shape[0], images.shape[1], images.shape[2]
@@ -125,7 +179,8 @@ def _plan(images: torch.Tensor, low_tile: int, stride: int):
 
 
 def _encode(vae, image_bchw: torch.Tensor, plan: dict, low_tile: int,
-            full_tile: int, progress: comfy.utils.ProgressBar) -> list[torch.Tensor]:
+            full_tile: int, progress: comfy.utils.ProgressBar,
+            fast: FastVAE | None = None) -> list[torch.Tensor]:
     """阶段一：把一张图的所有分块编码成 scaled latent，全部落在 CPU。"""
     pad_h, pad_w = plan["pad"]
     padded = image_bchw
@@ -140,7 +195,7 @@ def _encode(vae, image_bchw: torch.Tensor, plan: dict, low_tile: int,
                 if low_tile != full_tile:
                     crop = F.interpolate(crop, size=(full_tile, full_tile),
                                          mode="bicubic", align_corners=False).clamp(0, 1)
-                raw = vae.encode(crop.movedim(1, -1).contiguous())
+                raw = _fast_encode(fast, vae, crop)
                 result.append((raw.float() * VAE_SCALE).cpu())
                 progress.update(1)
     return result
@@ -178,7 +233,8 @@ def _denoise(loaded: LoadedDenoiser, latents: list[torch.Tensor], timestep: floa
 
 
 def _decode_stitch(vae, corrected: list[torch.Tensor], plan: dict, factor: int,
-                   full_tile: int, progress: comfy.utils.ProgressBar) -> torch.Tensor:
+                   full_tile: int, progress: comfy.utils.ProgressBar,
+                   fast: FastVAE | None = None) -> torch.Tensor:
     """阶段三：逐块解码，在像素域用 Hann 窗羽化拼接为 [3,H,W]。"""
     h, w = plan["orig"]
     out_h, out_w = h * factor, w * factor
@@ -192,7 +248,7 @@ def _decode_stitch(vae, corrected: list[torch.Tensor], plan: dict, factor: int,
             comfy.model_management.throw_exception_if_processing_interrupted()
             r, c = divmod(idx, cols)
             raw = (item / VAE_SCALE).to(device=vae.device, dtype=vae.vae_dtype)
-            decoded = vae.decode(raw)  # [1, H, W, 3]
+            decoded = _fast_decode(fast, vae, raw)  # [1, H, W, 3]
             rgb = decoded.float().cpu().clamp(0, 1)
             if rgb.ndim == 4 and rgb.shape[-1] == 3:
                 pass  # 已是 BHWC
@@ -227,6 +283,59 @@ def _decode_stitch(vae, corrected: list[torch.Tensor], plan: dict, factor: int,
     return accumulator.clamp_(0, 1)[0]
 
 
+def _decode_stitch_latent(vae, corrected: list[torch.Tensor], plan: dict,
+                          factor: int, lat_tile: int,
+                          progress: comfy.utils.ProgressBar,
+                          fast: FastVAE | None) -> torch.Tensor:
+    """fast_latent_blend：先在 latent 域羽化拼接成整图，只 decode 一次。
+
+    相比逐块 decode，VAE 只跑一次整图，块数多时提速明显；代价是需要一次性
+    容纳整张 latent 与其解码结果。超大输出（8x/16x 级联）由调用方回退到
+    像素域拼接，避免显存峰值过高。
+    """
+    h, w = plan["orig"]
+    out_h, out_w = h * factor, w * factor
+    cols = len(plan["lefts"])
+    rows = len(plan["tops"])
+    channels = corrected[0].shape[1]
+    lat_h, lat_w = out_h // VAE_SPACIAL_COMPRESSION, out_w // VAE_SPACIAL_COMPRESSION
+
+    accumulator = torch.zeros(1, channels, lat_h, lat_w, dtype=torch.float32)
+    weights = torch.zeros(1, 1, lat_h, lat_w, dtype=torch.float32)
+
+    with torch.inference_mode():
+        for idx, item in enumerate(corrected):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            r, c = divmod(idx, cols)
+            lt, lf = lat_tile, lat_tile
+            top = plan["tops"][r] * factor // VAE_SPACIAL_COMPRESSION
+            left = plan["lefts"][c] * factor // VAE_SPACIAL_COMPRESSION
+            cy0, cy1 = max(0, top), min(lat_h, top + lt)
+            cx0, cx1 = max(0, left), min(lat_w, left + lf)
+            if cy1 <= cy0 or cx1 <= cx0:
+                progress.update(1)
+                continue
+            sy0, sx0 = cy0 - top, cx0 - left
+            crop = item[:, :, sy0:sy0 + (cy1 - cy0), sx0:sx0 + (cx1 - cx0)]
+            win2 = _window2d(lt, lf, r == 0, r == rows - 1,
+                             c == 0, c == cols - 1)[0, 0]
+            win_crop = win2[sy0:sy0 + (cy1 - cy0), sx0:sx0 + (cx1 - cx0)][None, None]
+            accumulator[:, :, cy0:cy1, cx0:cx1] += crop * win_crop
+            weights[:, :, cy0:cy1, cx0:cx1] += win_crop
+            progress.update(1)
+        accumulator.div_(weights.clamp_min_(1e-6))
+
+        raw = (accumulator / VAE_SCALE).to(device=vae.device, dtype=vae.vae_dtype)
+        decoded = _fast_decode(fast, vae, raw)   # [1, H', W', 3]
+        decoded = decoded.float().cpu().clamp(0, 1)
+        # 输出边长非 8 倍数时，VAE decode 的 H'/W' 会略小于目标，补一次 resize。
+        if decoded.shape[1:3] != (out_h, out_w):
+            resized = F.interpolate(decoded.movedim(-1, 1), size=(out_h, out_w),
+                                    mode="bilinear", align_corners=False)
+            decoded = resized.movedim(1, -1)
+        return decoded[0]
+
+
 def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
                     factor: int, creativity: int, overlap: float,
                     tile_batch: int = 1, override: Any = "auto",
@@ -236,9 +345,7 @@ def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
         raise ValueError("单次超分倍率只支持 1、2、4")
     if not 0 <= creativity <= 8:
         raise ValueError("创造力必须在 0～8 之间")
-    mode = DECODE_MODE_ALIASES.get(decode_mode, decode_mode)
-    if mode not in DECODE_MODES:
-        raise ValueError(f"不支持的解码模式：{decode_mode}")
+    domain, decode_precision = _resolve_mode(decode_mode)
 
     timestep = resolve_timestep(factor, creativity, override, loaded.baked)
     lat_tile = int(loaded.latent_tile)
@@ -252,13 +359,36 @@ def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
     plans, total = _make_plans(source, low_tile, stride)
     progress = comfy.utils.ProgressBar(total * 3)
 
+    # 构建快速 VAE（stock 模式不构建）；DiT+VAE 一次驻留。
+    fast: FastVAE | None = None
+    if domain != "stock":
+        candidate = FastVAE(vae, decode_precision or "auto")
+        if candidate.usable:
+            fast = candidate
+    _prepare_models(loaded, vae, fast)
+
+    # latent 域拼接只 decode 一次整图，显存峰值与输出面积成正比；
+    # 超大图回退像素域拼接，避免在目标机上也触发 OOM。
+    out_area = source.shape[1] * factor * source.shape[2] * factor
+    use_latent = domain == "latent" and out_area <= LATENT_STITCH_MAX_AREA
+
     output: list[torch.Tensor] = []
     for i in range(source.shape[0]):
         plan = plans[i]
-        latents = _encode(vae, source[i:i + 1], plan, low_tile, full_tile, progress)
+        latents = _encode(vae, source[i:i + 1], plan, low_tile, full_tile,
+                          progress, fast=fast)
         corrected = _denoise(loaded, latents, timestep, tile_batch, progress)
         del latents
-        rgb = _decode_stitch(vae, corrected, plan, factor, full_tile, progress)
+        if use_latent:
+            rgb = _decode_stitch_latent(vae, corrected, plan, factor,
+                                        lat_tile, progress, fast)
+        else:
+            rgb = _decode_stitch(vae, corrected, plan, factor, full_tile,
+                                 progress, fast=fast)
+        # 1x 原生增强会把原图一部分高频当噪声抹平；把原图高频换回来，
+        # 低频（去噪/重建）仍由模型决定。2x/4x 不需要：细节是模型生成的。
+        if factor == 1:
+            rgb = residual_sharpen(rgb, source[i:i + 1])
         if has_alpha:
             out_h, out_w = plan["orig"][0] * factor, plan["orig"][1] * factor
             a = F.interpolate(alpha[i:i + 1], size=(out_h, out_w),
@@ -406,3 +536,45 @@ def _gaussian_kernel(radius: int, device: torch.device) -> torch.Tensor:
     k = torch.exp(-x.square() / (2 * (radius / 2.0) ** 2))
     k = k / k.sum()
     return k.view(1, 1, 1, -1)
+
+
+def _gaussian_blur(x: torch.Tensor, sigma: float) -> torch.Tensor:
+    """可分离高斯模糊，x: [B,C,H,W]；用 conv2d 避免依赖 torchvision。"""
+    radius = max(1, int(3 * sigma))
+    coords = torch.arange(-radius, radius + 1, dtype=torch.float32, device=x.device)
+    kernel = torch.exp(-coords.square() / (2.0 * sigma * sigma))
+    kernel = kernel / kernel.sum()
+    channels = x.shape[1]
+    vertical = kernel.view(1, 1, -1, 1).expand(channels, 1, -1, 1)
+    horizontal = kernel.view(1, 1, 1, -1).expand(channels, 1, 1, -1)
+    y = F.conv2d(F.pad(x, (0, 0, radius, radius), mode="replicate"),
+                 vertical, groups=channels)
+    return F.conv2d(F.pad(y, (radius, radius, 0, 0), mode="replicate"),
+                    horizontal, groups=channels)
+
+
+def residual_sharpen(enhanced: torch.Tensor, source: torch.Tensor,
+                     sigma: float = 1.5, strength: float = 1.0) -> torch.Tensor:
+    """1x 保锐：用原图高频替换增强结果的高频，低频仍由模型决定。
+
+    enhanced: [H,W,3] 或 [1,H,W,3] BHWC（_decode_stitch 返回无 batch 维，
+    两种都要接受）；source: [1,3,H,W] BCHW；CPU float32。
+    strength=1 时结果 = G(enhanced) + (source - G(source))，即完整保留原图
+    细节、同时留下模型对低频的去噪；不是简单叠加，避免高频翻倍出光晕。
+    """
+    squeezed = enhanced.ndim == 3
+    enh = enhanced.to(dtype=torch.float32, device="cpu")
+    if squeezed:
+        enh = enh.unsqueeze(0)
+    enh = enh.movedim(-1, 1)                     # [B,3,H,W]
+    src = source.to(dtype=torch.float32, device="cpu")
+    if src.ndim == 3:
+        src = src.unsqueeze(0)
+    if src.shape[-2:] != enh.shape[-2:]:
+        src = F.interpolate(src, size=enh.shape[-2:],
+                            mode="bilinear", align_corners=False)
+    src_hp = src - _gaussian_blur(src, sigma)
+    enh_hp = enh - _gaussian_blur(enh, sigma)
+    merged = (enh + strength * (src_hp - enh_hp)).clamp(0, 1)
+    out = merged.movedim(1, -1).to(dtype=enhanced.dtype)   # [B,H,W,3]
+    return out[0] if squeezed else out

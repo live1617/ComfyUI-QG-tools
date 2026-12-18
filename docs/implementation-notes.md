@@ -149,3 +149,89 @@ QG_MaskCrop / QG_CropRestore 的裁剪与贴回链路按孤海口径对齐过；
 `匹配裁剪颜色` 在真实案例上的平均差约 0.00294（0~1 刻度）。
 `tools/_compare_qg_vs_guhai_nodes.py` 用同一张图、同一个遮罩、同一组参数跑两边节点，
 裁框、裁剪图、贴回图都逐项对照，报告落在 `dist/裁剪恢复双节点对照-QGvs孤海-*.md`。
+
+---
+
+## 画布：选中节点联动缩放
+
+`web/snaplines/index.js` 的第三个模块（`QG.Align.ResizeTogether` 开关，默认开）：
+选中两个以上节点后，拖动其中一个的边或角，其余节点同步缩放。属纯前端交互，
+不进 prompt。借鉴通用做法，代码在 `web/snaplines/index.js` 的「模块三」独立实现。
+
+- **共享轴**：按下瞬间按选区的投影重叠算一次并缓存——同一列（x 投影重叠、y 分开）共宽，
+  同一行（y 重叠、x 分开）共高，网格两者都共，斜散/完全重叠默认共宽。判定只在拖动
+  真正开始（抓握节点尺寸变化）时做一次，不会中途改轴。
+- **无累积误差**：每个跟随节点都从 pointerdown 时的快照 `{pos, size, least}` 出发套用
+  抓握节点的新尺寸，不读自己的当前值；拉左/上边时钉住对侧边缘（只动起点）。
+- **最小值**：每个节点用 `computeSize()` 夹住，缩不到 widget 塞不下的宽度。
+- **事件隔离**：独立的 window 指针监听 + rAF 排在前端写入之后读最终尺寸，不碰模块一的
+  参考线吸附状态；分组、折叠、固定、极小对象不参与（`setSize` 语义不同）。
+- **与同类插件共存**：AusBoss 也带一个默认开启的「Resize selected nodes together」，
+  两边会各自同步同一批节点（结果一致，不冲突）。真机验证时需先关掉对方那个开关，
+  否则分不清是哪边在联动（`tools/_probe_link_resize.cjs` 已按此处理）。
+
+验证：`tools/_probe_link_resize.cjs`（15 项真机，含共享轴/开关隔离/最小值，全过）；
+几何纯函数 `sharedAxesOf`/`edgeTarget` 另有 11 项离线断言。
+
+---
+
+## Kandinsky SR2：VAE 编解码加速通道
+
+`nodes/qg_kandinsky_sr2/fast_vae.py` 提供快速 VAE 通道，替代标准
+`comfy.sd.VAE.encode()/decode()` 在**每个分块**上的重复开销。问题根因：标准包装
+每次都做 `load_models_gpu` + 显存估算 + `get_free_memory` + 把结果搬到
+`output_device`（CPU），分块多时这些固定开销被乘以块数。`decode_mode` 以前是
+校验后未使用的死参数，现在真正接上四种路径：
+
+- **快速编码**：复用 VAE 自身的 `process_input` 保持口径一致（不硬编码 `x*2-1`），
+  `crop` 本就是 BCHW，直调 `first_stage_model.encode(x).float()`。
+- **快速解码**：`fused_module_view()` 浅拷贝 decoder 模块树、对带 `fused_norm` /
+  `comfy_cast_weights` 属性的模块置位（共享权重、不污染原 VAE）；fp16 解码时临时打开
+  `torch.backends.cuda.matmul.allow_fp16_accumulation` 并在 finally 恢复；复用
+  `process_output` 保持输出口径。返回 BCHW，由 `_fast_decode` 转 BHWC 给拼接逻辑。
+- **一次驻留**：`_prepare_models()` 把 DiT patcher 与 `vae.patcher` 一次
+  `load_models_gpu`，避免标准包装反复换入换出；双模型驻留失败时退回仅加载 DiT。
+- **精度选择**：`auto` 跟随 VAE 权重 dtype；原生 bf16 需算力 ≥8.0（Turing 上
+  `is_bf16_supported()` 会误报 True，故叠加算力判断），不满足则 fp16；
+  `bf16_fused_pixel_blend` 强制 bf16。
+- **latent 域拼接**（`fast_latent_blend`）：先在 latent 空间用 Hann 窗羽化累加，
+  整图只 decode 一次（块多时更快）；输出面积超过 `LATENT_STITCH_MAX_AREA`（4096²）
+  自动回退像素域逐块拼接，避免整图 latent + 解码结果同时占显存。
+- **回退**：非 CUDA、`fused` 构造失败、或 `exact_stock_pixel_blend` 模式都走标准路径，
+  功能不受影响。
+
+### 1x 原生增强的残差保锐
+
+1x 档把已清晰的原图直接送进为低清输入训练的单步 DiT，小时间步会把一部分
+高频当噪声抹平；再叠加 VAE 往返的有损重建，输出会比原图略软。`engine.py`
+的 `residual_sharpen()` 在 1x 分支把原图高频换回结果：
+`G(enhanced) + (source - G(source))`，低频（模型的去噪/重建）保持不变。
+用可分离高斯卷积（`_gaussian_blur`，不依赖 torchvision），默认 `sigma=1.5`、
+`strength=1.0`；`strength=0` 为恒等。2x/4x/8x/16x 不走此分支——那些档位的
+细节由模型生成，叠加原图高频反而会把低清伪影带进放大结果。高频是"替换"
+而非"叠加"，避免细节翻倍产生光晕。
+
+验证：
+- **真机端到端**（`tools/_probe_kandinsky_1x_e2e.py`，本机 GTX1650 4G 显式
+  fp16 加载 4GB INT8 权重，256×256、创造力 4）：关锐化 PSNR 30.54 dB，
+  开锐化 38.23 dB；`reports/kandinsky_1x_{orig,no_sharpen,x1_sharpen}.png`
+  肉眼对比——关锐化是涂抹/油画感（文字边缘糊），开锐化恢复到接近原图。
+  每轮约 61 秒，两轮共约 124 秒。显式 fp16 是关键：auto 在本机回退 fp32
+  会持续换页，14 分钟跑不完。
+- `tools/_check_kandinsky_residual_sharpen.py`：真实 `ae.safetensors` 上用 VAE
+  往返模拟软化，256/512 两档锐度恢复 98%/57%，与原图 PSNR 50/45 dB；
+  边界含 strength=0 恒等、纯色图不放大噪声、有限值，以及 **[H,W,3] 无 batch
+  维**与 [1,H,W,3] 结果一致——后者是真机踩过的坑：`_decode_stitch` 返回
+  无 batch 维，初版按 [1,H,W,3] 写会在 conv2d 处 channels 错位崩溃，已修。
+- `tools/_probe_vae_roundtrip_blur.py`：量化纯 VAE 往返锐度保留约 95%，
+  stock 与 fast(fp16) 解码 PSNR/锐度一致（35.4 vs 35.4 dB），证明快速通道
+  精度无损。真机 1x 的问题不在 VAE，而在 DiT 把清晰原图当低清输入做增强，
+  生成了非原图的伪高频（数值锐度反升、观感却糊），残差锐化把高频换回原图。
+
+其它验证：
+- `tools/_check_kandinsky_fast_vae.py`：29 项——模式映射、fused 置位不污染/共享权重、
+  encode/decode 口径、dtype 选择、窗口边界、fp16 累加开关恢复。
+- `tools/_check_kandinsky_fused_real.py`：6 项——真实 VAE 上构造安全、不支持
+  `fused_norm` 的 VAE 上条件降级不破坏原模块。
+- `py_compile` + V3 契约 / 显示名 / 节点契约 / 分类 / 双语 / JS 门禁全过。
+- 目标机 RTX 5060Ti（Blackwell，算力 12.0）原生支持 bf16 与 fused_norm，走完整快速路径。

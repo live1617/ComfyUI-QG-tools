@@ -89,6 +89,7 @@ const PANEL_CMD = "QG.Align.Panel";
 const SETTING_SNAPLINES = "QG.SnapLines.Enabled";
 const SETTING_WITH_GRID = "QG.SnapLines.WithGridSnap";
 const SETTING_TOOLBOX = "QG.Align.ToolboxButton";
+const SETTING_TOGETHER = "QG.Align.ResizeTogether";
 const LEGACY_SETTING_IDS = [
   ["QYH.SnapLines.Enabled", SETTING_SNAPLINES],
   ["QYH.Align.ToolboxButton", SETTING_TOOLBOX],
@@ -1298,6 +1299,170 @@ function toolboxCommands() {
   return pickedCount() >= 2 ? [PANEL_CMD] : [];
 }
 
+// ===============================================================
+// 模块三：联动缩放（选中多个节点，拉其中一个的边/角，其余同步尺寸）
+// ===============================================================
+// 借鉴通用做法，代码独立实现。设计要点：
+// 1. 用独立的 window 事件层，不碰模块一的拖动/缩放吸附状态，两套互不干扰。
+// 2. rAF 排在前端写入之后读尺寸，拿到的是本帧稳定下来的最终值；每个跟随
+//    节点都从 pointerdown 时的快照算起，不读当前值，因此不会跨帧累积误差。
+// 3. 联动哪些轴由按下瞬间的排布决定：同一列（x 投影重叠）共享宽度，同一行
+//    （y 投影重叠）共享高度；都没有则默认共享宽度。判定只做一次。
+// 4. 只处理普通节点：分组、折叠、固定、极小的对象不参与（setSize 语义不同）。
+// 5. 拉左/上边时保持对侧边缘不动（与 litegraph 原生行为一致），并对每个
+//    跟随节点用 computeSize 的下限夹住，避免缩到 widget 塞不下。
+
+let linkEnabled = true;
+const link = {
+  before: null,   // Map<node, {pos,size,least}> 按下快照
+  grabbed: null,  // 正在拖的节点
+  axes: null,     // {width,height} 共享哪几条边
+  handleId: null, // Vue 模式按下的角柄所属节点 id
+  frame: 0,
+};
+
+// 投影是否相交：在 axis 方向上两个矩形是否有重叠区间
+function projOverlap(a, b, axis) {
+  const start = axis === "x" ? "x" : "y";
+  const size = axis === "x" ? "w" : "h";
+  return a[start] < b[start] + b[size] && b[start] < a[start] + a[size];
+}
+
+// 按下时的一次性判定：选区里同列 → 共宽、同行 → 共高；都没有 → 默认共宽
+function sharedAxesOf(boxes) {
+  let column = false;
+  let row = false;
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const sameX = projOverlap(boxes[i], boxes[j], "x");
+      const sameY = projOverlap(boxes[i], boxes[j], "y");
+      if (sameX && !sameY) column = true;
+      if (sameY && !sameX) row = true;
+    }
+  }
+  return { width: column || !row, height: row };
+}
+
+// 一行的尺寸目标：从按下快照出发套用抓握节点的新尺寸，并按最小值夹住。
+// fromStart=true 表示拉的是左/上边，此时钉住终边、只动起点。
+function edgeTarget(start, value, fromStart) {
+  const next = Math.max(value, start.least || 0);
+  return { at: fromStart ? start.at + start.size - next : start.at, size: next };
+}
+
+function linkCandidates(canvas) {
+  const nodes = new Set(getNodes(canvas?.graph));
+  return [...(canvas?.selectedItems ?? [])].filter(
+    (it) => nodes.has(it) && hasPos(it) && !isPinned(it) && !it.flags?.collapsed,
+  );
+}
+
+function linkGrabbed(canvas) {
+  const classic = canvas?.resizing_node;
+  if (classic && link.before.has(classic)) return classic;
+  if (link.handleId == null) return null;
+  for (const node of link.before.keys()) {
+    if (String(node.id) === link.handleId) return node;
+  }
+  return null;
+}
+
+function syncLinkedSizes(canvas) {
+  if (!link.before || !canvas?.graph) return;
+  link.grabbed ??= linkGrabbed(canvas);
+  const grabbed = link.grabbed;
+  if (!grabbed) return;
+  const was = link.before.get(grabbed);
+  if (!was) return;
+  // 只是点了角柄没真正拖动时不联动；一旦拖动开始，即使尺寸回到起点也继续跟随
+  const EPS = 1e-6;
+  if (!link.axes &&
+      Math.abs(grabbed.size[0] - was.size[0]) < EPS &&
+      Math.abs(grabbed.size[1] - was.size[1]) < EPS) return;
+  if (!link.axes) {
+    const boxes = [...link.before.values()].map((s) => ({
+      x: s.pos[0], y: s.pos[1], w: s.size[0], h: s.size[1],
+    }));
+    link.axes = sharedAxesOf(boxes);
+  }
+  const fromLeft = Math.abs(grabbed.pos[0] - was.pos[0]) > EPS;
+  const fromTop = Math.abs(grabbed.pos[1] - was.pos[1]) > EPS;
+  let moved = false;
+  for (const [node, start] of link.before) {
+    if (node === grabbed) continue;
+    let x = node.pos[0], y = node.pos[1];
+    let w = node.size[0], h = node.size[1];
+    if (link.axes.width) {
+      const t = edgeTarget({ at: start.pos[0], size: start.size[0], least: start.least[0] }, grabbed.size[0], fromLeft);
+      x = t.at; w = t.size;
+    }
+    if (link.axes.height) {
+      const t = edgeTarget({ at: start.pos[1], size: start.size[1], least: start.least[1] }, grabbed.size[1], fromTop);
+      y = t.at; h = t.size;
+    }
+    if (Math.abs(node.pos[0] - x) > EPS || Math.abs(node.pos[1] - y) > EPS) {
+      node.pos = [x, y];
+      moved = true;
+    }
+    if (Math.abs(node.size[0] - w) > EPS || Math.abs(node.size[1] - h) > EPS) {
+      if (typeof node.setSize === "function") node.setSize([w, h]);
+      else node.size = [w, h];
+      moved = true;
+    }
+  }
+  if (moved) canvas.setDirty?.(true, true);
+}
+
+function onLinkDown(event) {
+  endLink();
+  if (event.button !== 0 || !linkEnabled) return;
+  const picked = linkCandidates(app.canvas);
+  if (picked.length < 2) return;
+  link.before = new Map(picked.map((node) => [
+    node,
+    {
+      pos: [node.pos[0], node.pos[1]],
+      size: [node.size[0], node.size[1]],
+      least: node.computeSize?.() ?? [0, 0],
+    },
+  ]));
+  // Nodes 2.0：角柄是 DOM 元素，记下它属于哪个节点
+  const handle = event.target?.closest?.("[data-corner]");
+  link.handleId = handle?.closest?.("[data-node-id]")?.dataset?.nodeId ?? null;
+}
+
+function onLinkMove(event) {
+  if (!link.before) return;
+  if (!(event.buttons & 1)) return endLink();
+  if (link.frame) return;
+  link.frame = requestAnimationFrame(() => {
+    link.frame = 0;
+    syncLinkedSizes(app.canvas);
+  });
+}
+
+function onLinkUp() {
+  if (link.before) syncLinkedSizes(app.canvas); // 收尾一拍，落在前端记录改动之前
+  endLink();
+}
+
+function endLink() {
+  if (link.frame) cancelAnimationFrame(link.frame);
+  link.frame = 0;
+  link.before = null;
+  link.grabbed = null;
+  link.axes = null;
+  link.handleId = null;
+}
+
+function installLink() {
+  window.addEventListener("pointerdown", onLinkDown, true);
+  window.addEventListener("pointermove", onLinkMove);
+  window.addEventListener("pointerup", onLinkUp, true);
+  window.addEventListener("pointercancel", endLink, true);
+  window.addEventListener("blur", endLink);
+}
+
 // ---------- 注册 ----------
 
 // 模块一注册：参考线吸附（设置项 + 指针事件 + 绘制钩子）
@@ -1413,10 +1578,32 @@ app.registerExtension({
         if (value === false) closePanel();
       },
     },
+    {
+      id: SETTING_TOGETHER,
+      name: zhPair("Resize selected nodes together (QG)", "选中的节点联动缩放（QG）"),
+      type: "boolean",
+      defaultValue: true,
+      category: ["QG-tools", "Canvas", "Resize together"],
+      tooltip: zhPair(
+        "With two or more nodes selected, dragging the edge or corner of one resizes the " +
+          "others too: nodes in a column share a width, nodes in a row share a height, and " +
+          "a grid shares both. Each node keeps its own minimum size.",
+        "选中两个以上节点后，拖动其中一个的边或角，其余节点同步缩放：" +
+          "同一列的节点共用宽度、同一行的节点共用高度、网格两者都共用。" +
+          "每个节点都保留自己的最小尺寸。",
+      ),
+      onChange(value) {
+        linkEnabled = value !== false;
+        if (!linkEnabled) endLink();
+      },
+    },
   ],
   setup() {
     // 幂等：只搬「还没搬过」的键，模块一已经处理过 SnapLines 那次会跳过
     migrateLegacySettings();
+    // onChange 在部分前端只在手动修改时触发，这里先读一次（默认开）。
+    linkEnabled = app.ui?.settings?.getSettingValue?.(SETTING_TOGETHER) !== false;
+    installLink();
     console.log("[QG-tools] 排列模块已加载 —— 选中两个以上节点后用选区工具栏按钮或右键菜单排列");
     const style = document.createElement("style");
     style.id = "qyh-align-style";
@@ -1438,3 +1625,9 @@ app.registerExtension({
 window.__qyhAlignRun = runTool;
 window.__qyhAlignUnits = selectionUnits;
 window.__qyhAlignToggle = togglePanel;
+window.__qyhLinkState = () => ({
+  enabled: linkEnabled,
+  before: link.before ? [...link.before.values()].map((s) => ({ pos: s.pos, size: s.size })) : null,
+  grabbed: link.grabbed?.id ?? null,
+  axes: link.axes ? { ...link.axes } : null,
+});
