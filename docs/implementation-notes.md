@@ -130,11 +130,20 @@ QG_MaskCrop / QG_CropRestore 的裁剪与贴回链路按孤海口径对齐过；
 - **裁剪中心**：`plan_crop()` 用「四向扩展后矩形的中心」定位裁剪框，和孤海
   `遮罩裁剪V2` 一致，而不是原遮罩 bbox 的中心。扩展不对称时（上扩 197px、下扩 263px）
   旧口径会让取景偏 33px；同一遮罩同一参数下，两边裁框现在逐像素相同。
+- **扩展边界**：`plan_crop()` 新增 `frame_hw`，四向扩展量按孤海
+  `min(grow, distance_to_edge)` 各侧钳到画布边缘，基础裁剪矩形不再越出原图；
+  扩展量也改用 `int()` 截断（与孤海同口径，含 IEEE754 的 1px 尾差），不再用 `round()`。
+  倍数取整 / 自定义档仍可能把框撑出画布，那部分继续走边缘填充。
 - **缩放**：`resize_image_aa()` 缩小时仍用 area，放大时改成 antialiased bicubic（再 clamp），
   更接近孤海 `Image.LANCZOS` 的往返结果；包内通用 `resize_image()` 保持原样。
 - **百分比口径**：CropRestore 的「遮罩扩张」「羽化」与孤海一样，是**涂色区域平均边长的百分比**，
   不是固定像素。`percent_to_pixels()` 用 `int((w+h)/2 × 百分比 / 100)`，最小 1px，
   所以孤海工作流里的 4%/5% 在 QG 里填 4/5 就是同一尺度。
+- **自定义单边**：`custom` 只填一边、另一边为 0 时，非零值当作**长边尺寸**，方向由合成矩形
+  决定（`width >= height` 落到宽，否则落到高），另一边 `int(long_side × 短边 / 长边)` 截断；
+  两边再 floor 到 `multiple`。此前是「非零字段固定自己的轴 + `round()`」，竖条配 1024×0
+  会得到 1024×2608 而非孤海的 400×1024；`tools/_check_mask_crop_vs_guhai.py` 逐例比对。
+  独有边界保留：两边都填 0 回退 `native`、取整后小于 `multiple` 保底 `multiple`（孤海会除零崩溃）。
 - **扩张**：`expand_mask_euclidean()` 用逐行圆盘并集做欧氏扩张，对应孤海
   `cv2.distanceTransform(1-fg, DIST_L2, 3) <= radius`，而不是普通方形膨胀。
 - **羽化**：`feather_mask_softtail()` 的核外半段用 smoothstep 平滑收尾；
@@ -235,3 +244,36 @@ QG_MaskCrop / QG_CropRestore 的裁剪与贴回链路按孤海口径对齐过；
   `fused_norm` 的 VAE 上条件降级不破坏原模块。
 - `py_compile` + V3 契约 / 显示名 / 节点契约 / 分类 / 双语 / JS 门禁全过。
 - 目标机 RTX 5060Ti（Blackwell，算力 12.0）原生支持 bf16 与 fused_norm，走完整快速路径。
+
+## 加载图像 QG_LoadImage 的内置裁剪（自写，2026-12-18）
+
+用户要的功能：像孤海那支加载图像一样，在面板里框选一块区域直接裁。孤海用一个隐藏的 `crop` STRING widget 存裁剪 JSON、后端解析后切输出；这里自写了一个 QG 版，数据格式与交互都独立设计。
+
+- **数据**：`crop` widget（V3 `io.String.Input`，`socketless=True, advanced=True`，默认空）存 `{"image": <选中的 image 值>, "rect": [x, y, w, h]}`，矩形是 0~1 比例。绑定 image 是关键：换图后名字对不上，`parse_crop` 返回 None，绝不对新图套旧框。坏 JSON、零面积、非有限数一律当「没裁」——值来自存档或未认证的 /prompt，必须防御。
+- **后端**：`parse_crop` / `crop_bounds` 两个纯函数；`crop_bounds` 把比例切成像素边界，两侧钳制、至少 1px。裁剪在循环末尾对每帧的 picture [H,W,C] 与 mask [H,W] 切同一块，再 stack；多帧图在 `load_image_frames` 里已保证尺寸一致，所以共用一组边界。`fingerprint_inputs` 把 crop 纳入指纹，画框改动立即触发重跑。`crop` 仍进 input_order（socketless 输入照样进），object_info 形态 `["STRING",{default,tooltip,advanced:true,socketless:true,multiline:false}]`。
+- **前端**：`web/load_image/index.js` 自写裁剪层——覆盖在舞台上的绝对定位层，四角把手拖尺寸、框内拖动平移，坐标按「图片显示区」（`object-fit:contain` 后 img 元素的盒子）算，节点缩放/换图尺寸都不影响；`apply` 写回 crop widget，`clear` 清空，`reset` 恢复整图。拖拽监听走 document capture 阶段（画布会 stopPropagation）。节点移除/onRemoved 时收干净拖拽监听。
+- **裁剪后显示裁剪图像**（2026-12-18）：舞台里加一层 `<canvas class="qgtools-load-preview">`（`applyDisplay()` 统一决定显隐）。crop 生效且裁剪层关闭时，隐藏原 `img` 与绿层 `veil`，按 `cropPixels()`（与后端 `crop_bounds` 同口径：四舍五入、钳位、至少 1px）把 `img` 的对应区域 `drawImage` 到预览 canvas，若 `veil` 有当前遮罩（`__qgLoadVeilKey === 选中值`）再按同一缩放比例把 `veil` 对应子块叠上去（`veil` 为长边 ≤1024 的整图半透明绿层）。预览 canvas 同样限长边 1024，靠既有 `max-width/max-height:100%` contain 等比缩进舞台；`drawImage` 用 `preview.dataset.sig`（选中值+裁区像素+veil 尺寸）缓存，不重复画。裁剪层打开时 `applyDisplay` 切回完整原图（要看得见框外才能重框选，几何才量得到原图盒子），取消/应用关闭后再切回。原「常显虚线轮廓 `.qgtools-load-crop-outline`」已移除（裁剪结果已用裁剪图呈现）。`drawMeta()` 随之改：裁剪生效且在裁剪层外时底栏显示裁后输出尺寸 `w × h`，裁剪层内/未裁显示原图尺寸。`overlayMask` 完成后不再直接 `veil.hidden=false`，统一走 `reflectCrop()`；`image` 的 `load` 事件也补一次 `reflectCrop()`（showPicture 当下可能还没解码完，量不到 `naturalWidth`）。`ResizeObserver(stage)` 现在只调 `reflectCrop()`（框位/预览都在里面重算）。
+- **比例预设与九宫格**（参考同类节点的交互概念，代码自写）：裁剪时面板上方独立一行横排 10 档（自由 / 1:1 / 2:3 / 3:2 / 3:4 / 4:3 / 9:16 / 16:9 / 1:9 / 2:1，在舞台外、不压图片）；归一化坐标下的目标比 = 实际宽高比 × 图片高/宽。选中后拖角以变化幅度更大的轴为主导、另一轴按比跟随并钳到可用边界；框内九宫格虚线与中央十字移动柄为纯装饰（`pointer-events:none`），不抢拖拽。比例条、提示行、操作按钮三行都挂在面板根节点上（裁剪时才 `hidden=false`），不进舞台 —— 以前绝对定位压在舞台里，竖图铺满舞台时会盖住裁剪框上沿和上角手柄；`stage` 同时改成 `grid-template:minmax(0,1fr)/minmax(0,1fr)`，保证 `max-width/max-height:100%` 的 contain 约束有确定可用的轨道尺寸。横排而非侧栏是为了适配本包较窄的面板、不遮图片。裁剪层打开时再把顶部的选图/上传行和底部的裁剪/编辑遮罩行一并隐藏（`row.hidden / editRow.hidden`，`closeCrop`/`cleanupCropDrag` 恢复）：裁剪态下换不了图、底部按钮也点不着，藏起来把高度让给舞台和裁剪框。因 `.qgtools-load-row{display:flex}` 会压过浏览器的 `[hidden]`，CSS 须显式写 `.qgtools-load-row[hidden]{display:none}`。
+- **裁剪界面复查补修**（2026-12-18 傍晚）：
+  1. 最小高度容裁剪态：`panelFloor()` 增 `CROP_FLOOR_EXTRA = 34`（普通态 312 → 346）。裁剪态显示比例条/提示/操作三行、藏掉两行按钮行，比普通态高约 28px；不改最小高度时把节点拖到最矮再打开裁剪，底栏 `meta` 被面板 `overflow:hidden` 裁掉（实测最小高下面板 302 CSS、裁剪内容需 328 CSS，溢 15 屏 px）。hint 行加 `white-space:nowrap; overflow:hidden; text-overflow:ellipsis`，防窄面板英文换行又把高度撑出一行。
+  2. 按钮可用性：`cropBtn` / `editMask` 在 `sync()` 顶部一律先禁用，由 `reflectCrop()` 按 `image.complete && naturalWidth > 0` 放开（裁剪中 `cropBtn` 保持禁用）。原来加载失败时按钮还亮着、点了 `openCrop` 直接 return 没反应；双击舞台打开编辑器也补了同样的 ready 判断。
+  3. 同图 sync 不再打断裁剪：改用 `image.dataset.sel`（单独记选中值）判断换没换图，`key` 里的 `@@bust` 不参与。`commitCrop` 会给 bust +1，之前裁剪完再切「保留透明通道」时 `sync` 误判换图 → 关掉裁剪层并整张重下。现在 sameLoaded 只更新 `image.dataset.key`，不重下、不闪绿层。
+  4. 裁剪框 `pointerdown` 只认主键（`event.button === 0`），右键留给画布节点菜单、不再开始拖框。
+  5. 🔴 **遮罩去重键 / 显示键一律用「选中值」，不能带缓存版本串**（2026-12-18 深夜复现并修复）：上一条曾把 `__qgLoadVeilKey` / `__qgLoadOverlayKey` 连同 `image.dataset.key` 一起迁移到新 key，但**还在下载的遮罩回调是按旧 key 闭包判废的** —— 遮罩没下完时提交裁剪（bust +1）再触发一次 sync（核心回写 `node.imgs`、onConfigure、编辑器存盘都会），回调里 `__qgLoadOverlayKey !== key` 直接 return，而下一次 sync 又因「去重键已是新 key」不再重发，**绿层永久消失、刷新前不恢复**。现在 `overlayMask(maskReady, sel, natural)` / `showPicture(..., sel)` / `applyDisplay` / `renderCropPreview` 全部按选中值比对，bust 只用于 URL 与 `dataset.key`（只写不读）。复现脚本 `tmp/qg_veil_bust.cjs`（route 延迟遮罩请求 + CDP 禁缓存 + 提交裁剪 + `node.imgs = [{}]`），修复前绿层像素 0、修复后 7982。
+  6. 🔴 **存档重载 / 撤销（`onConfigure`）一律先 `cleanupCropDrag()` 退出裁剪层**（2026-12-18 深夜复现并修复）：`sync` 对「同一张图」是保留裁剪态的，重载后 crop widget 已被换掉、裁剪框却还停在旧草稿上，这时点「应用」会把刚撤销的裁剪原样写回去。`tmp/qg_load_bugcheck4.cjs` 覆盖（遮罩图裁左半/裁右半的预览绿层、换图清绿层、加载失败后重选恢复、裁剪态重载退出）。
+  验证：`_probe_load_crop.cjs` 33 项、`tmp/qg_load_bugcheck2/3/4.cjs`、`tmp/qg_veil_bust.cjs`、`_check_load_image.py`、`tmp/qg_recheck_probe.cjs`、`_probe_crop_geometry.cjs`、`js_check` 98/0 全过；另做 Vue(Nodes 2.0) 模式裁剪态专项探针（430×645 节点面板 clientH 627/644、无溢出、两行正确隐藏恢复）。
+- 🔴 **画布缩放坑**：`getBoundingClientRect()` 返回屏幕像素，直接写回 `style.*` 会在 `app.canvas.ds.scale≠1` 时把框二次缩小一圈（实测 scale=0.9 时框 277px 对图片 314px，窄了 37px）。`pictureBox()` 改用 `image.offsetWidth/Height` 与 `offsetLeft/Top - stage.clientLeft/Top` 的局部 CSS 坐标；鼠标位移再按 `app.canvas.ds.scale` 换算回局部口径，拖拽手感才与框一致。
+- 🔴 踩坑：在 editRow 加裁剪/清除两颗 chip 曾把 DOM widget 的 auto width 撑宽（270→430，连带高度和 Vue 舞台尺寸超界）。对照实验（临时换成 HEAD 版前端）证明这是 8199 环境的**既存**尺寸差异，非本改动引入；仍给编辑按钮加了 `flex:1 1 0; min-width:0`，三颗 chip 一起不撑破面板宽度。
+- 联动同步：baseline `qg_object_info.v3-baseline.json` 精确加 crop（description 也改了）、`nodeDefs.json` 加 crop 中文词条、`_check_load_image.py` 契约断言加 crop + 15 项裁剪测试、`probe_load_image.cjs` 的 widget 列表断言加 crop。
+
+验证：`tools/_check_load_image.py` 全过（含裁剪尺寸/换图失效/成品裁剪/多帧裁剪/纯函数边界/指纹）；`tools/_probe_load_crop.cjs` 真机前端 19 项全过（按钮、开层、拖角、写 JSON、绑定图、轮廓、清除）；V3 契约 `--only QG_LoadImage` 逐字段一致；i18n / 节点契约 / 显示名 / JS / py_compile 全绿。
+
+## 工作流说明卡编辑表格：拖拽排序（2026-12-18）
+
+`web/workflow_note/index.js` 的 `editableTable`（模型 / 节点包 / 链接三张清单共用）：每行最左加了一个 16px 的拖拽手柄 `.qgtools-note-grip`（表头对应列留白），三张表的 `grid-template-columns` 首列都插入 `16px`。
+
+- 交互：手柄 `pointerdown` 起手，移动超过 4px 才算拖拽（单纯点手柄不触发重排）；`pointermove` / `pointerup` / `pointercancel` 走 document capture 阶段（画布会 stopPropagation）。拖动中当前行加 `.dragging`，目标行加 `.drop-above` / 末尾行 `.drop-below` 画青色落点线。松手时按 `entries` 数组做 splice 重排并依次 `body.append(line)` 同步 DOM；`target` 为 null 表示落到所有行下方（末尾）。
+- 数据流不变：保存（`readState`）、JSON 切换、抓取模型/检测节点包的去重、卡片渲染（`groupModels` 按首次出现顺序分组）都按 `entries` 顺序读，拖拽后自动生效。
+- 清理：`editableTable` 返回 `cancelDrag`，`closeEditor()` 经 `activeDialog.cleanup` 调用三张表的 `cancelDrag`，拖拽中按 Esc / 点外部关闭对话框不会在 document 上留监听。
+
+验证：8188 真机拖拽探针（三张表各测拖到前面/末尾、单纯点手柄不变、保存顺序、重开保持）全过；`_probe_load_crop.cjs` 29 项、`tmp/qg_recheck_probe.cjs`、`_check_review_fixes.mjs` 35/0、`_check_note.py` 55/0、`verify_i18n` / `reverse` / `bilingual`、`js_check` 98/0 全过。

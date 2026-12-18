@@ -76,6 +76,7 @@ def plan_crop(
     custom_width: int,
     custom_height: int,
     multiple: int = 8,
+    frame_hw: tuple[int, int] | None = None,
 ):
     """Work out where to cut, and how big the result has to be.
 
@@ -88,6 +89,13 @@ def plan_crop(
     bounds: asymmetric pads move the framing by half their difference, the
     same way the reference crop node does.
 
+    🔴 ``frame_hw`` (height, width) is the picture's size. When supplied, each
+    side's expansion is clamped so the composed box stays inside the picture —
+    exactly the rule 孤海「遮罩裁剪V2」uses (``min(grow, distance_to_edge)``).
+    The node always supplies it; the argument is only optional for standalone
+    geometry tests. Expansion uses ``int()`` (floor), not ``round()``, to match
+    that node's pixel counts too. Size rounding below is unchanged.
+
     Rounding is deliberately asymmetric: ``native`` and ``square`` round **up**
     so the crop never loses painted pixels, ``custom`` rounds **down** because
     the target is a hard output size the sampler will be handed.
@@ -95,8 +103,15 @@ def plan_crop(
     x0, y0, area_w, area_h = bounds
     short = min(area_w, area_h)
     top, right, bottom, left = (
-        int(round(short * (float(value) - 1.0))) for value in pads
+        int(short * (float(value) - 1.0)) for value in pads
     )
+    if frame_hw is not None:
+        frame_h, frame_w = int(frame_hw[0]), int(frame_hw[1])
+        # Each side stops at the canvas edge; never grow into filled room.
+        top = max(0, min(top, y0))
+        bottom = max(0, min(bottom, frame_h - (y0 + area_h)))
+        left = max(0, min(left, x0))
+        right = max(0, min(right, frame_w - (x0 + area_w)))
     width = max(1, area_w + left + right)
     height = max(1, area_h + bottom + top)
     # 展开后的矩形中心 = ((x0 - left) + (x0 + area_w + right)) // 2。
@@ -113,14 +128,23 @@ def plan_crop(
         target_h = int(custom_height)
         if target_w <= 0 and target_h <= 0:
             mode = "native"
-        elif target_w <= 0:
-            # Only one side given: treat it as the long side and derive the
-            # other from the composed rectangle's aspect.
-            target_h = _floor_to(max(target_h, multiple), multiple)
-            target_w = _floor_to(max(1, round(width * target_h / height)), multiple)
-        elif target_h <= 0:
+        elif target_w <= 0 or target_h <= 0:
+            # Only one side given: the non-zero number is the *long side* of
+            # the output, and which dimension it lands on follows the composed
+            # rectangle (width >= height -> width is the long side). This is
+            # 孤海「遮罩裁剪V2」's rule: the field holding the number is not
+            # tied to its own axis. The other side is truncated with int()
+            # (not round()) to match that node's pixel counts, then both are
+            # rounded down to `multiple`.
+            long_side = target_w if target_w > 0 else target_h
+            if width >= height:
+                target_w = long_side
+                target_h = int(long_side * height / width)
+            else:
+                target_h = long_side
+                target_w = int(long_side * width / height)
             target_w = _floor_to(max(target_w, multiple), multiple)
-            target_h = _floor_to(max(1, round(height * target_w / width)), multiple)
+            target_h = _floor_to(max(target_h, multiple), multiple)
         else:
             target_w = _floor_to(max(target_w, multiple), multiple)
             target_h = _floor_to(max(target_h, multiple), multiple)

@@ -669,7 +669,7 @@ python tools/verify_origin.py          # 校验：与注册节点 / README / 文
 | 来源插件 | 抽取的节点 | 当前 ID | 说明 |
 |---|---|---|---|
 | ComfyUI-AusBoss（MIT，**只借思路，算原创**） | 图像裁剪 + 旋转 + 补边 | `QG_ImageCropRotatePad` | 接口沿用 AusBoss（节点 ID / 槽名 / 控件组合），实现是自己的：这个文件只剩 **192 行壳**（声明输入 → 调引擎 → 打包 7 路输出），像素运算全在自写的 `_qg_transform_engine.py`（586 行 / 24 个函数）+ `_qg_transform_inputs.py`（241 行）+ `_qg_inpaint_crop_helpers.py`（1782 行），引擎头是一句 `Pure rotate, crop, and pad processing shared by the QG-tools loaders.`、没有 `Ported from`。10-30 核对后把标注从 `ported` 改成 `original` —— 按 FreeMemory 那条口径反过来同样成立：**代码主体是自己的就不该标搬运**，标了是把原创率报低。🔴 引擎被 `QG_LoadImage` 的遮罩编辑器共用（两个消费者），改引擎要连带验两条路 |
-| ComfyUI-AusBoss v2.10.1 / 2.11.1 / 2.12.x（MIT） | LoRA Loader / Workflow Note / Workflow Switches / RunTimer / 图像对比 / Free Memory | `QG_LoraLoader` / `QG_WorkflowNote` / `QG_WorkflowSwitches` / `QG_RunTimer` / `QG_ImageCompare` / `QG_FreeMemory` | 见下方各「搬家记录」；`QG_ImageCompare` 上游约 3900 行，只搬滑动 / A / B / 擦除那一部分。`QG_FreeMemory`（10-30 核对）：四步释放整段照搬且实现正确（卸模型 / 清模型缓存 / gc / 清 CUDA 缓存，四个 try 各自独立 fail-soft，缺 comfy 或缺 CUDA 只少记一条），没有重写的必要 —— 只补了 `value` 漏掉的 `forceInput`（不加则前端在画布上多画一个填了也没用的文本框），`FUNCTION` 改 `execute`。🔴 **仍标搬运** —— 代码主体确实是上游的，改 `original` 等于虚报。断言 `tools/_check_free_memory.py`（25 项）+ 真机 `_check_free_memory_live.py`（10 项，含拿 MODEL 型上游验通配能接通） |
+| ComfyUI-AusBoss v2.10.1 / 2.11.1 / 2.12.x（MIT） | LoRA Loader / Workflow Note / Workflow Switches / RunTimer / 图像对比 / Free Memory | `QG_LoraLoader` / `QG_WorkflowNote` / `QG_WorkflowSwitches` / `QG_RunTimer` / `QG_ImageCompare` / `QG_FreeMemory` | 🔴 `QG_WorkflowNote` 已于 2026-12-18 整份重写为原创（见 ORIGINS.json），此处仅记 v0.4.0 初次移植的历史；其余见下方各「搬家记录」；`QG_ImageCompare` 上游约 3900 行，只搬滑动 / A / B / 擦除那一部分。`QG_FreeMemory`（10-30 核对）：四步释放整段照搬且实现正确（卸模型 / 清模型缓存 / gc / 清 CUDA 缓存，四个 try 各自独立 fail-soft，缺 comfy 或缺 CUDA 只少记一条），没有重写的必要 —— 只补了 `value` 漏掉的 `forceInput`（不加则前端在画布上多画一个填了也没用的文本框），`FUNCTION` 改 `execute`。🔴 **仍标搬运** —— 代码主体确实是上游的，改 `original` 等于虚报。断言 `tools/_check_free_memory.py`（25 项）+ 真机 `_check_free_memory_live.py`（10 项，含拿 MODEL 型上游验通配能接通） |
 | ComfyUI-AusBoss + rgthree-comfy（MIT） | 种子 | `QG_Seed` | 卡片界面来自 AusBoss，取值与随机逻辑来自 rgthree；老存档 -1/-2/-3 在 `onConfigure` 翻译 |
 | ComfyUI_Muye 1.0.17（MIT） | Text Edit Output | `QG_TextEditOutput` | v0.6.0，见「Text Edit Output 搬家记录」 |
 | ComfyUI_Muye 1.0.17（MIT，**只借思路，算原创**） | 遮罩拼接 | `QG_MaskConcat` | 10-30 整段重写成原创（四个控件 / 方向取值 / 单帧输出尺寸全不变，老存档照开；`combo_legacy` 的老中文「左右」「上下」仍照旧翻译）。🔴 **核心缺陷：批次被压成一条** —— 搬运版对 3 维遮罩走 `mask.max(dim=0)`，把 `(B,H,W)` 收成 `(H,W)`，**四帧进、一帧出**，不报错不提示（实测同一批断言：原版 `1 帧`、现在 `3 帧` 且每帧内容各自独立）。现在原样保留 `(B,H,W)`；两路帧数不同就把短的按序重复补齐（`expand` 做不到，只能 `repeat` 再截断）；空批次补成空帧而不是 `max(dim=0)` 抛错。B=1 时与搬运版逐字节一致。另修三处：① 混精度按 `torch.promote_types` 取宽 —— 原版按 `mask1.dtype` 建画布，float16 配 float32 会静默降位；② 不认识的 `direction` 值按左右拼 —— 原版按左右算画布、却只在值严格等于 `left-right` 时填充，于是任何怪字符串都给一张尺寸正确但**全黑**的遮罩；③ `direction` 改成模块常量比较，`FUNCTION` 改 `execute`。📌 **刻意不改**：`match_size` 会把小遮罩连同纵横比一起拉到对方的框（512x512 配 1024x256 → 512x512，圆变椭圆）。拼接要求两侧同尺寸，保比例就必然留黑边、那就成了 pad 而不是 match，所以这是选项的代价而非疏漏，写进 tooltip 与 DESCRIPTION 而不是「修」掉。断言 `tools/_check_mask_concat.py`（28 项：接口 / 单帧布局 / 批次 / 未知方向 / dtype·老值·空批） |
@@ -2609,7 +2609,7 @@ ValueError: No mask painted: right-click your picture, choose Open in MaskEditor
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.10.8  |  106 nodes loaded  |  14 categories
+  QG-tools v0.10.9  |  106 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```

@@ -214,6 +214,7 @@
       "source_display": "Workflow Note 🆎",
       "source_category": "🆎 AusBoss/Utility",
       "kind": "纯前端节点：无输入无输出、不进提示词；Python 侧只是空壳注册。",
+      "rewritten_as_original": "2026-12-18 数据层与前端已整份重写为自写实现，来源见 ORIGINS.json（origin=original, relation=idea）。本条仅保留 v0.4.0 初次移植的历史档案，不再表示当前代码来源。",
       "files": [
         {
           "from": "nodes/node_workflow_note.py",

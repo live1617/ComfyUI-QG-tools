@@ -26,6 +26,10 @@ What is deliberately different from that pair:
     average side, and only writes the part of the rectangle that lands inside
     the picture, so a crop that hung outside the frame loses nothing on the way
     home.
+  * The four pad amounts are clamped to the distance from the painted box to
+    each canvas edge, the way 孤海「遮罩裁剪V2」does: the composed crop box
+    stays inside the picture. Only multiple rounding / a custom frame can still
+    push it out, and only then does edge filling come in.
 
 The seam value handed to QG_CropRestore is a plain dict: ComfyUI passes
 arbitrary Python objects between nodes without serialising them.
@@ -197,7 +201,8 @@ class QGMaskCrop(io.ComfyNode):
             pads = (1.0, 1.0, 1.0, 1.0)
 
         rect, target, mode = plan_crop(
-            bounds, pads, size_mode, custom_width, custom_height, multiple
+            bounds, pads, size_mode, custom_width, custom_height, multiple,
+            (height, width),
         )
         raise_if_interrupted()
 

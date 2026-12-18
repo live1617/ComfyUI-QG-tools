@@ -19,8 +19,8 @@
 
 import { api } from "/scripts/api.js";
 import { app } from "/scripts/app.js";
-import { isQgNode } from "../shared/index.mjs?v=202612171602";
-import { nodeByExecutionId, outputKey, runScope } from "../shared/prompt_scope.mjs?v=202612171602";
+import { isQgNode } from "../shared/index.mjs?v=202612181640";
+import { nodeByExecutionId, outputKey, runScope } from "../shared/prompt_scope.mjs?v=202612181640";
 
 const rootGraph = () => app.rootGraph ?? app.graph ?? null;
 const graphOwner = (graph) => graph?.rootGraph?.id ?? graph?.id ?? null;

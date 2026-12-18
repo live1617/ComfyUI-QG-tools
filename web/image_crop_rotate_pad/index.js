@@ -1,7 +1,7 @@
-import { TRANSFORM_MIN_WIDTH, registerTransformExtension, transformPanelFloor } from "../shared/transform_editor.mjs?v=202612171602";
-import { chainCallback, keepDomWidgetWidthAuto } from "../shared/index.mjs?v=202612171602";
-import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202612171602";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612171602";
+import { TRANSFORM_MIN_WIDTH, registerTransformExtension, transformPanelFloor } from "../shared/transform_editor.mjs?v=202612181640";
+import { chainCallback, keepDomWidgetWidthAuto } from "../shared/index.mjs?v=202612181640";
+import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202612181640";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612181640";
 
 const PANEL_MIN_WIDTH = TRANSFORM_MIN_WIDTH;
 

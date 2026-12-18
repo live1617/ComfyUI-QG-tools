@@ -1,23 +1,16 @@
-"""Workflow Note — the card that makes a shared workflow self-explanatory.
+"""工作流说明卡 —— 让一份共享工作流自己把话说清楚。
 
-Ported from ComfyUI-AusBoss (nodes/node_workflow_note.py + the matching
-frontend), MIT licensed. Renamed to the QG_ prefix,
-category moved under ``QG-tools/工作流``, UI text translated to Chinese.
+整张卡片就是一层呈现面：标题横幅、一段 Markdown 用法说明、需要的模型
+（带下载按钮与各自放的目录）、依赖的节点包，以及作者的链接。前端会拿
+模型文件和节点包逐条对照本机安装情况、标出已装还是缺失，于是别人拿到
+一份工作流，第一跑之前就知道还差什么。
 
-The whole node is a presentation surface: a title banner, a short how-to in
-Markdown, the models it needs with download buttons and the folder each one
-goes in, the node packs it depends on, and the author's links. The frontend
-checks the model files and node packs against this install and marks each
-row installed or missing, so a downloaded workflow tells its new owner what
-is left to do before the first run.
+后端只留一个隐藏的 STRING 控件存整张卡片的 JSON，因此保存 / 载入 / 撤销 /
+API 格式都走 LiteGraph 默认路径。节点没有任何输出，不参与执行，永远不进
+prompt 图。
 
-The backend keeps one hidden STRING widget holding the card as JSON, so
-save/load, undo and the API format all ride LiteGraph's default path. Nothing
-executes: the node has no outputs and is never part of the prompt graph.
-
-Modified for ComfyUI-QG-tools on 2026-10-24: renamed to the QG_ prefix, category and
-display name localized, tooltips and comments rewritten.
-Third-party notice: THIRD-PARTY-NOTICES.md.
+本节点的实现为自写（2026-12-18 整份重写数据层与前端）；早期设计参考过
+同类说明卡节点的用法，具体出处见 NODE-ORIGINS.md。
 """
 
 from __future__ import annotations

@@ -1,150 +1,178 @@
-// Workflow Note 🆎 — the card that makes a shared workflow self-explanatory.
+// 工作流说明卡 —— 画在节点上的一张"说明书"
 //
-// One hidden STRING widget holds the card as JSON (title, subtitle, author,
-// Markdown body, model rows, node-pack rows, links). This file renders it
-// on the node face, checks every model file and node pack against this
-// install, and opens the editor dialog. All parsing and the model match
-// live in js/shared/workflow_note.mjs under node:test.
+// 卡片数据整段存在一个隐藏的 STRING 控件里：标题、副标题、作者、Markdown
+// 正文、模型清单、依赖包清单、链接。这个文件负责把它画到节点表面、逐个
+// 核对模型文件与节点包在本机装没装，并提供那个 ✎ 编辑对话框。数据的解析、
+// 匹配全在 workflow_note.mjs（纯逻辑，可在 node 下测）。
 //
-// Safety: a downloaded workflow is someone else's text. Nothing here goes
-// through innerHTML - every string becomes a text node - and only http(s)
-// URLs become buttons or links (the parser already filtered them).
+// 安全约定：别人分享的工作流里那段文本是"外人写的东西"。这里一律不碰
+// innerHTML —— 每个字符串都变成文本节点；链接只放行 http(s)，解析层已经滤过。
 
 import { api } from "/scripts/api.js";
-import { zh, zhPair } from "../shared/zh.mjs?v=202612171602";
+import { zh, zhPair } from "../shared/zh.mjs?v=202612181640";
 import { app } from "/scripts/app.js";
-import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612171602";
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange } from "../shared/index.mjs?v=202612171602";
-import { collectGraphNodes } from "../shared/appearance.mjs?v=202612171602";
-import { copyToClipboard } from "../shared/clipboard.mjs?v=202612171602";
-import { confirmDiscard } from "../shared/discard_prompt.mjs?v=202612171602";
-import { WIDGET_FRAME, fillNodeHeight, holdNodeMinHeight } from "../shared/panel_layout.mjs?v=202612171602";
-import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612171602";
+import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612181640";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange } from "../shared/index.mjs?v=202612181640";
+import { collectGraphNodes } from "../shared/appearance.mjs?v=202612181640";
+import { copyToClipboard } from "../shared/clipboard.mjs?v=202612181640";
+import { confirmDiscard } from "../shared/discard_prompt.mjs?v=202612181640";
+import { WIDGET_FRAME, fillNodeHeight, holdNodeMinHeight } from "../shared/panel_layout.mjs?v=202612181640";
+import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612181640";
 import {
   COMMON_FOLDERS,
   INPUT_FOLDER,
   LAYOUTS,
   MODEL_COLUMNS,
+  ROW_CAP,
+  baseName,
   groupModels,
   hostLabel,
   listedSpelling,
   loadersNeeding,
   loraRowsNeeding,
   matchInstalled,
+  modelsFromGraph,
   noteFit,
   noteIsEmpty,
+  noteOverCap,
   normalizeNote,
   packsFromGraph,
   parseMarkdown,
   rowFromCells,
   serializeNote,
   subfolderOf,
-} from "../shared/workflow_note.mjs?v=202612171602";
-import { comboValues, commitWidgetValue } from "../shared/widget_card_math.mjs?v=202612171602";
-import { parseRows, serializeRows } from "../shared/lora_stack.mjs?v=202612171602";
+} from "../shared/workflow_note.mjs?v=202612181640";
+import { comboValues, commitWidgetValue } from "../shared/widget_card_math.mjs?v=202612181640";
+import { parseRows, serializeRows } from "../shared/lora_stack.mjs?v=202612181640";
 
 const NODE_CLASS = "QG_WorkflowNote";
-const CSS_ID = "qgtools-workflow-note-css";
-const WIDGET_NAME = "qg_workflow_note_panel";
+const STYLE_ID = "qgtools-workflow-note-css";
+const PANEL_WIDGET = "qg_workflow_note_panel";
 const PANEL_MIN_WIDTH = sizeFor("QG_WorkflowNote").minW;
 const CARD_MIN_HEIGHT = 160;
 const BANNER_MIN_HEIGHT = 64;
 const DEFAULT_SIZE = [sizeFor("QG_WorkflowNote").w, heightFor("QG_WorkflowNote") ?? 620];
-const FOLDER_CACHE_MS = 30000;
-// The classic canvas lays a node's first widget 2 px below its title. Only
-// used before the node has been laid out once; after that the widget's own
-// position is read.
+const FOLDER_TTL = 30000;
+// /models 会把扩展注册的非模型目录也列出来（配置、代码、输出、字体、LUT、
+// 提示词/数据集等）；它们不是模型目录，不进目录下拉框，也不参与抓模型时的
+// 本机清单反查（免得同名文件被误配到那里）。注意 input 不在此列：工作流
+// 说明卡的模型行允许指向 input 里的示例输入。全部用小写，比较时也转小写。
+const NON_MODEL_FOLDERS = new Set([
+  "configs",
+  "custom_nodes",
+  "output",
+  "temp",
+  "datasets",
+  "saved_prompts",
+  "vhs_video_formats",
+  "kjnodes_fonts",
+  "luts",
+]);
+const isModelFolder = (name) => !NON_MODEL_FOLDERS.has(String(name).toLowerCase());
+// 经典画布把节点的第一个控件排在标题下方 2px；只在节点还没排过版时用，
+// 排过之后就读控件自己的 y。
 const PANEL_TOP = 2;
 
 // ---------------------------------------------------------------------------
-// Server lookups, cached across every note on the canvas
+// 服务端查询：画布上所有卡片共用缓存
 // ---------------------------------------------------------------------------
 
-const folderLists = new Map(); // dir -> { at, promise }
-let modelFolders = null; // Promise<string[]> from GET /models
+const folderCache = new Map(); // 目录名 -> { at, promise }
+let modelFolderPromise = null; // /models 的 Promise<string[]>
 
-function listFolder(dir, fresh = false) {
-  const cached = folderLists.get(dir);
-  if (!fresh && cached && performance.now() - cached.at < FOLDER_CACHE_MS) return cached.promise;
-  // Three answers, not two: the list, null for "this install has no such
-  // folder" (a plain 404, which is normal for e.g. video_models), and
-  // undefined for "the lookup itself failed" - a 403, a 500, a proxy page, a
-  // server still starting, or no network at all. Calling the second and third
-  // the same thing is how a hiccup turns into "you have not installed this".
-  const promise = api
-    .fetchApi(`/models/${encodeURIComponent(dir)}`)
-    .then((response) => {
-      if (response.ok) return response.json().then((files) => (Array.isArray(files) ? files : undefined));
-      return response.status === 404 ? null : undefined;
-    })
-    .catch(() => undefined);
-  folderLists.set(dir, { at: performance.now(), promise });
+// 返回三种状态而不是两种：数组=目录内容；null=本机没这个目录（404，像
+// video_models 那样正常）；undefined=这次根本没查成（403/500/代理页/服务
+// 没起来/断网）。把后两者混为一谈，一次网络抖动就会被说成"你没装这个"。
+function fetchModelFiles(dir, forceRefresh = false) {
+  const cached = folderCache.get(dir);
+  if (!forceRefresh && cached && performance.now() - cached.at < FOLDER_TTL) return cached.promise;
+  const promise = withTimeout(
+    api
+      .fetchApi(`/models/${encodeURIComponent(dir)}`)
+      .then((response) => {
+        if (response.ok) return response.json().then((files) => (Array.isArray(files) ? files : undefined));
+        return response.status === 404 ? null : undefined;
+      }),
+    FOLDER_TIMEOUT,
+  ).catch(() => undefined);
+  folderCache.set(dir, { at: performance.now(), promise });
+  // 超时/网络失败得到的 undefined 不留在缓存里：缓存只记明确答案（文件清单或 404），
+  // 否则一次抖动会让这个目录在 TTL 内一直显示“查不成”，下次重试也要白等。
+  promise.then((files) => {
+    if (files === undefined && folderCache.get(dir)?.promise === promise) folderCache.delete(dir);
+  });
   return promise;
 }
 
-// true: there; false: not there (404); undefined: could not find out.
-function inputExists(name) {
-  const query = new URLSearchParams({ filename: name, type: "input" });
-  return api
-    .fetchApi(`/view?${query}`, { method: "HEAD" })
+// true=在；false=不在（404）；undefined=这次没查出来。
+// /view 只把 filename 当根目录下的文件名，子目录要单独放进 subfolder；
+// 把 "sub/a.png" 整串塞进 filename 会去 input 根目录找 a.png，误报缺失。
+function probeInput(name) {
+  const normalized = String(name ?? "").replace(/\\/g, "/");
+  const query = new URLSearchParams({ filename: baseName(normalized), type: "input" });
+  const subfolder = subfolderOf(normalized);
+  if (subfolder) query.set("subfolder", subfolder);
+  return withTimeout(
+    api.fetchApi(`/view?${query}`, { method: "HEAD" }),
+    FOLDER_TIMEOUT,
+  )
     .then((response) => (response.ok ? true : response.status === 404 ? false : undefined))
     .catch(() => undefined);
 }
 
-// /models 只给文件夹下拉框提供建议值。请求要是挂住（后端不响应、连接半开），
-// 不能一直等下去 —— openEditor 的 busy 标记会跟着永远为真，✎ 从此点了毫无反应
-// （而且一句提示都没有）；更糟的是 modelFolders 缓存的就是这个 promise，
-// 连重试的机会都没有。
-const FOLDERS_TIMEOUT_MS = 5000;
+// /models 只给编辑器的目录下拉框补建议值。这个请求要是挂住（后端不响应、
+// 连接半开），编辑器开头那个 busy 标记会永远为真，✎ 从此点了没反应还不报错；
+// 更糟的是缓存记的正是这个 promise，连重试机会都没有。所以给它加超时。
+const FOLDER_TIMEOUT = 5000;
 
 function withTimeout(promise, ms) {
+  let timer = 0;
   return Promise.race([
     promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms)),
-  ]);
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
-function knownFolders() {
-  modelFolders ??= withTimeout(
+function fetchModelFolders() {
+  modelFolderPromise ??= withTimeout(
     api.fetchApi("/models").then((response) => (response.ok ? response.json() : [])),
-    FOLDERS_TIMEOUT_MS,
+    FOLDER_TIMEOUT,
   )
     .then((list) => (Array.isArray(list) ? list.filter((item) => typeof item === "string") : []))
     .catch(() => {
-      // 超时和失败都不进缓存：下拉框少几个建议值不影响编辑，下次打开再试一次。
-      modelFolders = null;
+      // 超时和失败都不进缓存：下拉框少几个建议值不影响编辑，下次开再试。
+      modelFolderPromise = null;
       return [];
     });
-  return modelFolders;
+  return modelFolderPromise;
 }
 
-function nodeTypeRegistered(type) {
+function isNodeTypeRegistered(type) {
   return Boolean(type && globalThis.LiteGraph?.registered_node_types?.[type]);
 }
 
-function moduleOfType(type) {
+function pythonModuleOf(type) {
   return globalThis.LiteGraph?.registered_node_types?.[type]?.nodeData?.python_module;
 }
 
 // ---------------------------------------------------------------------------
-// Pack repository URLs, cached for the whole page lifetime
+// 节点包仓库地址：整页只查一次
 // ---------------------------------------------------------------------------
 
 const QG_REPOSITORY = "https://github.com/live1617/ComfyUI-QG-tools";
 
-// Pack name -> repository URL. ComfyUI itself never hands out a pack's repo
-// URL; the only local source is ComfyUI-Manager's index. Two rules, learned
-// the hard way (v0.4.0 regression):
-//   * skip_update=true is mandatory. Without it Manager runs its git update
-//     check on the way out; every pack it flags "updatable" is appended to
-//     Manager's startup queue and the next launch execv-restarts. A page
-//     view must never have that side effect.
-//   * even with the flag the endpoint still assembles a ~5 MB payload
-//     server-side (measured 2.6 s here), so the lookup is lazy: it runs when
-//     a note editor opens or "Detect" is pressed, never on page load.
-let packUrlIndexPromise = null;
-function packUrlsByName() {
-  packUrlIndexPromise ??= (async () => {
+// 包名 -> 仓库地址。ComfyUI 自己从不吐出包的仓库地址，本地唯一的来源是
+// ComfyUI-Manager 的索引。两条经验（v0.4.0 踩过）：
+//   * skip_update=true 必须带。不带的话 Manager 会在返回时顺手跑 git 更新
+//     检查，把每个"可更新"的包塞进启动队列，下次启动直接 execv 重启。
+//     看一眼页面绝不能有这种副作用。
+//   * 即便带了，这个接口仍要在服务端拼 ~5MB 的数据（本机实测 2.6s），所以
+//     查询是懒的：只在编辑器打开或按"探测"时才跑，绝不在页面加载时跑。
+let packIndexPromise = null;
+function packRepositoryIndex() {
+  packIndexPromise ??= (async () => {
     const index = new Map();
     for (const path of [
       "/api/customnode/getlist?mode=cache&skip_update=true",
@@ -164,28 +192,24 @@ function packUrlsByName() {
         }
         if (index.size) break;
       } catch (e) {
-        // No Manager installed, or the API changed: URLs stay empty, the rest
-        // of the detection still works.
+        // 没装 Manager、或接口变了：地址留空，其余探测照常工作。
       }
     }
     return index;
   })();
-  return packUrlIndexPromise;
+  return packIndexPromise;
 }
-// No page-load warm-up on purpose. Warming right after page load was the
-// v0.4.0 regression: every page view hit Manager's getlist without
-// skip_update and refilled its restart queue. The note editor warms this on
-// open (see the packUrlsByName() call in the editor builder) and "Detect
-// from this workflow" awaits it, so nothing is lost by being lazy here.
+// 故意不在页面加载时预热。预热正是 v0.4.0 那次回归：每次看页面都无 skip_update
+// 地打 getlist，把重启队列填满。编辑器打开时会预热，"探测"会等它，懒着不吃亏。
 
 // ---------------------------------------------------------------------------
-// CSS
+// 样式
 // ---------------------------------------------------------------------------
 
 function ensureCss() {
-  if (document.getElementById(CSS_ID)) return;
+  if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement("style");
-  style.id = CSS_ID;
+  style.id = STYLE_ID;
   style.textContent = `
 .qgtools-note{box-sizing:border-box;width:100%;height:100%;padding:2px 6px 6px;pointer-events:none;overflow:hidden;--accent:${BRAND};}
 .qgtools-note *{box-sizing:border-box;}
@@ -245,7 +269,7 @@ function ensureCss() {
 .qgtools-note-chips{display:flex;flex-wrap:wrap;gap:6px;}
 .qgtools-note-chip{display:inline-flex;align-items:center;height:24px;padding:0 10px;border:1px solid #3a4047;border-radius:12px;background:#23272c;color:#d7dde2;font-size:11px;text-decoration:none;white-space:nowrap;pointer-events:auto;}
 .qgtools-note-chip:hover{border-color:var(--accent);color:#fff;}
-/* editor dialog */
+/* 编辑对话框 */
 .qgtools-note-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);}
 .qgtools-note-dialog{display:flex;flex-direction:column;width:min(860px,94vw);max-height:92vh;border:1px solid #3a4047;border-radius:9px;background:#1c1f23;box-shadow:0 12px 40px rgba(0,0,0,.6);color:#d7dde2;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
 .qgtools-note-dialog *{box-sizing:border-box;}
@@ -264,10 +288,18 @@ function ensureCss() {
 .qgtools-note-dialog input:focus,.qgtools-note-dialog textarea:focus,.qgtools-note-dialog select:focus{border-color:${BRAND};}
 .qgtools-note-table{display:flex;flex-direction:column;gap:4px;}
 .qgtools-note-trow{display:grid;gap:6px;align-items:center;}
-.qgtools-note-trow.models{grid-template-columns:minmax(120px,1.5fr) 130px 70px minmax(100px,1fr) minmax(100px,1fr) 24px;}
-.qgtools-note-trow.packs{grid-template-columns:minmax(120px,1fr) minmax(120px,1.4fr) minmax(120px,1fr) 24px;}
-.qgtools-note-trow.links{grid-template-columns:minmax(120px,1fr) minmax(120px,2fr) 24px;}
+.qgtools-note-trow.models{grid-template-columns:16px minmax(120px,1.5fr) 130px 70px minmax(100px,1fr) minmax(100px,1fr) 24px;}
+.qgtools-note-trow.packs{grid-template-columns:16px minmax(120px,1fr) minmax(120px,1.4fr) minmax(120px,1fr) 24px;}
+.qgtools-note-trow.links{grid-template-columns:16px minmax(120px,1fr) minmax(120px,2fr) 24px;}
 .qgtools-note-trow.head{color:#78908e;font-size:10px;letter-spacing:.06em;text-transform:uppercase;}
+/* 行首拖拽手柄：按下手柄上下拖即可调整清单顺序（卡片按这个顺序显示）。 */
+.qgtools-note-grip{width:16px;height:24px;display:grid;place-items:center;padding:0;border:none;border-radius:4px;background:transparent;color:#6f7c83;cursor:grab;touch-action:none;}
+.qgtools-note-grip:hover{color:#e6f4f3;background:#23272c;}
+.qgtools-note-grip:active{cursor:grabbing;}
+.qgtools-note-grip svg{display:block;width:8px;height:14px;fill:currentColor;pointer-events:none;}
+.qgtools-note-trow.dragging{opacity:.45;}
+.qgtools-note-trow.drop-above{box-shadow:0 -3px 0 0 ${BRAND};}
+.qgtools-note-trow.drop-below{box-shadow:0 3px 0 0 ${BRAND};}
 .qgtools-note-x{width:24px;height:24px;padding:0;border:1px solid transparent;border-radius:5px;background:transparent;color:#9ba2aa;cursor:pointer;}
 .qgtools-note-x:hover{border-color:#3a4047;color:#fff;}
 .qgtools-note-btn{height:26px;padding:0 10px;border:1px solid #3a4047;border-radius:5px;background:#23272c;color:#d7dde2;font:12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;}
@@ -284,71 +316,71 @@ function ensureCss() {
 }
 
 // ---------------------------------------------------------------------------
-// DOM helpers
+// 建 DOM 的小工具
 // ---------------------------------------------------------------------------
 
-function el(tag, className, text) {
+function elem(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
 }
 
-function externalLink(url, className, text) {
-  const link = el("a", className, text);
+function safeLink(url, className, text) {
+  const link = elem("a", className, text);
   link.href = url;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  // A click on a link must not become a node drag.
+  // 点在链接上不能被当成拖动节点。
   link.addEventListener("pointerdown", (event) => event.stopPropagation());
   return link;
 }
 
-function spansInto(parent, spans) {
+function appendSpans(parent, spans) {
   for (const span of spans) {
     if (span.type === "br") parent.append(document.createElement("br"));
-    else if (span.type === "strong") parent.append(el("strong", "", span.text));
-    else if (span.type === "em") parent.append(el("em", "", span.text));
-    else if (span.type === "code") parent.append(el("code", "", span.text));
-    else if (span.type === "link") parent.append(externalLink(span.url, "", span.text));
+    else if (span.type === "strong") parent.append(elem("strong", "", span.text));
+    else if (span.type === "em") parent.append(elem("em", "", span.text));
+    else if (span.type === "code") parent.append(elem("code", "", span.text));
+    else if (span.type === "link") parent.append(safeLink(span.url, "", span.text));
     else parent.append(document.createTextNode(span.text));
   }
 }
 
-function markdownInto(parent, text) {
+function appendMarkdown(parent, text) {
   for (const block of parseMarkdown(text)) {
     if (block.type === "heading") {
-      const heading = el(`h${block.level}`);
-      spansInto(heading, block.spans);
+      const heading = elem(`h${block.level}`);
+      appendSpans(heading, block.spans);
       parent.append(heading);
     } else if (block.type === "list") {
-      const list = el(block.ordered ? "ol" : "ul");
+      const list = elem(block.ordered ? "ol" : "ul");
       for (const item of block.items) {
-        const li = el("li");
-        spansInto(li, item);
+        const li = elem("li");
+        appendSpans(li, item);
         list.append(li);
       }
       parent.append(list);
-    } else if (block.type === "hr") parent.append(el("hr"));
-    else if (block.type === "code") parent.append(el("pre", "", block.text));
+    } else if (block.type === "hr") parent.append(elem("hr"));
+    else if (block.type === "code") parent.append(elem("pre", "", block.text));
     else {
-      const paragraph = el("p");
-      spansInto(paragraph, block.spans);
+      const paragraph = elem("p");
+      appendSpans(paragraph, block.spans);
       parent.append(paragraph);
     }
   }
 }
 
-// 点一下文件名就把名字换成「已复制」，过一会儿换回来。
+// 点一下文件名就把文字换成"已复制"，过一会儿换回来。
 //
-// 🔴 恢复原来靠「文本还等于我写进去的那句」判断，而这句话在中文界面下会被汉化
-// 插件的 DOM 翻译器改写成「已复制」—— 判断永远为假，名字就停在提示上不回来
-// （实测：点一下之后文件名永久变成「已复制」，看着像把名字改掉了）。现在把
+// 🔴 恢复原来靠"文本还等于我写进去的那句"判断，而这句话在中文界面下会被
+// 汉化插件的 DOM 翻译器改写成"已复制"—— 判断永远为假，名字就停在提示上不回来
+// （实测：点一下之后文件名永久变成"已复制"，看着像把名字改掉了）。现在把
 // 真名存进 dataset，定时器只按它恢复，与自己写过什么无关。
-async function copyText(text, element) {
+async function copyWithFeedback(text, element) {
   const copied = await copyToClipboard(text);
   element.dataset.qgName ??= element.textContent;
-  // A blocked clipboard says so; the name is still on screen to copy by hand.
+  // 剪贴板被拦时如实说明；文件名还留在屏幕上手拷。
   element.textContent = copied ? zh("copied") : zh("copy blocked");
   setTimeout(() => {
     if (element.isConnected) element.textContent = element.dataset.qgName;
@@ -356,51 +388,51 @@ async function copyText(text, element) {
 }
 
 // ---------------------------------------------------------------------------
-// The card
+// 卡片渲染
 // ---------------------------------------------------------------------------
 
-function setDot(dot, status, title) {
+function paintDot(dot, status, title) {
   dot.className = `qgtools-note-dot ${status}`;
   dot.title = title ?? "";
 }
 
-function modelRow(state, row) {
-  const line = el("div", "qgtools-note-row");
-  const dot = el("span", "qgtools-note-dot checking");
-  const file = el("div", "qgtools-note-file");
-  const name = el("div", "qgtools-note-name", row.name);
+function buildModelRow(state, row) {
+  const line = elem("div", "qgtools-note-row");
+  const dot = elem("span", "qgtools-note-dot checking");
+  const file = elem("div", "qgtools-note-file");
+  const name = elem("div", "qgtools-note-name", row.name);
   name.title = zhPair(
     `${row.name} - click to copy the file name`,
     `${row.name} —— 点一下复制文件名`);
   name.addEventListener("pointerdown", (event) => event.stopPropagation());
-  name.addEventListener("click", () => copyText(row.name, name));
+  name.addEventListener("click", () => copyWithFeedback(row.name, name));
   file.append(name);
   const metaBits = [];
   if (row.note) metaBits.push(row.note);
-  const meta = el("div", "qgtools-note-meta", metaBits.join(" · "));
+  const meta = elem("div", "qgtools-note-meta", metaBits.join(" · "));
   if (metaBits.length) file.append(meta);
-  const action = el("span", "qgtools-note-action");
+  const action = elem("span", "qgtools-note-action");
   line.append(dot, file, action);
 
   const showDownload = () => {
     action.textContent = "";
     if (row.url) {
-      const button = externalLink(row.url, "qgtools-note-dl", "");
+      const button = safeLink(row.url, "qgtools-note-dl", "");
       button.append(document.createTextNode(zh("Download")));
-      if (row.size) button.append(el("span", "size", row.size));
+      if (row.size) button.append(elem("span", "size", row.size));
       const host = hostLabel(row.url) || row.url;
       button.title = zhPair(`Opens ${host} in a new tab`, `在新标签页打开 ${host}`);
       action.append(button);
     } else if (row.size) {
-      action.append(el("span", "qgtools-note-meta", row.size));
+      action.append(elem("span", "qgtools-note-meta", row.size));
     }
   };
   const showInstalled = (path) => {
     action.textContent = "";
-    const pill = el("span", "qgtools-note-pill");
+    const pill = elem("span", "qgtools-note-pill");
     pill.append(document.createTextNode(zh("✓ installed")));
     if (row.url) {
-      const link = externalLink(row.url, "", "↗");
+      const link = safeLink(row.url, "", "↗");
       const host = hostLabel(row.url) || row.url;
       link.title = zhPair(`Source: ${host}`, `来源：${host}`);
       pill.append(link);
@@ -408,20 +440,17 @@ function modelRow(state, row) {
     pill.title = path ? zhPair(`Found: ${path}`, `已找到：${path}`) : zh("Found");
     action.append(pill);
   };
-  // The file is here, but in a subfolder, and a loader still asks for the
-  // bare name: ComfyUI marks that loader red. Use it points the loaders at
-  // the copy that was found. LoRA Loader rows get the same button: that
-  // loader finds the file by its name when it runs, and the row then holds
-  // the real path.
+  // 文件在，但在子目录里，某个加载器还写着裸文件名：ComfyUI 会把那个加载器
+  // 标红。"Use it" 把这些加载器指向刚找到的那一份。LoRA 栈的行也一样。
   const showElsewhere = (path, loaders, loraRows = [], files = []) => {
     action.textContent = "";
     const folder = subfolderOf(path);
-    const pill = el("span", "qgtools-note-pill elsewhere",
+    const pill = elem("span", "qgtools-note-pill elsewhere",
       zhPair(`in ${folder}/`, `在 ${folder}/ 里`));
     const asking = [...loaders, ...loraRows];
     const names = [...new Set(asking.map((entry) => entry.node.title || entry.node.type))].join(", ");
-    // 句子带路径与节点名，进不了字典（`zh()` 只能命中整串），两种语言各写一份。
-    // 英文那一份保留单复数 — 中文不需要，别把英文一起写坏。
+    // 这句带路径和节点名，进不了字典（zh() 只命中整串），两种语言各写一份。
+    // 英文那份保留单复数 —— 中文不需要，别把英文一起写坏。
     pill.title = loaders.length
       ? zhPair(
         `Found as ${path}, but ${names} ${asking.length === 1 ? "asks" : "ask"} for ${row.name}, which ComfyUI cannot find.`,
@@ -429,7 +458,7 @@ function modelRow(state, row) {
       : zhPair(
         `Found as ${path}. ${names} still ${asking.length === 1 ? "has" : "have"} it as ${row.name} and will find it by name.`,
         `实际在 ${path}。${names} 里写的还是 ${row.name}，运行时会按文件名找到它。`);
-    const use = el("button", "qgtools-note-use", zh("Use it"));
+    const use = elem("button", "qgtools-note-use", zh("Use it"));
     use.type = "button";
     use.title = zhPair(`Point ${names} at ${path}.`, `把 ${names} 指向 ${path}。`);
     use.addEventListener("pointerdown", (event) => event.stopPropagation());
@@ -450,7 +479,7 @@ function modelRow(state, row) {
       }
       app.graph?.setDirtyCanvas?.(true, true);
       notifyQgChange();
-      checkModels(state, false);
+      verifyModels(state, false);
     });
     action.append(pill, use);
   };
@@ -459,54 +488,53 @@ function modelRow(state, row) {
   return line;
 }
 
-function packRow(state, row) {
-  const line = el("div", "qgtools-note-row");
-  const dot = el("span", "qgtools-note-dot unknown");
-  const file = el("div", "qgtools-note-file");
-  const name = el("div", "qgtools-note-name", row.name);
+function buildPackRow(state, row) {
+  const line = elem("div", "qgtools-note-row");
+  const dot = elem("span", "qgtools-note-dot unknown");
+  const file = elem("div", "qgtools-note-file");
+  const name = elem("div", "qgtools-note-name", row.name);
   name.style.cursor = "default";
   file.append(name);
-  const action = el("span");
+  const action = elem("span");
   line.append(dot, file, action);
-  const installed = row.node ? nodeTypeRegistered(row.node) : null;
+  const installed = row.node ? isNodeTypeRegistered(row.node) : null;
   if (installed === true) {
-    setDot(dot, "ok", zhPair(`${row.node} is registered on this install`,
+    paintDot(dot, "ok", zhPair(`${row.node} is registered on this install`,
       `本机已注册 ${row.node}`));
-    const pill = el("span", "qgtools-note-pill", zh("✓ installed"));
+    const pill = elem("span", "qgtools-note-pill", zh("✓ installed"));
     if (row.url) {
-      const link = externalLink(row.url, "", "↗");
+      const link = safeLink(row.url, "", "↗");
       link.title = row.url;
       pill.append(link);
     }
     action.append(pill);
   } else {
-    setDot(dot, installed === false ? "missing" : "unknown",
+    paintDot(dot, installed === false ? "missing" : "unknown",
       installed === false
         ? zhPair(`${row.node} is not registered here - install the pack`,
           `本机没有注册 ${row.node} —— 需要安装这个节点包`)
         : zh("No probe node set, so this row is not checked"));
     if (row.url) {
-      const button = externalLink(row.url, "qgtools-note-dl",
+      const button = safeLink(row.url, "qgtools-note-dl",
         installed === false ? zh("Get it") : zh("Open"));
       button.title = row.url;
       action.append(button);
     } else if (installed === false) {
-      action.append(el("span", "qgtools-note-pill missing", zh("missing")));
+      action.append(elem("span", "qgtools-note-pill missing", zh("missing")));
     }
   }
   return line;
 }
 
-function sectionHeading(text) {
-  const heading = el("div", "qgtools-note-h");
-  heading.append(el("span", "", text), el("span", "spacer"));
+function sectionTitle(text) {
+  const heading = elem("div", "qgtools-note-h");
+  heading.append(elem("span", "", text), elem("span", "spacer"));
   return heading;
 }
 
-// The frontend hangs a "which pack" badge above every custom node. On a
-// banner - a title label for a column or stage - it floats in space, so
-// the banner layout hides it and the card layout puts it back.
-function setBadgesHidden(node, hidden) {
+// 前端会在每个自定义节点上方挂一个 which pack（属于哪个包）的徽章。横幅布局只是某列/
+// 某阶段的标题条，徽章飘在空中不好看，所以横幅藏掉、卡片布局恢复。
+function suppressBadges(node, hidden) {
   if (hidden === Boolean(node.__qgBadgesHidden)) return;
   try {
     if (hidden) {
@@ -518,28 +546,28 @@ function setBadgesHidden(node, hidden) {
     }
     node.__qgBadgesHidden = hidden;
   } catch {
-    // A frozen node keeps its badge; nothing else depends on this.
+    // 节点被冻结时保留徽章；没有别的东西依赖这个。
   }
 }
 
-function render(state) {
+function renderCard(state) {
   const { note } = state;
   const root = state.root;
   root.classList.toggle("is-banner", note.layout === "banner");
-  setBadgesHidden(state.node, note.layout === "banner" && !noteIsEmpty(note));
+  suppressBadges(state.node, note.layout === "banner" && !noteIsEmpty(note));
   root.style.setProperty("--accent", note.accent || BRAND);
   const scroll = state.scroll;
   scroll.textContent = "";
   state.rows = [];
 
-  const head = el("div", "qgtools-note-head");
-  head.append(el("h1", "qgtools-note-title", note.title || zh("Untitled workflow")));
-  if (note.subtitle) head.append(el("p", "qgtools-note-subtitle", note.subtitle));
+  const head = elem("div", "qgtools-note-head");
+  head.append(elem("h1", "qgtools-note-title", note.title || zh("Untitled workflow")));
+  if (note.subtitle) head.append(elem("p", "qgtools-note-subtitle", note.subtitle));
   if (note.author) {
-    head.append(el("p", "qgtools-note-author",
+    head.append(elem("p", "qgtools-note-author",
       zhPair(`by ${note.author}`, `作者：${note.author}`)));
   }
-  const edit = el("button", "qgtools-note-edit", "✎");
+  const edit = elem("button", "qgtools-note-edit", "✎");
   edit.type = "button";
   edit.title = zh("Edit this note");
   edit.addEventListener("pointerdown", (event) => event.stopPropagation());
@@ -548,7 +576,7 @@ function render(state) {
   scroll.append(head);
 
   if (noteIsEmpty(note)) {
-    scroll.append(el("div", "qgtools-note-empty", zh(
+    scroll.append(elem("div", "qgtools-note-empty", zh(
       "Click ✎ to give this workflow a title, a how-to, the models it needs with download links, and your own links.")));
     state.domWidget.options.getMinHeight = () => CARD_MIN_HEIGHT + WIDGET_FRAME;
     return;
@@ -560,57 +588,57 @@ function render(state) {
   state.domWidget.options.getMinHeight = () => CARD_MIN_HEIGHT + WIDGET_FRAME;
 
   if (note.body.trim()) {
-    const section = el("div", "qgtools-note-section");
-    const body = el("div", "qgtools-note-body");
+    const section = elem("div", "qgtools-note-section");
+    const body = elem("div", "qgtools-note-body");
     body.addEventListener("pointerdown", (event) => event.stopPropagation());
-    markdownInto(body, note.body);
+    appendMarkdown(body, note.body);
     section.append(body);
     scroll.append(section);
   }
 
   if (note.models.length) {
-    const section = el("div", "qgtools-note-section");
-    const heading = sectionHeading(zh("Models"));
-    const recheck = el("button", "qgtools-note-mini", zh("↻ check files"));
+    const section = elem("div", "qgtools-note-section");
+    const heading = sectionTitle(zh("Models"));
+    const recheck = elem("button", "qgtools-note-mini", zh("↻ check files"));
     recheck.type = "button";
     recheck.title = zh("Look for each file again (after moving files in, or pressing R)");
     recheck.addEventListener("pointerdown", (event) => event.stopPropagation());
-    recheck.addEventListener("click", () => checkModels(state, true));
+    recheck.addEventListener("click", () => verifyModels(state, true));
     heading.append(recheck);
     section.append(heading);
     for (const group of groupModels(note.models)) {
-      section.append(el("div", "qgtools-note-folder", `📂 ${group.path}`));
-      for (const row of group.rows) section.append(modelRow(state, row));
+      section.append(elem("div", "qgtools-note-folder", `📂 ${group.path}`));
+      for (const row of group.rows) section.append(buildModelRow(state, row));
     }
     scroll.append(section);
   }
 
   if (note.packs.length) {
-    const section = el("div", "qgtools-note-section");
-    section.append(sectionHeading(zh("Node packs")));
-    for (const row of note.packs) section.append(packRow(state, row));
+    const section = elem("div", "qgtools-note-section");
+    section.append(sectionTitle(zh("Node packs")));
+    for (const row of note.packs) section.append(buildPackRow(state, row));
     scroll.append(section);
   }
 
   if (note.links.length) {
-    const section = el("div", "qgtools-note-section");
-    section.append(sectionHeading(zh("Links")));
-    const chips = el("div", "qgtools-note-chips");
+    const section = elem("div", "qgtools-note-section");
+    section.append(sectionTitle(zh("Links")));
+    const chips = elem("div", "qgtools-note-chips");
     for (const row of note.links) {
-      if (row.url) chips.append(externalLink(row.url, "qgtools-note-chip", row.label));
-      else chips.append(el("span", "qgtools-note-chip", row.label));
+      if (row.url) chips.append(safeLink(row.url, "qgtools-note-chip", row.label));
+      else chips.append(elem("span", "qgtools-note-chip", row.label));
     }
     section.append(chips);
     scroll.append(section);
   }
 
-  checkModels(state, false);
+  verifyModels(state, false);
 }
 
-async function checkModels(state, fresh) {
+async function verifyModels(state, fresh) {
   const generation = (state.checkGeneration = (state.checkGeneration || 0) + 1);
   const rows = state.rows;
-  for (const entry of rows) setDot(entry.dot, "checking", zh("checking…"));
+  for (const entry of rows) paintDot(entry.dot, "checking", zh("checking…"));
   const byDir = new Map();
   for (const entry of rows) {
     const dir = entry.row.dir;
@@ -620,41 +648,41 @@ async function checkModels(state, fresh) {
   await Promise.all([...byDir.entries()].map(async ([dir, entries]) => {
     if (!dir) {
       for (const entry of entries) {
-        setDot(entry.dot, "unknown", zh("No folder set, so this file is not checked"));
+        paintDot(entry.dot, "unknown", zh("No folder set, so this file is not checked"));
       }
       return;
     }
     if (dir === INPUT_FOLDER) {
       await Promise.all(entries.map(async (entry) => {
-        const found = await inputExists(entry.row.name);
+        const found = await probeInput(entry.row.name);
         if (generation !== state.checkGeneration) return;
         if (found === undefined) {
-          setDot(entry.dot, "unknown", zhPair(
+          paintDot(entry.dot, "unknown", zhPair(
             "Could not check the input folder this time",
             "这次没能检查 input 文件夹"));
           entry.showDownload();
         } else if (found) {
-          setDot(entry.dot, "ok", zh("Found in ComfyUI/input"));
+          paintDot(entry.dot, "ok", zh("Found in ComfyUI/input"));
           entry.showInstalled(`input/${entry.row.name}`);
         } else {
-          setDot(entry.dot, "missing", zh("Not in ComfyUI/input yet"));
+          paintDot(entry.dot, "missing", zh("Not in ComfyUI/input yet"));
           entry.showDownload();
         }
       }));
       return;
     }
-    const files = await listFolder(dir, fresh);
+    const files = await fetchModelFiles(dir, fresh);
     if (generation !== state.checkGeneration) return;
     for (const entry of entries) {
       if (files === undefined) {
-        setDot(entry.dot, "unknown", zhPair(
+        paintDot(entry.dot, "unknown", zhPair(
           "Could not read the model folders this time - press the refresh button to try again",
           "这次没能读到模型文件夹，按刷新按钮再试一次"));
         entry.showDownload();
         continue;
       }
       if (files === null) {
-        setDot(entry.dot, "unknown", zhPair(
+        paintDot(entry.dot, "unknown", zhPair(
           `This install has no "${dir}" model folder, so the file is not checked`,
           `本机没有「${dir}」这个模型文件夹，因此不检查这个文件`));
         entry.showDownload();
@@ -662,42 +690,39 @@ async function checkModels(state, fresh) {
       }
       const match = matchInstalled(entry.row.name, files);
       const elsewhere = match.found && subfolderOf(match.path);
-      const loaders = elsewhere ? loadersNeeding(entry.row.name, match.path, graphListWidgets()) : [];
-      const loraRows = elsewhere ? loraRowsNeeding(entry.row.name, match.path, graphLoraLoaders(), files) : [];
+      const loaders = elsewhere ? loadersNeeding(entry.row.name, match.path, collectComboWidgets()) : [];
+      const loraRows = elsewhere ? loraRowsNeeding(entry.row.name, match.path, collectLoraStacks(), files) : [];
       if (match.found && (loaders.length || loraRows.length)) {
-        setDot(entry.dot, "ok", zhPair(
+        paintDot(entry.dot, "ok", zhPair(
           `Found in ${subfolderOf(match.path)}/: ${match.path}`,
           `已在 ${subfolderOf(match.path)}/ 中找到：${match.path}`));
         entry.showElsewhere(match.path, loaders, loraRows, files);
       } else if (match.found) {
-        setDot(entry.dot, "ok", zhPair(`Found: ${match.path}`, `已找到：${match.path}`));
+        paintDot(entry.dot, "ok", zhPair(`Found: ${match.path}`, `已找到：${match.path}`));
         entry.showInstalled(match.path);
       } else {
-        setDot(entry.dot, "missing", zhPair(
+        paintDot(entry.dot, "missing", zhPair(
           `Not found in ComfyUI/models/${dir}`, `ComfyUI/models/${dir} 里没有找到`));
         entry.showDownload();
       }
     }
   }));
-  if (generation === state.checkGeneration) fitNote(state);
+  if (generation === state.checkGeneration) fitCard(state);
 }
 
 // ---------------------------------------------------------------------------
-// Fitting the node to the card (classic canvas)
+// 经典画布下按卡片内容调整节点高度
 // ---------------------------------------------------------------------------
 
-// Nodes 2.0 sizes the node to the card by itself; the classic canvas keeps
-// whatever height the workflow saved.
-function classicCanvas() {
+// Nodes 2.0 会自己把节点撑到卡片大小；经典画布保留工作流存下的高度。
+function isClassicCanvas() {
   return globalThis.LiteGraph?.vueNodesMode !== true;
 }
 
-// The card's natural height at a given width. For one read the card takes
-// that width and drops its 100% heights, so the content lays out at full
-// size with no scrollbar narrowing it; everything goes back before anything
-// is painted. The width is the node's, not the frame's: the frame can still
-// be a few pixels wide in the moment after it first appears.
-function naturalHeight(state, width) {
+// 卡片在某个宽度下的自然高度。量一次时先让卡片占满这个宽度、去掉 100% 的
+// 高度，内容就能完整铺开而不被滚动条挤窄；量完立刻还原，一切都发生在绘制前。
+// 宽度取节点的，而不是外框的：外框刚出现时可能只有几像素宽。
+function measureNaturalHeight(state, width) {
   const { root, card } = state;
   root.style.width = `${width}px`;
   root.style.height = "auto";
@@ -709,24 +734,22 @@ function naturalHeight(state, width) {
   return Number.isFinite(height) && height > 0 ? height : null;
 }
 
-// Grow the node until the card shows everything, and remember that height
-// as the node's floor. It never shrinks the node: a taller note keeps its
-// empty space until someone drags it shorter.
-function fitNote(state) {
-  if (!classicCanvas()) return;
+// 把节点撑高到卡片刚好全露出来，并把这个高度记成节点的下限。只长不缩：
+// 一张曾经很高的卡片会留着空白，直到有人手动把它拖矮。
+function fitCard(state) {
+  if (!isClassicCanvas()) return;
   const { node, root, domWidget } = state;
   const width = (node.size?.[0] ?? 0) - WIDGET_FRAME;
   if (!(width > 0)) return;
   let natural;
-  if (root.isConnected) natural = naturalHeight(state, width);
+  if (root.isConnected) natural = measureNaturalHeight(state, width);
   else {
-    // Not on the canvas yet - a workflow is loading. Lay the card out off
-    // screen instead.
-    const host = el("div");
+    // 还没挂到画布上 —— 工作流正在加载。把卡片挪到屏幕外排版。
+    const host = elem("div");
     host.style.cssText = "position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;";
     host.append(root);
     document.body.append(host);
-    natural = naturalHeight(state, width);
+    natural = measureNaturalHeight(state, width);
     root.remove();
     host.remove();
   }
@@ -740,10 +763,9 @@ function fitNote(state) {
   }
 }
 
-// Every list widget in the graph, subgraphs included: the loaders a found
-// file could be handed to. Local only - the graph already holds each
-// loader's choices, as ComfyUI's own server listed them.
-function graphListWidgets() {
+// 图里所有下拉框控件（含子图），即"找到的文件"可以指过去的那些加载器。
+// 只看本地：图里已经存着每个加载器的选项，就是 ComfyUI 服务端列出来那份。
+function collectComboWidgets() {
   const out = [];
   const seen = new Set();
   const walk = (graph) => {
@@ -761,17 +783,20 @@ function graphListWidgets() {
   return out;
 }
 
-// Every LoRA Loader in the graph, subgraphs included, with its rows. Its
-// file names sit in the rows' text, not in a list widget.
-function graphLoraLoaders() {
+// 图里所有 LoRA 栈（含子图）及其行。文件名在行的文本里，不在下拉框里。
+// 两类节点都存同一种行格式，只是控件名不同：加载器用 loras，开关栈用 rows_data。
+// 只认 loras 会漏掉开关栈里的模型。
+const LORA_STACK_WIDGETS = { QG_LoraLoader: "loras", QG_LoraSwitchStack: "rows_data" };
+function collectLoraStacks() {
   const out = [];
   const seen = new Set();
   const walk = (graph) => {
     if (!graph || seen.has(graph)) return;
     seen.add(graph);
     for (const node of graph._nodes ?? graph.nodes ?? []) {
-      if (node.type === "QG_LoraLoader") {
-        const widget = node.widgets?.find((item) => item.name === "loras");
+      const widgetName = LORA_STACK_WIDGETS[node.type];
+      if (widgetName) {
+        const widget = node.widgets?.find((item) => item.name === widgetName);
         if (widget && typeof widget.value === "string") out.push({ node, widget, rows: parseRows(widget.value) });
       }
       if (node.subgraph) walk(node.subgraph);
@@ -781,55 +806,86 @@ function graphLoraLoaders() {
   return out;
 }
 
+// "从工作流抓模型"的候选来源：图上每个 combo 控件当前选的文件 + LoRA 栈每行。
+// 只收集值，不判断是不是模型 —— 后缀过滤交给 shared 的 modelsFromGraph。
+// 目录提示用控件名做弱线索：ckpt/unet/vae/lora 这些常见叫法能直接对上目录，
+// 不认识的名字留空，最终以本机清单反查为准。
+function collectModelCandidates() {
+  const out = [];
+  const hintOf = (widgetName) => {
+    const name = String(widgetName ?? "").toLowerCase();
+    if (/ckpt|checkpoint/.test(name)) return "checkpoints";
+    if (/unet|diffusion_model|model_name/.test(name)) return "diffusion_models";
+    if (/vae/.test(name)) return "vae";
+    if (/lora/.test(name)) return "loras";
+    if (/clip_vision/.test(name)) return "clip_vision";
+    if (/control_net|controlnet/.test(name)) return "controlnet";
+    if (/clip|text_encoder|t5/.test(name)) return "text_encoders";
+    if (/upscale/.test(name)) return "upscale_models";
+    if (/style_model/.test(name)) return "style_models";
+    if (/embedding/.test(name)) return "embeddings";
+    return "";
+  };
+  for (const entry of collectComboWidgets()) {
+    out.push({ name: entry.value, hint: hintOf(entry.widget.name) });
+  }
+  for (const stack of collectLoraStacks()) {
+    for (const row of stack.rows ?? []) out.push({ name: row.name, hint: "loras" });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
-// The editor dialog
+// 编辑对话框
 // ---------------------------------------------------------------------------
 
-let openDialog = null;
-// openEditor 要先把模型文件夹取回来（一次 /models 请求）才建对话框。那一段空档
-// 里再点一次 ✎，第二个调用会再建一个 overlay 叠上去 —— 而 closeEditor() 只认
-// 最后建的那一个，下面那个再也关不掉，整块画布被半透明遮罩挡住、点不动
-// （真机：连点两次 = 2 个 overlay / 2 个 dialog）。
-let openEditorBusy = false;
+let activeDialog = null;
+// openEditor 要先取回模型目录（一次 /models 请求）才建对话框。那段空档里
+// 再点一次 ✎，第二个调用会再叠一个遮罩 —— 而 closeEditor() 只认最后建的
+// 那个，下面那个再也关不掉，整块画布被半透明遮罩挡住点不动（真机：连点两
+// 次 = 2 个遮罩 / 2 个对话框）。
+let editorOpening = false;
 
 function closeEditor() {
-  if (!openDialog) return;
-  openDialog.abort.abort();
-  openDialog.element.remove();
-  openDialog = null;
+  if (!activeDialog) return;
+  // 正在拖行时对话框被关掉（Esc / 点外部）：把 document 上的拖拽监听收掉。
+  activeDialog.cleanup?.();
+  activeDialog.abort.abort();
+  activeDialog.element.remove();
+  activeDialog = null;
 }
 
 let fieldSeq = 0;
 
-function field(labelText, control, hint) {
-  const wrap = el("div", "qgtools-note-field");
-  const label = el("label", "", labelText);
-  // 点标签应当聚焦到它的输入框；label 的 for 要指向一个 id。分段按钮那种
+function labeledField(labelText, control, hint) {
+  const wrap = elem("div", "qgtools-note-field");
+  const label = elem("label", "", labelText);
+  // 点标签要聚焦到它的输入框；label 的 for 得指向一个 id。分段按钮那种
   // 一组控件没有单一目标，就不连。
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(control?.tagName ?? "")) {
     control.id ||= `qgtools-note-field-${(fieldSeq += 1)}`;
     label.htmlFor = control.id;
   }
   wrap.append(label, control);
-  if (hint) wrap.append(el("span", "hint", hint));
+  if (hint) wrap.append(elem("span", "hint", hint));
   return wrap;
 }
 
-function input(value, placeholder) {
-  const box = el("input");
+function textInput(value, placeholder) {
+  const box = elem("input");
   box.type = "text";
   box.value = value ?? "";
   if (placeholder) box.placeholder = placeholder;
   return box;
 }
 
-function folderSelect(value, folders) {
-  const select = el("select");
+function folderPicker(value, folders) {
+  const select = elem("select");
   const options = [...folders];
   if (value && !options.includes(value)) options.push(value);
   if (!options.includes("")) options.unshift("");
   for (const folder of options) {
-    const option = el("option", "", folder || zhPair("(folder)", "（文件夹）"));
+    const option = elem("option", "", folder || zhPair("(folder)", "（文件夹）"));
     option.value = folder;
     select.append(option);
   }
@@ -837,96 +893,178 @@ function folderSelect(value, folders) {
   return select;
 }
 
-// A small editable table. `columns` describes each cell; rows are plain
-// objects and `read()` returns them back as edited.
-function table(kind, columns, rows, makeRow) {
-  const box = el("div", "qgtools-note-table");
-  const head = el("div", `qgtools-note-trow ${kind} head`);
-  for (const column of columns) head.append(el("span", "", column));
-  head.append(el("span"));
+// 行首拖拽手柄的六点图标（和 LoRA 栈的行手柄同一种视觉）。
+const GRIP_SVG = '<svg viewBox="0 0 8 14" aria-hidden="true">'
+  + '<circle cx="2" cy="2" r="1.3"/><circle cx="6" cy="2" r="1.3"/>'
+  + '<circle cx="2" cy="7" r="1.3"/><circle cx="6" cy="7" r="1.3"/>'
+  + '<circle cx="2" cy="12" r="1.3"/><circle cx="6" cy="12" r="1.3"/></svg>';
+
+// 一张可编辑的小表。columns 描述每列表头；行是普通对象，read 时按编辑后的
+// 值读回来。每行最左有拖拽手柄：按住上下拖可调整顺序，松手后 entries 与
+// DOM 顺序一起变 —— 保存、JSON 切换、卡片渲染都按 entries 顺序读。
+function editableTable(kind, columns, rows, makeRow, maxRows = ROW_CAP) {
+  const box = elem("div", "qgtools-note-table");
+  const head = elem("div", `qgtools-note-trow ${kind} head`);
+  // 第一列是拖拽手柄（表头留白），最后一列是删除按钮（表头留白）。
+  head.append(elem("span"));
+  for (const column of columns) head.append(elem("span", "", column));
+  head.append(elem("span"));
   box.append(head);
-  const body = el("div", "qgtools-note-table");
+  const body = elem("div", "qgtools-note-table");
   box.append(body);
   const entries = [];
+
+  // 拖拽状态：pointerdown 挂在手柄上，move/up 走 document capture 阶段
+  // （ComfyUI 画布会 stopPropagation，冒泡阶段收不到）。移动超过 4px 才算
+  // 拖拽，避免单纯点一下手柄就被当成重排。
+  let drag = null;
+  const stopDrag = () => {
+    if (!drag) return null;
+    const finished = drag;
+    drag = null;
+    document.removeEventListener("pointermove", onDragMove, true);
+    document.removeEventListener("pointerup", onDragUp, true);
+    document.removeEventListener("pointercancel", onDragUp, true);
+    for (const entry of entries) entry.line.classList.remove("dragging", "drop-above", "drop-below");
+    return finished;
+  };
+  const onDragMove = (event) => {
+    if (!drag) return;
+    if (!drag.active) {
+      if (Math.abs(event.clientY - drag.startY) < 4 && Math.abs(event.clientX - drag.startX) < 4) return;
+      drag.active = true;
+      drag.line.classList.add("dragging");
+    }
+    event.preventDefault();
+    // 插入位置：找到第一个中线还在鼠标下方的行，插到它前面；都不满足就放末尾。
+    const lines = entries.map((entry) => entry.line).filter((line) => line !== drag.line);
+    let target = null;
+    for (const line of lines) {
+      const rect = line.getBoundingClientRect();
+      if (event.clientY < rect.top + rect.height / 2) { target = line; break; }
+    }
+    drag.target = target;
+    for (const entry of entries) entry.line.classList.remove("drop-above", "drop-below");
+    if (target) target.classList.add("drop-above");
+    else if (lines.length) lines[lines.length - 1].classList.add("drop-below");
+  };
+  const onDragUp = (event) => {
+    const finished = stopDrag();
+    if (!finished || !finished.active || event.type !== "pointerup") return;
+    const from = entries.indexOf(finished.entry);
+    if (from < 0) return;
+    // target=null 表示鼠标落在所有行下方：放到末尾。
+    entries.splice(from, 1);
+    const at = finished.target ? entries.findIndex((entry) => entry.line === finished.target) : -1;
+    entries.splice(at >= 0 ? at : entries.length, 0, finished.entry);
+    for (const entry of entries) body.append(entry.line);
+  };
+
   const add = (row) => {
-    const line = el("div", `qgtools-note-trow ${kind}`);
+    // 超过上限的行会在 normalizeNote 保存时被静默截掉；这里直接拦住。
+    if (entries.length >= maxRows) return null;
+    const line = elem("div", `qgtools-note-trow ${kind}`);
+    const grip = elem("button", "qgtools-note-grip");
+    grip.type = "button";
+    grip.title = zhPair("Drag to reorder", "拖动调整顺序");
+    grip.setAttribute("aria-label", zhPair("Drag to reorder", "拖动调整顺序"));
+    grip.innerHTML = GRIP_SVG;
+    grip.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || entries.length < 2) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stopDrag();
+      drag = { entry, line, startY: event.clientY, startX: event.clientX, active: false, target: null };
+      document.addEventListener("pointermove", onDragMove, true);
+      document.addEventListener("pointerup", onDragUp, true);
+      document.addEventListener("pointercancel", onDragUp, true);
+    });
     const controls = makeRow(row ?? {});
-    for (const control of controls) line.append(control);
-    const remove = el("button", "qgtools-note-x", "✕");
+    const remove = elem("button", "qgtools-note-x", "✕");
     remove.type = "button";
     remove.title = zh("Remove this row");
     const entry = { line, controls };
     remove.addEventListener("click", () => {
       line.remove();
-      // 🔴 indexOf 找不到时返回 -1，而 splice(-1, 1) 删的是「最后一个」——
+      // 🔴 indexOf 找不到时返回 -1，而 splice(-1, 1) 删的是"最后一个"——
       // 同一行被点两次就会静默少一条。只在真找到时删。
       const at = entries.indexOf(entry);
       if (at >= 0) entries.splice(at, 1);
     });
-    line.append(remove);
+    line.append(grip, ...controls, remove);
     body.append(line);
     entries.push(entry);
     return entry;
   };
   for (const row of rows) add(row);
-  return { box, add, entries };
+  return { box, add, entries, cancelDrag: stopDrag };
 }
 
 async function openEditor(state, seed = null) {
-  if (openEditorBusy) return;
-  openEditorBusy = true;
+  if (editorOpening) return;
+  editorOpening = true;
   try {
-    // `seed` is what the editor starts from when it does not start from the
-    // node: coming back from the JSON view, the text there is the newer one.
+    // seed 是编辑器不从节点、而从别处起步时的初值：从 JSON 视图切回来时，
+    // 那里面的文本才是较新的一份。
     await openEditorOnce(state, seed);
   } finally {
-    openEditorBusy = false;
+    editorOpening = false;
   }
 }
 
 async function openEditorOnce(state, seed = null) {
   closeEditor();
   ensureCss();
-  const folders = await knownFolders();
-  const folderOptions = [...new Set([...COMMON_FOLDERS, ...folders])];
-  // The draft is what the form is filled from. `seed` is the newer text when
-  // the editor was opened from the JSON view; the node itself is untouched
-  // until Save.
+  const folders = await fetchModelFolders();
+  const folderOptions = [...new Set([
+    ...COMMON_FOLDERS,
+    ...folders.filter(isModelFolder),
+  ])];
+  // draft 是填充表单的起点。seed 是从 JSON 视图过来时较新的文本；节点
+  // 本身在 Save 之前一直不动。
   const draft = normalizeNote(seed ?? state.note);
+  // 存档本身超过上限（手改过的工作流 / 旧版写出的 JSON）时 normalizeNote 会
+  // 裁掉多出来的行；打开时先提示，别让用户点一下保存就悄悄少行。
+  let storedOverCap = false;
+  if (!seed) {
+    try { storedOverCap = noteOverCap(JSON.parse(state.valueWidget.value)); } catch { storedOverCap = false; }
+  }
 
-  const overlay = el("div", "qgtools-note-overlay");
-  const dialog = el("div", "qgtools-note-dialog");
-  const head = el("div", "qgtools-note-dhead");
-  head.append(el("span", "", zh("Workflow Note")), el("span", "spacer"));
-  const jsonToggle = el("button", "qgtools-note-btn", "JSON");
+  const overlay = elem("div", "qgtools-note-overlay");
+  const dialog = elem("div", "qgtools-note-dialog");
+  const head = elem("div", "qgtools-note-dhead");
+  head.append(elem("span", "", zh("Workflow Note")), elem("span", "spacer"));
+  const jsonToggle = elem("button", "qgtools-note-btn", "JSON");
   jsonToggle.type = "button";
   jsonToggle.title = zh("Edit the raw card JSON instead of the form");
   head.append(jsonToggle);
-  const body = el("div", "qgtools-note-dbody");
-  const foot = el("div", "qgtools-note-dfoot");
-  const error = el("span", "qgtools-note-error");
-  const cancel = el("button", "qgtools-note-btn", zh("Cancel"));
+  const body = elem("div", "qgtools-note-dbody");
+  const foot = elem("div", "qgtools-note-dfoot");
+  const error = elem("span", "qgtools-note-error");
+  const capMessage = () => zhPair(`Each list holds at most ${ROW_CAP} rows`, `每个清单最多 ${ROW_CAP} 行`);
+  const cancel = elem("button", "qgtools-note-btn", zh("Cancel"));
   cancel.type = "button";
-  const save = el("button", "qgtools-note-btn primary", zh("Save"));
+  const save = elem("button", "qgtools-note-btn primary", zh("Save"));
   save.type = "button";
-  foot.append(error, el("span", "spacer"), cancel, save);
+  foot.append(error, elem("span", "spacer"), cancel, save);
+  if (storedOverCap) error.textContent = capMessage();
   dialog.append(head, body, foot);
   overlay.append(dialog);
 
-  // --- form ---------------------------------------------------------------
-  const form = el("div", "qgtools-note-dbody");
+  // --- 表单页 --------------------------------------------------------------
+  const form = elem("div", "qgtools-note-dbody");
   form.style.padding = "0";
   form.style.overflow = "visible";
-  const title = input(draft.title, zh("Krea 2 Outpaint"));
-  const subtitle = input(draft.subtitle, zh("One line on what this workflow does"));
-  const author = input(draft.author, zh("your name"));
-  const accent = input(draft.accent, "#00b4aa");
+  const title = textInput(draft.title, zh("Krea 2 Outpaint"));
+  const subtitle = textInput(draft.subtitle, zh("One line on what this workflow does"));
+  const author = textInput(draft.author, zh("your name"));
+  const accent = textInput(draft.accent, "#00b4aa");
   let layout = draft.layout;
-  const seg = el("div", "qgtools-note-seg");
+  const seg = elem("div", "qgtools-note-seg");
   const segButtons = LAYOUTS.map((option) => {
-    // zh() 里别放三元：自检按「zh( 之后第一个字符串」取键，会把 "card" 当成键。
+    // zh() 里别放三元：自检按"zh( 之后第一个字符串"取键，会把 "card" 当键。
     const word = option === "card" ? "Card" : "Banner";
-    const button = el("button", option === layout ? "on" : "", zh(word));
+    const button = elem("button", option === layout ? "on" : "", zh(word));
     button.type = "button";
     button.addEventListener("click", () => {
       layout = option;
@@ -935,76 +1073,133 @@ async function openEditorOnce(state, seed = null) {
     seg.append(button);
     return button;
   });
-  const grid = el("div", "qgtools-note-grid");
+  const grid = elem("div", "qgtools-note-grid");
   grid.append(
-    field(zh("Title"), title),
-    field(zh("Author"), author),
-    field(zh("Subtitle"), subtitle),
-    field(zh("Layout"), seg,
+    labeledField(zh("Title"), title),
+    labeledField(zh("Author"), author),
+    labeledField(zh("Subtitle"), subtitle),
+    labeledField(zh("Layout"), seg,
       zh("Banner shows only the title, subtitle and author - a label for a column or stage.")),
-    field(zh("Accent color"), accent, zh("Hex like #00b4aa; empty keeps the pack teal.")),
+    labeledField(zh("Accent color"), accent, zh("Hex like #00b4aa; empty keeps the pack teal.")),
   );
   form.append(grid);
 
-  const bodyBox = el("textarea");
+  const bodyBox = elem("textarea");
   bodyBox.value = draft.body;
   bodyBox.placeholder = zh(
     "## How it works\n\n1. Load your image\n2. Drag the padding edges\n3. Queue\n\nMarkdown: # headings, **bold**, `code`, [links](https://...), - lists");
-  form.append(field(zh("How-to (Markdown)"), bodyBox));
+  form.append(labeledField(zh("How-to (Markdown)"), bodyBox));
 
-  const models = table("models", MODEL_COLUMNS.map((column) => zh(column.label)), draft.models, (row) =>
+  const models = editableTable("models", MODEL_COLUMNS.map((column) => zh(column.label)), draft.models, (row) =>
     MODEL_COLUMNS.map(({ key, placeholder }) => (key === "dir"
-      ? folderSelect(row.dir, folderOptions)
-      : input(row[key], placeholder ? zh(placeholder) : undefined))));
-  const modelTools = el("div");
-  const addModel = el("button", "qgtools-note-btn", zh("+ model"));
+      ? folderPicker(row.dir, folderOptions)
+      : textInput(row[key], placeholder ? zh(placeholder) : undefined))));
+  const modelTools = elem("div");
+  const addModel = elem("button", "qgtools-note-btn", zh("+ model"));
   addModel.type = "button";
-  addModel.addEventListener("click", () => models.add({ dir: "diffusion_models" }));
-  modelTools.append(addModel);
-  form.append(field(zh("Models"), models.box,
+  addModel.addEventListener("click", () => {
+    // 成功时清掉上一次（比如触顶）留下的提示，别让旧错误挂在那里误导人。
+    error.textContent = models.add({ dir: "diffusion_models" }) ? "" : capMessage();
+  });
+  const grabModels = elem("button", "qgtools-note-btn",
+    zhPair("Detect models from this workflow", "从当前工作流抓取模型"));
+  grabModels.type = "button";
+  grabModels.title = zhPair(
+    "Add the model files used by the current graph; download links stay blank",
+    "把当前工作流用到的模型文件加进来；下载链接留空由你填写");
+  grabModels.addEventListener("click", async () => {
+    const candidates = collectModelCandidates();
+    if (!candidates.length) {
+      error.textContent = zhPair("No model files found on the current graph",
+        "当前工作流里没有找到模型文件");
+      return;
+    }
+    const existing = models.entries.map(({ controls }) =>
+      rowFromCells(MODEL_COLUMNS, controls.map((control) => control.value)));
+    // 查本机清单的目录：候选带的 hint、常见目录，以及 /models 报上来的全部目录
+    // （unet_gguf / clip_gguf / LLM 等非默认目录也在这里面）；已知的非模型目录
+    // 排除。查不到的目录存 undefined，纯函数会跳过它，不会把"没查成"当成
+    // "文件不在这里"。
+    const dirs = [...new Set([
+      ...candidates.map((candidate) => candidate.hint).filter(Boolean),
+      ...COMMON_FOLDERS,
+      ...folders.filter(isModelFolder),
+    ])];
+    const idleText = grabModels.textContent;
+    grabModels.disabled = true;
+    grabModels.textContent = zhPair("Detecting…", "抓取中…");
+    try {
+      const pairs = await Promise.all(dirs.map(async (dir) => [dir, await fetchModelFiles(dir)]));
+      const folderMap = {};
+      for (const [dir, files] of pairs) if (Array.isArray(files)) folderMap[dir] = files;
+      const added = modelsFromGraph(candidates, folderMap, existing);
+      let addedCount = 0;
+      for (const row of added) {
+        if (!models.add(row)) break;
+        addedCount += 1;
+      }
+      const skipped = added.length - addedCount;
+      error.textContent = addedCount
+        ? (skipped
+          ? zhPair(`Added ${addedCount} model(s); the list is capped at ${ROW_CAP} rows, ${skipped} skipped`,
+            `已加入 ${addedCount} 个模型；清单最多 ${ROW_CAP} 行，还有 ${skipped} 个未加入`)
+          : zhPair(`Added ${addedCount} model(s); fill in the download links`,
+            `已加入 ${addedCount} 个模型，请补充下载链接`))
+        : (added.length
+          ? capMessage()
+          : zhPair("All models here are already in the list", "这些模型都已在清单里了"));
+    } finally {
+      grabModels.disabled = false;
+      grabModels.textContent = idleText;
+    }
+  });
+  modelTools.append(addModel, grabModels);
+  form.append(labeledField(zh("Models"), models.box,
     zh("Each row shows a Download button until the file is found in its folder (subfolders count). The note shows in grey under the file name.")),
   modelTools);
 
-  // packUrlsByName() is the module-level single-flight lookup (see top of
-  // file). This call warms it lazily: the first editor open pays the ~3 s
-  // fetch once, later opens and "Detect" reuse the same promise.
-  void packUrlsByName();
+  // packRepositoryIndex() 是模块级的单次查询（见文件开头）。这里调一次做懒预热：
+  // 第一次开编辑器付一次 ~3s 的拉取，之后开、按"探测"都复用同一个 promise。
+  void packRepositoryIndex();
 
-  const packs = table("packs", [zh("Pack"), zh("URL"), zh("Probe node class")], draft.packs, (row) => [
-    input(row.name, "ComfyUI-QG-tools"),
-    input(row.url, "https://github.com/user/repo"),
-    input(row.node, "QG_LoraLoader"),
+  const packs = editableTable("packs", [zh("Pack"), zh("URL"), zh("Probe node class")], draft.packs, (row) => [
+    textInput(row.name, "ComfyUI-QG-tools"),
+    textInput(row.url, "https://github.com/user/repo"),
+    textInput(row.node, "QG_LoraLoader"),
   ]);
-  const packTools = el("div");
+  const packTools = elem("div");
   packTools.style.display = "flex";
   packTools.style.gap = "6px";
-  const addPack = el("button", "qgtools-note-btn", zh("+ pack"));
+  const addPack = elem("button", "qgtools-note-btn", zh("+ pack"));
   addPack.type = "button";
-  addPack.addEventListener("click", () => packs.add({}));
-  const detect = el("button", "qgtools-note-btn", zh("Detect from this workflow"));
+  addPack.addEventListener("click", () => {
+    error.textContent = packs.add({}) ? "" : capMessage();
+  });
+  const detect = elem("button", "qgtools-note-btn", zh("Detect from this workflow"));
   detect.type = "button";
   detect.title = zh("List every custom node pack the open graph uses");
   detect.addEventListener("click", async () => {
     const types = collectGraphNodes(app.rootGraph ?? app.graph).map((node) => node.type);
     const have = new Set(packs.entries.map((entry) => entry.controls[0].value.trim()));
-    // The Manager index is a ~5 MB payload assembled server-side on first
-    // call; reflect that on the button instead of leaving it looking dead.
-    // Restoring the text it had at click time keeps any translated label
-    // intact.
+    // Manager 索引是首次调用时服务端现拼的 ~5MB 数据；按钮上如实反映，别让它
+    // 看着像死了。记下点击时的文案再恢复，这样翻译过的标签也不会被写坏。
     const idleText = detect.textContent;
     detect.disabled = true;
     detect.textContent = zh("Detecting…");
+    error.textContent = "";
     try {
-      // ComfyUI itself never exposes a pack's repository URL; the only local
-      // source is ComfyUI-Manager's cached index (offline-friendly). Packs
-      // that were never published get an empty URL.
-      const known = await packUrlsByName();
-      for (const pack of packsFromGraph(types, moduleOfType)) {
+      // ComfyUI 本身不提供包的仓库地址；本地唯一来源是 Manager 的缓存索引
+      // （离线可用）。没发布过的包地址留空。
+      const known = await packRepositoryIndex();
+      for (const pack of packsFromGraph(types, pythonModuleOf)) {
         if (have.has(pack.name)) continue;
         const url = pack.name === "ComfyUI-QG-tools"
           ? QG_REPOSITORY
           : known.get(pack.name.toLowerCase()) || "";
-        packs.add(url ? { ...pack, url } : pack);
+        if (!packs.add(url ? { ...pack, url } : pack)) {
+          error.textContent = capMessage();
+          break;
+        }
       }
     } finally {
       detect.disabled = false;
@@ -1012,22 +1207,24 @@ async function openEditorOnce(state, seed = null) {
     }
   });
   packTools.append(addPack, detect);
-  form.append(field(zh("Node packs"), packs.box,
+  form.append(labeledField(zh("Node packs"), packs.box,
     zh("The probe node class is checked against this install; a missing one marks the pack missing.")), packTools);
 
-  const links = table("links", [zh("Label"), zh("URL")], draft.links, (row) => [
-    input(row.label, "GitHub"),
-    input(row.url, "https://github.com/you"),
+  const links = editableTable("links", [zh("Label"), zh("URL")], draft.links, (row) => [
+    textInput(row.label, "GitHub"),
+    textInput(row.url, "https://github.com/you"),
   ]);
-  const linkTools = el("div");
-  const addLink = el("button", "qgtools-note-btn", zh("+ link"));
+  const linkTools = elem("div");
+  const addLink = elem("button", "qgtools-note-btn", zh("+ link"));
   addLink.type = "button";
-  addLink.addEventListener("click", () => links.add({}));
+  addLink.addEventListener("click", () => {
+    error.textContent = links.add({}) ? "" : capMessage();
+  });
   linkTools.append(addLink);
-  form.append(field(zh("Links"), links.box, zh("Your pages: GitHub, Civitai, YouTube, Discord…")), linkTools);
+  form.append(labeledField(zh("Links"), links.box, zh("Your pages: GitHub, Civitai, YouTube, Discord…")), linkTools);
 
-  // --- raw JSON -------------------------------------------------------------
-  const jsonBox = el("textarea", "json");
+  // --- 原始 JSON 页 ---------------------------------------------------------
+  const jsonBox = elem("textarea", "json");
   let showingJson = false;
 
   const readForm = () => normalizeNote({
@@ -1049,17 +1246,22 @@ async function openEditorOnce(state, seed = null) {
     if (!showingJson) {
       jsonBox.value = JSON.stringify(readForm(), null, 2);
       body.textContent = "";
-      body.append(field(zh("Card JSON"), jsonBox,
+      body.append(labeledField(zh("Card JSON"), jsonBox,
         zh("The exact text stored in the workflow. Save applies it.")));
       jsonToggle.textContent = zh("Form");
     } else {
-      // Going back to the form discards JSON edits that did not parse.
+      // 切回表单时丢掉没解析成功的 JSON 改动。
       try {
-        const parsed = normalizeNote(JSON.parse(jsonBox.value));
+        const raw = JSON.parse(jsonBox.value);
+        if (noteOverCap(raw)) {
+          error.textContent = capMessage();
+          return;
+        }
+        const parsed = normalizeNote(raw);
         closeEditor();
         // 🔴 这里以前写的是 `state.note = parsed; openEditor(state)`，而
         // openEditor 一进去就用 `normalizeNote(widget.value)` 重新读 ——
-        // 于是在 JSON 里改好的内容，点「表单」之后静默变回原来的样子。
+        // 于是在 JSON 里改好的内容，点"表单"之后静默变回原来的样子。
         // 把解析结果作为这次编辑的起点交过去，Save 才写进节点，Cancel 丢弃。
         openEditor(state, parsed);
         return;
@@ -1075,7 +1277,12 @@ async function openEditorOnce(state, seed = null) {
     let next;
     if (showingJson) {
       try {
-        next = normalizeNote(JSON.parse(jsonBox.value));
+        const raw = JSON.parse(jsonBox.value);
+        if (noteOverCap(raw)) {
+          error.textContent = capMessage();
+          return;
+        }
+        next = normalizeNote(raw);
       } catch {
         error.textContent = zh("That JSON does not parse - fix it or Cancel.");
         return;
@@ -1084,20 +1291,25 @@ async function openEditorOnce(state, seed = null) {
     state.note = next;
     state.valueWidget.value = serializeNote(next);
     closeEditor();
-    render(state);
-    fitNote(state);
+    renderCard(state);
+    fitCard(state);
     state.node.setDirtyCanvas?.(true, true);
     notifyQgChange();
   };
-  // Every way out that is not Save asks first when the note changed, then
-  // drops the draft, including one carried over by the JSON/Form toggle.
+  // 除了 Save 之外的每条退出路径：改过就先问，然后丢掉草稿（包括从 JSON 视图
+  // 带过来的那份）。
   const saved = () => JSON.stringify(normalizeNote(state.valueWidget.value));
   const changed = () => {
     if (!showingJson) return JSON.stringify(readForm()) !== saved();
-    try { return JSON.stringify(normalizeNote(JSON.parse(jsonBox.value))) !== saved(); } catch { return true; }
+    try {
+      const raw = JSON.parse(jsonBox.value);
+      // 超过上限的草稿也算改过：normalizeNote 会把它裁回上限，直接比会误判"没改"。
+      if (noteOverCap(raw)) return true;
+      return JSON.stringify(normalizeNote(raw)) !== saved();
+    } catch { return true; }
   };
   let asking = false;
-  const cancelEdits = async () => {
+  const discardEdits = async () => {
     if (asking) return;
     if (changed()) {
       asking = true;
@@ -1109,55 +1321,61 @@ async function openEditorOnce(state, seed = null) {
     closeEditor();
   };
   save.addEventListener("click", commit);
-  cancel.addEventListener("click", cancelEdits);
+  cancel.addEventListener("click", discardEdits);
 
   const abort = new AbortController();
-  // Keys typed into the dialog are the dialog's, not the canvas's shortcuts.
+  // 对话框里敲的键归对话框，别传给画布当快捷键。
   overlay.addEventListener("keydown", (event) => {
     event.stopPropagation();
-    if (event.key === "Escape") void cancelEdits();
+    if (event.key === "Escape") void discardEdits();
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) commit();
   }, { signal: abort.signal });
   overlay.addEventListener("pointerdown", (event) => {
     event.stopPropagation();
-    if (event.target === overlay) void cancelEdits();
+    if (event.target === overlay) void discardEdits();
   }, { signal: abort.signal });
   overlay.addEventListener("wheel", (event) => event.stopPropagation(), { signal: abort.signal });
   document.body.append(overlay);
-  openDialog = { element: overlay, abort };
+  activeDialog = {
+    element: overlay,
+    abort,
+    cleanup: () => {
+      models.cancelDrag();
+      packs.cancelDrag();
+      links.cancelDrag();
+    },
+  };
   title.focus();
 }
 
 // ---------------------------------------------------------------------------
-// Node wiring
+// 挂到节点上
 // ---------------------------------------------------------------------------
 
-function buildPanel(node) {
+function mountPanel(node) {
   if (node.__qgNote) return node.__qgNote;
   ensureCss();
   const widget = node.widgets?.find((item) => item.name === "note");
   if (!widget) return null;
   hideWidget(widget);
 
-  const root = el("div", "qgtools-note");
-  const card = el("div", "qgtools-note-card");
-  const scroll = el("div", "qgtools-note-scroll");
+  const root = elem("div", "qgtools-note");
+  const card = elem("div", "qgtools-note-card");
+  const scroll = elem("div", "qgtools-note-scroll");
   card.append(scroll);
   root.append(card);
-  // Selecting text or scrolling the card must not read as a node drag; a
-  // press on empty card space still falls through to the canvas.
+  // 在卡片里选文字或滚动不能被当成拖节点；按在卡片空白处仍然让给画布。
   scroll.addEventListener("pointerdown", (event) => {
     if (event.target !== scroll) event.stopPropagation();
   });
 
-  const domWidget = node.addDOMWidget(WIDGET_NAME, "qg_workflow_note", root, {
+  const domWidget = node.addDOMWidget(PANEL_WIDGET, "qg_workflow_note", root, {
     serialize: false,
     hideOnZoom: false,
     getMinHeight: () => CARD_MIN_HEIGHT + WIDGET_FRAME,
   });
   keepDomWidgetWidthAuto(domWidget);
-  // Not saved with the workflow either: options.serialize only keeps it out
-  // of the prompt, and saved values come back by position.
+  // 也不随工作流保存：options.serialize 只管不进 prompt，存下的值按位置回来。
   domWidget.serialize = false;
   fillNodeHeight(domWidget, {
     minWidth: PANEL_MIN_WIDTH,
@@ -1166,19 +1384,27 @@ function buildPanel(node) {
     exactMinWidth: true,
   });
 
-  // valueWidget is the hidden STRING (the storage the editor writes
-  // through); domWidget is the panel the layout sizes.
+  // valueWidget 是隐藏的 STRING（编辑器写进去的存档）；domWidget 是排版用的面板。
   const state = (node.__qgNote = {
     node, domWidget, valueWidget: widget, root, card, scroll, rows: [],
     note: normalizeNote(widget.value),
   });
-  // Classic canvas: a corner drag stops where the card shows everything, and
-  // the card refits whenever its box changes (first shown, or the node made
-  // wider or narrower, which rewraps the text).
-  holdNodeMinHeight(node, () => (classicCanvas() ? state.fitHeight : undefined));
-  state.resizeObserver = new ResizeObserver(() => fitNote(state));
+  // 经典画布：拖角到卡片刚好全露就停；盒子变化时（第一次显示、节点被拉宽或
+  // 拉窄导致文字重排）重新适配。
+  holdNodeMinHeight(node, () => (isClassicCanvas() ? state.fitHeight : undefined));
+  // 回调里同步量高会改 root 的样式（被观察的元素本身），浏览器会报
+  // "ResizeObserver loop completed with undelivered notifications"；放到下一帧。
+  state.fitFrame = 0;
+  state.scheduleFit = () => {
+    if (state.fitFrame) return;
+    state.fitFrame = requestAnimationFrame(() => {
+      state.fitFrame = 0;
+      fitCard(state);
+    });
+  };
+  state.resizeObserver = new ResizeObserver(() => state.scheduleFit());
   state.resizeObserver.observe(root);
-  render(state);
+  renderCard(state);
   node.setSize?.([
     Math.max(node.size?.[0] ?? 0, DEFAULT_SIZE[0]),
     Math.max(node.size?.[1] ?? 0, DEFAULT_SIZE[1]),
@@ -1192,35 +1418,35 @@ app.registerExtension({
     if (nodeData?.name !== NODE_CLASS) return;
     hideInputsInDef(nodeData, ["note"]);
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
-      buildPanel(this);
+      mountPanel(this);
     });
     chainCallback(nodeType.prototype, "onConfigure", function () {
-      // Saved widget values land after onNodeCreated: re-read them, and
-      // keep the saved size rather than the default the panel asked for.
-      // The fit runs before ComfyUI snapshots the opened workflow, so
-      // growing a note that was saved short does not mark it modified.
+      // 存下的控件值比 onNodeCreated 晚到：这里重读一遍，并保留存下的尺寸，
+      // 别用面板要的默认尺寸。适配跑在 ComfyUI 给打开的工作流拍快照之前，
+      // 所以把一张存矮了的卡片撑高不会把它标成"已修改"。
       queueMicrotask(() => {
-        const state = buildPanel(this);
+        const state = mountPanel(this);
         if (!state) return;
         state.note = normalizeNote(state.valueWidget.value);
-        render(state);
-        fitNote(state);
+        renderCard(state);
+        fitCard(state);
       });
     });
     chainCallback(nodeType.prototype, "getExtraMenuOptions", function (_canvas, options) {
       const state = this.__qgNote;
       if (!state || !Array.isArray(options)) return;
-      // Built at click time on the canvas, so the translation plugin's DOM
-      // watcher never sees this label: it has to go through zh() itself.
+      // 在画布上点的时候现编，翻译插件的 DOM 监视器看不到这个标签：得自己过 zh()。
       options.unshift({ content: zh("✎ Edit Workflow Note"), callback: () => openEditor(state) }, null);
     });
     chainCallback(nodeType.prototype, "refreshComboInNode", function () {
       const state = this.__qgNote;
-      if (state) checkModels(state, true);
+      if (state) verifyModels(state, true);
     });
     chainCallback(nodeType.prototype, "onRemoved", function () {
       closeEditor();
-      this.__qgNote?.resizeObserver?.disconnect();
+      const state = this.__qgNote;
+      state?.resizeObserver?.disconnect();
+      if (state?.fitFrame) cancelAnimationFrame(state.fitFrame);
       this.__qgNote = null;
     });
   },

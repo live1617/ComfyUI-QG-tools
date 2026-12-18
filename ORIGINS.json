@@ -8,8 +8,8 @@
   },
   "counts": {
     "total": 106,
-    "original": 100,
-    "ported": 6
+    "original": 101,
+    "ported": 5
   },
   "upstreams": {
     "ComfyUI-AusBoss": {
@@ -224,13 +224,15 @@
       "id": "QG_WorkflowNote",
       "display": "工作流说明卡",
       "file": "nodes/qg_workflow_note.py",
-      "origin": "ported",
-      "upstream": {
+      "origin": "original",
+      "upstream": null,
+      "reference": {
         "plugin": "ComfyUI-AusBoss",
         "node": "Workflow Note 🆎",
-        "license": "MIT"
+        "license": "MIT",
+        "relation": "idea"
       },
-      "note": ""
+      "note": "2026-12-18 整份重写为自写实现：数据层 web/shared/workflow_note.mjs（411 行）用字段规格表驱动归一化、独立 Markdown 块解析、目录分组表重写；前端 web/workflow_note/index.js（1240 行）重排为查询/样式/DOM/渲染/适配/遍历/编辑器/接线八段，全部注释与变量命名自写。重写前后对全部导出函数建行为快照逐字节比对、DOM 类名与 zh/zhPair 文案键逐一对照，14 处真机 bug 守卫源码断言全过。功能与 note JSON 存档格式保持兼容，是参考同类节点用法后自己重写，不是搬运代码。"
     },
     {
       "id": "QG_WorkflowSwitches",

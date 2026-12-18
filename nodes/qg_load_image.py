@@ -29,6 +29,8 @@ picture stays available by turning it off.
 
 from __future__ import annotations
 
+import json
+import math
 import re
 from pathlib import Path
 
@@ -66,6 +68,73 @@ TINT_COLORS = {
     "purple": (176, 76, 255),
     "gray": (128, 128, 128),
 }
+
+
+def parse_crop(crop, image) -> list[float] | None:
+    """Decode the crop widget into a normalised ``[x, y, w, h]`` rectangle.
+
+    The panel stores the rectangle as a fraction of the picture, together with
+    the image value it was drawn on. Tying the two together matters: a saved
+    workflow may load the node with a different picture, and reusing a crop
+    meant for another image would silently chop the wrong region. When the
+    name does not match, the crop is ignored and the full picture is returned.
+
+    Everything here is defensive -- the value comes from a saved workflow or
+    the unauthenticated /prompt route. Any malformed or out-of-shape value
+    means "no crop" rather than an exception that breaks the whole node.
+    """
+    if not crop:
+        return None
+    try:
+        data = json.loads(crop) if isinstance(crop, str) else crop
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if str(data.get("image", "")) != str(image):
+        return None
+    rect = data.get("rect")
+    if not isinstance(rect, (list, tuple)) or len(rect) != 4:
+        return None
+    try:
+        values = [float(item) for item in rect]
+    except (ValueError, TypeError):
+        return None
+    if not all(math.isfinite(value) for value in values):
+        return None
+    return values
+
+
+def crop_bounds(rect, width: int, height: int) -> tuple[int, int, int, int] | None:
+    """Turn a normalised rectangle into pixel bounds, clamped to the picture.
+
+    ``[x, y, w, h]`` are fractions of the picture. Both the left/top and the
+    right/bottom edges are clamped so the box always stays inside the frame and
+    is never smaller than one pixel -- an empty slice would make downstream
+    nodes receive a zero-sized image. A degenerate rectangle (no width or no
+    height) is refused outright rather than returning a one-pixel sliver.
+    """
+    if width <= 0 or height <= 0:
+        return None
+    x, y, rw, rh = rect
+    if rw <= 0 or rh <= 0:
+        return None
+
+    # Clamp each edge to 0..1 in float space *before* multiplying by the
+    # picture size: a huge finite value (1e308) would overflow the product to
+    # inf and math.floor(inf) raises OverflowError, breaking the node instead
+    # of falling back to a clamped box. Clamping first is numerically the same
+    # as the old min/max for every in-range or moderately out-of-range value.
+    def _unit(value: float) -> float:
+        return min(1.0, max(0.0, value))
+
+    x0, y0 = _unit(x), _unit(y)
+    x1, y1 = _unit(x + rw), _unit(y + rh)
+    left = min(width - 1, max(0, int(math.floor(x0 * width + 0.5))))
+    top = min(height - 1, max(0, int(math.floor(y0 * height + 0.5))))
+    right = min(width, max(left + 1, int(math.floor(x1 * width + 0.5))))
+    bottom = min(height, max(top + 1, int(math.floor(y1 * height + 0.5))))
+    return left, top, right, bottom
 
 
 def _paired_source(path: Path) -> Path | None:
@@ -124,7 +193,9 @@ class QGLoadImage(io.ComfyNode):
         "the picture and its mask. A mask painted in the editor is kept beside "
         "the picture and read back through the alpha channel, so the picture "
         "output stays exactly as it was. Turn on the tinted output to hand "
-        "back the picture with the mask area painted in a colour."
+        "back the picture with the mask area painted in a colour. The picture "
+        "panel can also crop the picture to a chosen region; both outputs are "
+        "cropped together."
     )
     SEARCH_ALIASES = [
         "load image", "open image", "import image", "upload image", "image input",
@@ -171,6 +242,14 @@ class QGLoadImage(io.ComfyNode):
                 io.Int.Input("tint_alpha", optional=True, default=50, min=0, max=100, step=5,
                     tooltip="How much of the colour is mixed in, in percent. "
                             "50 keeps the picture readable underneath."),
+                # 裁剪框存这里：{"image": <选中的图>, "rect": [x, y, w, h]}，比例 0~1。
+                # 面板画框后写回；换图时 image 对不上就不裁。前端藏起这个控件，
+                # 但它照常进 widgets_values / prompt，所以存档和 API 都能还原裁剪。
+                io.String.Input("crop", optional=True, default="", socketless=True,
+                    advanced=True,
+                    tooltip="Crop rectangle drawn on the picture panel, stored as "
+                            "JSON: the image value it belongs to and a normalised "
+                            "[x, y, w, h] box. Both outputs are cropped together."),
             ],
             outputs=[
                 io.Image.Output("IMAGE", tooltip="The picture. A painted mask never shows up here unless the tinted output is turned on."),
@@ -180,11 +259,19 @@ class QGLoadImage(io.ComfyNode):
 
     @classmethod
     def execute(cls, image, keep_alpha=False, tint_output=False,
-                tint_color="green", tint_alpha=50):
+                tint_color="green", tint_alpha=50, crop=""):
         # V1 装饰器 coerce tint_color（中文遗留值 → 英文），V3 显式保留。
         tint_color = coerce("QG_LoadImage", "tint_color", tint_color)
         path = resolve_input_path(image)
         frames = load_image_frames(path)
+
+        # 裁剪框必须绑在选中的那张图上：换图后 crop 里的 image 对不上，
+        # 就当没裁过，绝不对新图套旧框。尺寸不一致的多帧图在 load_image_frames
+        # 里已经被拒了，所以所有帧共用一组像素边界。
+        rect = parse_crop(crop, image)
+        # frames 是 PIL Image，size 是 (宽, 高)；后续逐帧转 numpy 后坐标系一致。
+        img_w, img_h = frames[0].size
+        bounds = crop_bounds(rect, img_w, img_h) if rect else None
 
         painted = PAINTED_NAME.match(path.name) is not None
         source = _paired_source(path) if painted else None
@@ -212,7 +299,6 @@ class QGLoadImage(io.ComfyNode):
             # transparency at all -- the picture's own alpha comes from the
             # untouched copy saved beside it.
             mask = 1.0 - stored_alpha
-            masks.append(mask)
 
             clean = colour
             base = stored_alpha
@@ -257,11 +343,19 @@ class QGLoadImage(io.ComfyNode):
                 colour = clean
 
             if keep_alpha:
-                images.append(np.dstack([colour, base]))
+                picture = np.dstack([colour, base])
             else:
                 # An opaque pixel multiplies by 1 and adds nothing, so it keeps
                 # exactly the value it always had.
-                images.append(colour * base[..., None] + (1.0 - base)[..., None])
+                picture = colour * base[..., None] + (1.0 - base)[..., None]
+
+            # 裁剪同时作用于画面和遮罩：两者坐标系相同，切同一块才不会错位。
+            if bounds is not None:
+                left, top, right, bottom = bounds
+                picture = picture[top:bottom, left:right, :]
+                mask = mask[top:bottom, left:right]
+            images.append(picture)
+            masks.append(mask)
 
         return io.NodeOutput(
             torch.from_numpy(np.stack(images).astype(np.float32)),
@@ -269,7 +363,7 @@ class QGLoadImage(io.ComfyNode):
         )
 
     @classmethod
-    def validate_inputs(cls, image, tint_color=None):
+    def validate_inputs(cls, image, tint_color=None, crop=None):
         # tint_color 只是具名报上去，让 ComfyUI 跳过「值必须在列表里」这道检查
         # （老存档或中文界面存下的值可能是中文），真正的换值在 combo_legacy 里做。
         # ComfyUI 跳过它的列表检查时，也会把上传待扫描、遮罩编辑器存的
@@ -288,6 +382,7 @@ class QGLoadImage(io.ComfyNode):
         tint_output=False,
         tint_color="green",
         tint_alpha=50,
+        crop="",
         **kwargs,
     ):
         # Every input is already part of ComfyUI's cache key; the fingerprint's
@@ -302,6 +397,9 @@ class QGLoadImage(io.ComfyNode):
             "tint_output": bool(tint_output),
             "tint_color": str(tint_color),
             "tint_alpha": int(tint_alpha),
+            # crop 是普通 widget，理论上已在缓存键里；也写进指纹，让同一次
+            # 执行里画框改动立即生效，与文件改写一视同仁。
+            "crop": str(crop),
         }
         paired = _paired_source(path) if path else None
         if paired is not None:

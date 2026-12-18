@@ -13,7 +13,7 @@
 
 ---
 
-> 🎉 **Continuously updated** — 104 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 106 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
 > A ComfyUI custom node pack, currently containing 104 nodes:
 
@@ -215,7 +215,7 @@
 - When the pointer leaves, it automatically settles on the "Result" image — which side is the result is determined by the connections (B is usually the one derived from A)
 - A is passed through to the output unchanged, so this node can be inserted mid-flow without affecting downstream
 
-- **Current version**: v0.10.8 (supports Nodes 2.0 / Vue rendering)
+- **Current version**: v0.10.9 (supports Nodes 2.0 / Vue rendering)
 - **Nodes**: 103 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in fourteen subcategories
@@ -256,7 +256,7 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.10.8  |  106 nodes loaded  |  14 categories
+  QG-tools v0.10.9  |  106 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
@@ -367,8 +367,17 @@ Off by default — when off, `IMAGE` is the clean original. The color is burned 
 | `Output Colored Image` | Determined by the three segments in the editor top bar (not a panel toggle anymore): color overlay is colored, the other two store only the mask |
 | `upload` | Upload button; only the appearance is hidden, widget order is unchanged |
 
-Only four things remain on the panel: **filename + upload, image, edit mask, `width × height` + a gear**. The gear now contains only
+Only four things remain on the panel: **filename + upload, image, crop / clear crop / edit mask, `width × height` + a gear**. The gear now contains only
 "Keep Alpha Channel" (related to output format, not part of mask painting). Clicking outside the panel, scrolling the canvas, or pressing Esc collapses it.
+
+**Built-in crop**: click "Crop", drag the four corners to frame the region to keep (drag inside to move it), then click "Apply".
+A row of aspect presets sits above the picture while cropping (its own row, never covering the image): Free / 1:1 / 2:3 / 3:2 / 3:4 / 4:3 / 9:16 / 16:9 / 1:9 / 2:1.
+While cropping, the top image-picker/upload row and the bottom Crop / Clear Crop / Edit Mask row are hidden so the picture and crop box get the room; they come back when you leave cropping (Apply or Cancel).
+Picking one locks that ratio while dragging corners; a rule-of-thirds grid helps composition, and "Free" leaves the ratio unconstrained.
+The image and the mask are cropped to the same box, so the output size is exactly the framed area. Once applied, the panel shows the **cropped picture** itself,
+and the `width × height` readout switches to the cropped output size. Clicking "Crop" again brings back the full picture for re-framing (Cancel returns to the cropped view);
+click "Clear Crop" to restore the full picture. The crop belongs to the current image — switching images invalidates an old box, so it never cuts the wrong one.
+"Reset" restores the box to the full image. The crop is stored in the workflow and survives reopening.
 
 **Whether it's colored is decided in the editor while painting** (following Goohai's approach): the three top-bar segments "Color Overlay / Mask Only / Original"
 determine the saved result — only Color Overlay burns color into RGB; the other two save only the mask. **On screen, except for the "Original" mode,
@@ -421,6 +430,8 @@ Holes **only fill areas that were not previously masked**: when opening a finish
 | Right-click → Open in Mask Editor | Uses the **official** mask editor to paint. On save it rewrites the original image's alpha directly; mistakes can't be undone |
 | Right-click → Edit Mask (QG-tools) | Uses this plugin's editor (same as below), saves a new file, leaves the original byte-for-byte untouched; also available in the right-click menu of core `Load Image` / `Load Image (Output)` |
 | Click the "Keep Alpha Channel" capsule | Toggle four channels / white compositing |
+| Click "Crop" | Drag the four corners to select, drag inside to move; "Apply" crops image and mask, "Reset" restores the full image, "Cancel" discards |
+| Click "Clear Crop" | Remove the crop and restore the full image (appears only after cropping) |
 | Click "Edit Mask" / double-click the image | Opens the mask editor to paint a mask directly on this image |
 | Drag the node's left/right edges | Preview widens with it; height is a constant 200px, independent of the image |
 
@@ -648,11 +659,11 @@ Image batch ──→ [Save Video] ──→ file path in the output folder
 
 ## Node Origins (Original / Ported)
 
-104 nodes = **98 original** (of which 55 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **6 ported**.
+106 nodes = **101 original** (of which 56 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **5 ported**.
 
 Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin.
 
-See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 104 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 106 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 <!-- QG-ORIGINS-LINK:END -->
 
 ---
@@ -940,7 +951,7 @@ is now one panel.
 ## Workflow Note (Workflow Info Card)
 
 <!-- QG-ORIGIN:BEGIN -->
-> **Source**: Ported (`QG_WorkflowNote`) · ComfyUI-AusBoss (MIT) "Workflow Note 🆎", only class name / category / display name / Chinese text changed
+> **Source**: Original (`QG_WorkflowNote`) · based on the approach of ComfyUI-AusBoss (MIT) "Workflow Note 🆎", code written from scratch
 <!-- QG-ORIGIN:END -->
 
 
@@ -968,6 +979,8 @@ just a card drawn on the canvas.
 - Two layouts: **Card** (default, full styling) and **Banner** (just a title label).
 - Card content is stored in a hidden STRING field on the node (JSON), so saving, undo, and API format all go through ComfyUI's native paths.
 - The editor has two tabs, Form and "Raw JSON"; the JSON tab is how you copy-paste the card to someone else.
+- Every row in the Models, Node packs and Links tables has a six-dot drag handle on the far left:
+  hold and drag up or down to reorder, applied on release; the card renders in that order, so rows in the same folder end up grouped together.
 
 ### Inputs / Outputs
 
@@ -2257,7 +2270,7 @@ A companion pair of nodes following the pattern "crop the small piece, work on i
 
 `Extract by mask → send for upscale / redraw → paste back`
 
-- **Mask Crop** — measure the bounding box from the drawn mask, leave an adjustable margin on each side (as a multiple of the mask's **shortest side**; 1.4 means 40% extra), then round to a multiple of 8 for latent input. Areas cropped outside the canvas are filled with the edge's own color rather than black
+- **Mask Crop** — measure the bounding box from the drawn mask, leave an adjustable margin on each side (as a multiple of the mask's **shortest side**; 1.4 means 40% extra), then round to a multiple of 8 for latent input. Each side's margin stops at the canvas edge, so the crop box never leaves the picture (same as Goohai "Mask Crop V2"). Any area that still hangs out after multiple rounding is filled with the edge's own color rather than black
 - **Crop Restore** — scale the processed crop back to the original rectangle and blend it into the original via the mask. **Pixels outside the mask are pixel-for-pixel identical to the original**; not a single pixel of the rest of the image goes through scaling
 
 There are three ways to determine the size:
@@ -2268,7 +2281,7 @@ There are three ways to determine the size:
 | `Square` | Pad to a square of the longest side | For resolution presets that only take square images |
 | `Custom` | Frame to a specified width / height (**cover**, not fit) | When the model requires e.g. 1024×1024 |
 
-With `Custom`, if only one side is filled and the other is 0, the 0 side is derived proportionally. Framing is **cover**: first pad the rectangle to the target ratio, then scale to the target size, so the subject **isn't squashed** and the excess is fill color.
+With `Custom`, if only one side is filled and the other is 0, the filled number is treated as the **long side**: whichever dimension of the composed rectangle is longer receives it (width when width ≥ height, height otherwise), and the other side is derived proportionally (same as Goohai "Mask Crop V2"). Framing is **cover**: first pad the rectangle to the target ratio, then scale to the target size, so the subject **isn't squashed** and the excess is fill color.
 
 ### Inputs / Outputs
 
@@ -2280,7 +2293,7 @@ With `Custom`, if only one side is filled and the other is 0, the 0 side is deri
 | Input | `Size Mode` | Original Size / Square / Custom |
 | Input | `Custom Width` / `Custom Height` | Used only in Custom, default 1024 × 1024 |
 | Input | `Round to Multiple` | Round up to an integer multiple of it, default 8; 1 disables |
-| Input | `Top Expand` / `Right Expand` / `Bottom Expand` / `Left Expand` | Multiples of the mask's shortest side; 1.0 hugs the edge |
+| Input | `Top Expand` / `Right Expand` / `Bottom Expand` / `Left Expand` | Multiples of the mask's shortest side; 1.0 hugs the edge. Each side stops at the canvas edge, so the box stays inside the picture (matches Goohai Mask Crop V2) |
 | Input | `Fill Holes in Mask` | Fill holes enclosed by the mask itself before measuring |
 | Input | `Fill Method` | Edge color / Edge stretch / Black |
 | Output | `Seam` | Everything needed to restore (original image + rectangle + crop size), connect to Crop Restore |
@@ -3445,7 +3458,7 @@ For a **standalone distributable** third-party notice (upstream authors / licens
 
 | Source | License | Nodes contributed |
 |---|---|---|
-| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | LoRA Loader, Image Crop + Rotate + Pad, Workflow Note, Workflow Toggle, Run Timer, Image Compare (slide / A / B / erase + save blended image), Seed (card UI) |
+| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | LoRA Loader, Image Crop + Rotate + Pad, Workflow Toggle, Run Timer, Image Compare (slide / A / B / erase + save blended image), Seed (card UI); the Workflow Note was written from scratch based on the approach of a similar node |
 | [ComfyUI-Muye-nodes](https://github.com/muyexiuluo/ComfyUI-Muye-nodes) | MIT | Text, Grid Image Concat, Mask Colorize, Mask Concat, Text Split, Size Selector (the former "Image Watermark / Text Overlay on Image" two nodes were removed and merged into Add Watermark) |
 | [ComfyUI_Comfyroll_CustomNodes](https://github.com/Suzie1/ComfyUI_Comfyroll_CustomNodes) | MIT | Text Replace, Text Concat |
 | [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) | MIT | Image Scale, Image or Latent Size, Seed (value logic) |

@@ -22,15 +22,15 @@
 
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast } from "../shared/index.mjs?v=202612171602";
-import { createMediaPicker } from "../shared/media_picker.mjs?v=202612171602";
-import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202612171602";
-import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612171602";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612171602";
-import { commitWidgetValue } from "../shared/widget_card_math.mjs?v=202612171602";
-import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202612171602";
-import { hideInputsInDef, hideWidget, suppressCoreImagePreview } from "../shared/widget_visibility.mjs?v=202612171602";
-import { zh, zhPair } from "../shared/zh.mjs?v=202612171602";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast } from "../shared/index.mjs?v=202612181640";
+import { createMediaPicker } from "../shared/media_picker.mjs?v=202612181640";
+import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202612181640";
+import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612181640";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612181640";
+import { commitWidgetValue } from "../shared/widget_card_math.mjs?v=202612181640";
+import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202612181640";
+import { hideInputsInDef, hideWidget, suppressCoreImagePreview } from "../shared/widget_visibility.mjs?v=202612181640";
+import { zh, zhPair } from "../shared/zh.mjs?v=202612181640";
 
 const NODE_CLASS = "QG_LoadImage";
 const CSS_ID = "qgtools-load-image-css";
@@ -62,7 +62,7 @@ const FONT = `-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif`;
 let maskEditor = null;
 function loadMaskEditor() {
   if (maskEditor) return Promise.resolve(maskEditor);
-  return import("../shared/mask_editor.mjs?v=202612171602").then(
+  return import("../shared/mask_editor.mjs?v=202612181640").then(
     (module) => (maskEditor = module),
     (error) => {
       console.error("[QG-tools] mask editor failed to load", error);
@@ -79,6 +79,8 @@ function ensureCss() {
   style.textContent = `
 .qgtools-load-panel{position:relative;box-sizing:border-box;display:flex;flex-direction:column;gap:${GAP}px;width:100%;height:100%;padding:${PAD}px;border:1px solid rgba(0,180,170,.22);border-radius:8px;background:rgba(0,0,0,.28);font:12px/1.3 ${FONT};color:#c8dddd;overflow:hidden}
 .qgtools-load-row{display:flex;align-items:center;gap:6px;height:${ROW_H}px;flex:none;min-width:0}
+/* 类选择器的 display:flex 会压过 UA 的 [hidden]，整行隐藏要显式写死。 */
+.qgtools-load-row[hidden]{display:none}
 .qgtools-load-row>.qgtools-card-select,.qgtools-load-row>.qgtools-media-pick{flex:1 1 0;min-width:0}
 .qgtools-load-upload{flex:none;height:${ROW_H}px;display:flex;align-items:center;padding:0 10px;box-sizing:border-box;border:1px solid #2a3437;border-radius:6px;background:#16201f;color:#d8ecea;font:600 11px/1 ${FONT};cursor:pointer;white-space:nowrap}
 .qgtools-load-upload:hover{border-color:${BRAND};color:#fff}
@@ -88,7 +90,7 @@ function ensureCss() {
 .qgtools-load-chip:hover{border-color:${BRAND};color:#fff}
 .qgtools-load-chip.on{background:${BRAND};border-color:${BRAND};color:#04201d}
 .qgtools-load-hint{min-width:0;overflow:hidden;text-overflow:ellipsis;color:#6f8886;font:10.5px/1.2 ${FONT};white-space:nowrap}
-.qgtools-load-stage{position:relative;flex:1 1 auto;min-height:${STAGE_H}px;display:grid;place-items:center;overflow:hidden;border:1px solid #2a3437;border-radius:6px;background:#0b0f10 repeating-conic-gradient(#151a1c 0 25%,#0b0f10 0 50%) 0 0/16px 16px}
+.qgtools-load-stage{position:relative;box-sizing:border-box;flex:1 1 auto;min-height:${STAGE_H}px;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden;border:1px solid #2a3437;border-radius:6px;background:#0b0f10 repeating-conic-gradient(#151a1c 0 25%,#0b0f10 0 50%) 0 0/16px 16px}
 /* 画面和遮罩色是两层叠在同一个格子里：img 画原图，canvas 只画刷过的那块半透明绿。
    两层都是替换元素、同一套 max-width/max-height（等比约束），盒子必然重合。 */
 .qgtools-load-stage>*{grid-area:1/1;min-width:0;min-height:0}
@@ -98,6 +100,9 @@ function ensureCss() {
 .qgtools-load-empty{padding:0 12px;color:#6f8886;font-size:11px;text-align:center}
 .qgtools-load-empty[hidden]{display:none}
 .qgtools-load-edit{width:100%;justify-content:center;height:${ROW_H}px;border-radius:6px;font:600 11px/1 ${FONT}}
+/* 这一行现在有裁剪 / 清除裁剪 / 编辑遮罩三颗 chip：编辑按钮弹性占满剩余，
+   三颗加起来不超出面板宽度 —— 否则 DOM widget auto width 会被撑宽，节点跟着变胖。 */
+.qgtools-load-row .qgtools-load-edit{flex:1 1 0;width:auto;min-width:0;overflow:hidden}
 .qgtools-load-edit:disabled{opacity:.45;cursor:default;border-color:#2a3437;color:#8ba3a1}
 .qgtools-load-meta{height:${META_H}px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#7d9896;font:11px ${FONT};white-space:nowrap;overflow:hidden}
 .qgtools-load-meta .qgtools-load-size{color:#9fb8b6}
@@ -119,6 +124,45 @@ function ensureCss() {
    分辨率、品牌水印都它带。我们的舞台已经画了同一张，留着就是两张。
    它读的是执行缓存，node.images 按住也没用（右键的遮罩编辑器还靠它判断「有图」，
    不能真清掉），所以在带本面板的节点上直接不显示。 */
+/* 裁剪层：盖在舞台上，只有在裁剪模式才显示。四块遮罩把框外压暗，
+   框内保持透明；四个角把手拖尺寸，框内拖动整体平移。坐标用相对图片的
+   比例（0~1），所以节点缩放、图片换尺寸都不影响。 */
+.qgtools-load-crop{position:absolute;inset:0;z-index:5;display:none;cursor:default}
+.qgtools-load-crop.on{display:block}
+.qgtools-load-crop-frame{position:absolute;box-sizing:border-box;border:1px solid ${BRAND};box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move;touch-action:none}
+.qgtools-load-crop-shade{position:absolute;pointer-events:none}
+.qgtools-load-crop-handle{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border:1px solid ${BRAND};border-radius:2px;background:#0c1414;touch-action:none}
+.qgtools-load-crop-handle[data-h="nw"]{left:0;top:0;cursor:nwse-resize}
+.qgtools-load-crop-handle[data-h="ne"]{left:100%;top:0;cursor:nesw-resize}
+.qgtools-load-crop-handle[data-h="sw"]{left:0;top:100%;cursor:nesw-resize}
+.qgtools-load-crop-handle[data-h="se"]{left:100%;top:100%;cursor:nwse-resize}
+/* 比例条 / 提示 / 操作按钮都放在舞台外面（裁剪模式才显示），不再绝对定位压在图与裁剪框上：
+   竖图铺满舞台时，压在顶部的比例条会盖住裁剪框上沿和两个上角手柄。
+   它们只是面板里的同行，stage 是 flex:1 会自动收一点，裁剪框始终完整可见。 */
+.qgtools-load-crop-ratios[hidden],.qgtools-load-crop-hint[hidden],.qgtools-load-crop-actions[hidden]{display:none}
+.qgtools-load-crop-actions{flex:none;display:flex;gap:6px;justify-content:center}
+.qgtools-load-crop-actions button{height:22px;padding:0 10px;border:1px solid #2a3437;border-radius:5px;background:#16201f;color:#d8ecea;font:600 10.5px/1 ${FONT};cursor:pointer}
+.qgtools-load-crop-actions button:hover{border-color:${BRAND};color:#fff}
+/* 比例预设横排（本包面板窄，横排比侧栏省地方；参考同类节点的功能，不是搬代码）。 */
+.qgtools-load-crop-ratios{flex:none;display:flex;gap:2px;padding:3px 4px;border:1px solid #2a3437;border-radius:6px;background:rgba(8,14,14,.88);overflow-x:auto;scrollbar-width:none}
+.qgtools-load-crop-ratios::-webkit-scrollbar{display:none}
+.qgtools-load-crop-ratio{flex:0 0 auto;min-width:32px;height:19px;padding:0 5px;border:1px solid transparent;border-radius:4px;background:transparent;color:#9fb8b5;font:10px/1 ${FONT};cursor:pointer;white-space:nowrap}
+.qgtools-load-crop-ratio:hover{color:#fff;border-color:#2a3437}
+.qgtools-load-crop-ratio.active{border-color:${BRAND};background:rgba(0,180,170,.18);color:#fff}
+/* 框内九宫格参考线 + 中央移动柄（纯装饰，拖动仍走框自身的 move 逻辑）。 */
+.qgtools-load-crop-grid{position:absolute;inset:0;pointer-events:none}
+.qgtools-load-crop-grid i{position:absolute;background:rgba(220,245,242,.32)}
+.qgtools-load-crop-grid i:nth-child(1){left:33.333%;top:0;bottom:0;width:1px}
+.qgtools-load-crop-grid i:nth-child(2){left:66.666%;top:0;bottom:0;width:1px}
+.qgtools-load-crop-grid i:nth-child(3){top:33.333%;left:0;right:0;height:1px}
+.qgtools-load-crop-grid i:nth-child(4){top:66.666%;left:0;right:0;height:1px}
+.qgtools-load-crop-move{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border:1px solid rgba(220,245,242,.7);border-radius:50%;pointer-events:none}
+.qgtools-load-crop-move::before,.qgtools-load-crop-move::after{content:"";position:absolute;background:rgba(220,245,242,.85)}
+.qgtools-load-crop-move::before{left:2px;right:2px;top:6px;height:1px}
+.qgtools-load-crop-move::after{top:2px;bottom:2px;left:6px;width:1px}
+/* 提示行：在比例条与图片之间、作为独立一行显示，不盖任何画面。
+   单行不换行（窄面板里截断）：裁剪态最小高度是按它一行算的，换行会被面板裁掉。 */
+.qgtools-load-crop-hint{flex:none;text-align:center;color:#8fb0ac;font:10.5px/1.3 ${FONT};padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lg-node:has(.qgtools-load-panel) .lg-node-content{display:none}
 `;
 
@@ -238,12 +282,28 @@ function paintVeil(canvas, maskImage, natural) {
   }
 }
 
+// 归一化 rect → 原图像素裁区（左上、宽高）。口径与后端 qg_load_image.crop_bounds
+// 完全一致：左/上四舍五入后钳位，右/下由右下角换算并至少留 1px，边界钳回图内。
+function cropPixels(rect, width, height) {
+  const [x, y, rw, rh] = rect;
+  const left = Math.min(width - 1, Math.max(0, Math.floor(x * width + 0.5)));
+  const top = Math.min(height - 1, Math.max(0, Math.floor(y * height + 0.5)));
+  const right = Math.min(width, Math.max(left + 1, Math.floor((x + rw) * width + 0.5)));
+  const bottom = Math.min(height, Math.max(top + 1, Math.floor((y + rh) * height + 0.5)));
+  return { left, top, width: right - left, height: bottom - top };
+}
+
 // 面板的「内容高度」：两行（选择 + 编辑遮罩）+ 舞台 + 底栏 + 内边距 + 自己的边框。
-// 🔴 这里必须和 `root.append(row, stage, editRow, meta)` 一一对应：
-// 开关搬进齿轮浮层之后只有 **2 行 + 3 个 gap**，以前按 3 行 4 gap 算，
-// 多出来 33px —— 面板比节点高出一截，底栏直接溢出到节点边框外面（用户 2026-10-26 报的）。
+// 🔴 这里必须和 `root.append(row, ratioBar, stage, cropHint, cropActions, editRow, meta)` 对应：
+//    开关搬进齿轮浮层之后普通态只有 **2 行 + 3 个 gap**，以前按 3 行 4 gap 算，
+//    多出来 33px —— 面板比节点高出一截，底栏直接溢出到节点边框外面（用户 2026-10-26 报的）。
+// 🔴 最小高度还要容得下**裁剪态**：那时 row/editRow 隐藏，换成 ratioBar + hint + actions
+//    三行（净增约 28px，2026-12-18 在最小高度下实测底部尺寸行被面板的 overflow:hidden
+//    裁掉 15px）。所以把净增并进最小高度，节点拖到最矮时打开裁剪也不再溢出；取 34 是再
+//    留 ~6px 余量（前端给节点的最小尺寸换算与本面板量法不完全一致，实测最低到 386 时还贴边）。
+const CROP_FLOOR_EXTRA = 34;
 function panelFloor() {
-  return PAD * 2 + ROW_H * 2 + GAP * 3 + STAGE_H + META_H + BORDER_H;
+  return PAD * 2 + ROW_H * 2 + GAP * 3 + STAGE_H + META_H + BORDER_H + CROP_FLOOR_EXTRA;
 }
 
 // 舞台一旦按比例定高，面板高度就是常数（行 + 舞台 + 说明），不再随节点高度变。
@@ -267,6 +327,8 @@ function relayout(node) {
   // 经典画布也不动 size：ComfyUI-AusBoss 那支从头到尾只在创建时设一次初始高度，
   // 之后节点多大就是多大。高度分配全交给 CSS。
   node.setDirtyCanvas?.(true, true);
+  // 图片盒子随节点尺寸变，裁剪框/轮廓跟着重画（面板已挂载时才有这个函数）。
+  node.__qgLoadReflectCrop?.();
 }
 
 // 面板高度显式钉成内容高度：Vue 的 .lg-node-widgets 是网格，子项默认被拉伸，
@@ -354,18 +416,110 @@ function mountPanel(node) {
   const empty = document.createElement("div");
   empty.className = "qgtools-load-empty";
   empty.textContent = zh("Choose an image to begin");
-  stage.append(image, veil, empty);
 
-  // 舞台下面那行：打开遮罩编辑器。自己画遮罩，不用另外接一个编辑器节点。
+  // 裁剪预览层：应用裁剪后，舞台上直接显示裁剪出来的画面（裁剪层关闭时）。
+  // 和 veil 一样限长边 1024，按舞台那几百像素的显示尺寸够用，不按原图像素建
+  // 大 canvas（6000×4000 就是 96MB）。裁剪层打开时它让位给完整原图，方便重选。
+  const preview = document.createElement("canvas");
+  preview.className = "qgtools-load-preview";
+  preview.hidden = true;
+  // 裁剪：一个覆盖在舞台上的交互层。几何全部按「图片显示区」算 —— object-fit:contain
+  // 会在舞台里留出黑边，框必须贴着图片本身，不能贴着舞台盒子，否则选区和图错位。
+  const cropLayer = document.createElement("div");
+  cropLayer.className = "qgtools-load-crop";
+  const cropFrame = document.createElement("div");
+  cropFrame.className = "qgtools-load-crop-frame";
+  const handles = {};
+  for (const corner of ["nw", "ne", "sw", "se"]) {
+    const handle = document.createElement("div");
+    handle.className = "qgtools-load-crop-handle";
+    handle.dataset.h = corner;
+    cropFrame.append(handle);
+    handles[corner] = handle;
+  }
+  // 九宫格参考线 + 中央移动柄：纯装饰，不抢指针事件，拖拽仍由 cropFrame 接管。
+  const grid = document.createElement("div");
+  grid.className = "qgtools-load-crop-grid";
+  for (let i = 0; i < 4; i++) grid.append(document.createElement("i"));
+  const moveGrip = document.createElement("div");
+  moveGrip.className = "qgtools-load-crop-move";
+  cropFrame.append(grid, moveGrip);
+
+  // 比例预设横排：本包面板比同类节点窄，横排比侧栏更省地方，也不遮图片。
+  // 只存宽/高数值，运行时按图片显示区换算成归一化矩形的宽高比。
+  const ratioBar = document.createElement("div");
+  ratioBar.className = "qgtools-load-crop-ratios";
+  const RATIOS = [
+    { label: zhPair("Free", "自由"), value: null },
+    { label: "1:1", value: 1 },
+    { label: "2:3", value: 2 / 3 },
+    { label: "3:2", value: 3 / 2 },
+    { label: "3:4", value: 3 / 4 },
+    { label: "4:3", value: 4 / 3 },
+    { label: "9:16", value: 9 / 16 },
+    { label: "16:9", value: 16 / 9 },
+    { label: "1:9", value: 1 / 9 },
+    { label: "2:1", value: 2 },
+  ];
+  const ratioButtons = RATIOS.map((item) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "qgtools-load-crop-ratio";
+    btn.textContent = item.label;
+    if (item.value === null) btn.classList.add("active");
+    ratioBar.append(btn);
+    return btn;
+  });
+
+  const cropHint = document.createElement("div");
+  cropHint.className = "qgtools-load-crop-hint";
+  cropHint.textContent = zhPair(
+    "Drag corners to select · drag inside to move",
+    "拖四角选择 · 框内拖动可移动",
+  );
+  const cropActions = document.createElement("div");
+  cropActions.className = "qgtools-load-crop-actions";
+  const cropOk = document.createElement("button");
+  cropOk.type = "button";
+  cropOk.textContent = zhPair("Apply", "应用");
+  const cropReset = document.createElement("button");
+  cropReset.type = "button";
+  cropReset.textContent = zhPair("Reset", "重置");
+  const cropCancel = document.createElement("button");
+  cropCancel.type = "button";
+  cropCancel.textContent = zhPair("Cancel", "取消");
+  cropActions.append(cropOk, cropReset, cropCancel);
+  // 比例条 / 提示 / 操作按钮只在裁剪模式显示，平时是隐藏行（不占面板高度）。
+  ratioBar.hidden = true;
+  cropHint.hidden = true;
+  cropActions.hidden = true;
+  cropLayer.append(cropFrame);
+  stage.append(image, veil, preview, empty, cropLayer);
+
+  // 舞台下面那行：裁切 + 打开遮罩编辑器。都在图边上，不用另接节点。
   const editRow = document.createElement("div");
   editRow.className = "qgtools-load-row";
+  const cropBtn = document.createElement("button");
+  cropBtn.type = "button";
+  cropBtn.className = "qgtools-load-chip";
+  cropBtn.textContent = zhPair("Crop", "裁剪");
+  cropBtn.title = zhPair("Crop the picture to a chosen region.", "把图裁到选定的区域。");
+  cropBtn.addEventListener("click", () => openCrop());
+  cropBtn.disabled = true;
+  const clearCropBtn = document.createElement("button");
+  clearCropBtn.type = "button";
+  clearCropBtn.className = "qgtools-load-chip";
+  clearCropBtn.textContent = zhPair("Clear crop", "清除裁剪");
+  clearCropBtn.title = zhPair("Restore the full picture.", "恢复整张图。");
+  clearCropBtn.addEventListener("click", () => clearCrop());
+  clearCropBtn.hidden = true;
   const editMask = document.createElement("button");
   editMask.type = "button";
   editMask.className = "qgtools-load-chip qgtools-load-edit";
   editMask.textContent = zh("Edit mask");
   editMask.title = zh("Paint the mask straight onto this picture.");
   editMask.addEventListener("click", () => openEditor());
-  editRow.append(editMask);
+  editRow.append(cropBtn, clearCropBtn, editMask);
 
   const meta = document.createElement("div");
   meta.className = "qgtools-load-meta";
@@ -381,7 +535,9 @@ function mountPanel(node) {
   gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.7 7.7 0 0 0 .05-1 7.7 7.7 0 0 0-.05-1l2.1-1.6a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.6-.22l-2.5 1a7.3 7.3 0 0 0-1.73-1l-.38-2.65A.5.5 0 0 0 13.9 2h-4a.5.5 0 0 0-.5.42l-.37 2.65c-.63.26-1.2.6-1.74 1l-2.5-1a.5.5 0 0 0-.6.22l-2 3.46a.5.5 0 0 0 .12.64L4.4 11a7.7 7.7 0 0 0 0 2L2.3 14.6a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .6.22l2.5-1c.53.42 1.11.75 1.74 1l.37 2.65a.5.5 0 0 0 .5.42h4a.5.5 0 0 0 .5-.42l.38-2.65c.63-.25 1.2-.59 1.72-1l2.5 1a.5.5 0 0 0 .6-.22l2-3.46a.5.5 0 0 0-.12-.64ZM11.9 15.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4Z"/></svg>';
   meta.append(size, note, gear);
 
-  root.append(row, stage, editRow, meta);
+  // 比例条在舞台上方、提示 + 操作按钮在舞台下方：都是面板里的独立行，不进舞台，
+  // 免得压住图片和裁剪框（见 ensureCss 里 .qgtools-load-crop-ratios 上的注释）。
+  root.append(row, ratioBar, stage, cropHint, cropActions, editRow, meta);
 
   // ---- 齿轮弹层 ----------------------------------------------------------
   // 🔴 「输出带色图」不在这里了：它跟编辑器顶栏那三段合并成一个决定（所见即所得，
@@ -462,46 +618,60 @@ function mountPanel(node) {
 
   let serial = 0;
 
-  const showPicture = (src, key, natural) => {
+  const showPicture = (src, key, natural, sel = "") => {
     node.__qgLoadNatural = natural;
     image.src = src;
     image.dataset.key = key;
+    // 选中的是哪张图单独记：`key` 还带缓存版本串（bust），提交裁剪会 +1，
+    // 不能拿它判断「换没换图」，否则裁剪完再切个开关就把裁剪层关了、整张图重下。
+    image.dataset.sel = sel;
     image.hidden = false;
     // 换图先把旧绿层收起来，等新的合成好再露出来，免得错位一格；同一张重进就别闪。
-    veil.hidden = node.__qgLoadVeilKey !== key;
+    // 🔴 比的是**选中值**（sel）不是带缓存版本串的 key：提交裁剪会让 bust +1，
+    //    拿 key 比会把同一张图判成换图、把刚画好的绿层收起来。
+    veil.hidden = node.__qgLoadVeilKey !== sel;
     empty.hidden = true;
     drawMeta();
     relayout(node);
+    reflectCrop();
+    // 节点缩放后图片盒子变了，裁剪框要跟着重画（下一帧量已经是新尺寸）。
+    requestAnimationFrame(reflectCrop);
   };
 
-  // 遮罩色那一层。按 key 去重，不跟 sync 的 serial 走 —— sync 一次加载会被连调
+  // 遮罩色那一层。按**选中值**去重，不跟 sync 的 serial 走 —— sync 一次加载会被连调
   // 好几遍（挂载一次、onConfigure 一次），跟着 serial 走的话第一遍的异步结果就被
   // 第二遍判废，第二遍又因为「同一张图」直接返回，绿层永远出不来。
   //
+  // 🔴 去重键 / 显示键一律用**选中值**，不能带缓存版本串（bust）：提交裁剪会让
+  //    bust +1，同一张图的 key 就变了。2026-12-18 实测踩过：遮罩还在下载时提交裁剪
+  //    再触发一次 sync，key 被迁移成新值 → 下载完成的回调按旧 key 判废直接 return，
+  //    而下一次 sync 又因为「去重键已是新 key」不再重发 —— 绿层永久消失、刷新前不恢复。
+  //
   // 收的是「已经开跑的下载」而不是地址：成品和副本是两张独立的图，谁都等不着谁，
   // 串着下等于白等一个来回（首轮实测成品那张要 500ms 上下）。
-  const overlayMask = (maskReady, key, natural) => {
-    if (node.__qgLoadOverlayKey === key) return;
-    node.__qgLoadOverlayKey = key;
+  const overlayMask = (maskReady, sel, natural) => {
+    if (node.__qgLoadOverlayKey === sel) return;
+    node.__qgLoadOverlayKey = sel;
     maskReady
       .then((maskImage) => {
         if (!maskImage) {
           // 下载失败。清掉占位，下次 sync 还能再试。
-          if (node.__qgLoadOverlayKey === key) node.__qgLoadOverlayKey = "";
+          if (node.__qgLoadOverlayKey === sel) node.__qgLoadOverlayKey = "";
           return;
         }
-        if (node.__qgLoadOverlayKey !== key) return;
+        if (node.__qgLoadOverlayKey !== sel) return;
         if (!paintVeil(veil, maskImage, natural)) {
           node.__qgLoadOverlayKey = "";
           return;
         }
-        node.__qgLoadVeilKey = key;
+        node.__qgLoadVeilKey = sel;
         // 并行下载时遮罩可能先到、画面还没露面，那就先藏着，等画面到了再一起亮。
-        if (image.dataset.key === key) veil.hidden = false;
+        // 舞台正显示裁剪图时绿层要画进裁剪预览里，统一交给 reflectCrop 决定。
+        if (image.dataset.sel === sel) reflectCrop();
       })
       .catch(() => {
         // 叠不上（成品读不到、canvas 被污染）：纯画面照常显示，不影响使用。
-        if (node.__qgLoadOverlayKey === key) node.__qgLoadOverlayKey = "";
+        if (node.__qgLoadOverlayKey === sel) node.__qgLoadOverlayKey = "";
       });
   };
 
@@ -512,18 +682,27 @@ function mountPanel(node) {
     const selection = String(valueOf(node, "image") ?? "");
     picker.refresh(selection);
     setChip(keepAlpha, valueOf(node, "keep_alpha", false) === true);
-    editMask.disabled = !selection;
+    // 裁剪和编辑遮罩都等图加载完成后再放开（reflectCrop 里按 ready 重设），
+    // 加载中/失败时它们点了没反应（裁剪量不到图盒，编辑器只能开出空画面）。
+    cropBtn.disabled = true;
+    editMask.disabled = true;
     const mine = ++serial;
     if (!selection) {
+      cleanupCropDrag();
       image.hidden = true;
       image.removeAttribute("src");
       image.dataset.key = "";
+      image.dataset.sel = "";
       veil.hidden = true;
+      preview.hidden = true;
+      preview.dataset.sig = "";
       empty.hidden = false;
       empty.textContent = zh("Choose an image to begin");
       note.textContent = "";
       size.textContent = "";
+      clearCropBtn.hidden = true;
       node.__qgLoadNatural = null;
+      node.__qgLoadOverlayKey = "";
       node.__qgLoadVeilKey = "";
       return;
     }
@@ -535,10 +714,18 @@ function mountPanel(node) {
     if (raw !== url) sources.push(raw);
     // 选中的就是成品时，画面底下还有一块遮罩要叠上去。
     const painted = raw !== url;
-    if (image.dataset.key === key && image.complete && image.naturalWidth) {
+    const sameLoaded = image.dataset.sel === selection && image.complete && image.naturalWidth > 0;
+    // 只有换图/重载才退出裁剪层；同图同步（切「保留透明通道」、核心预览回写等）保留裁剪态，
+    // 下面的 reflectCrop 会按当前状态重画裁剪框。
+    if (!sameLoaded) cleanupCropDrag();
+    if (sameLoaded) {
       // 同一张图：不重新下载；绿层要是还没叠上（上一轮被打断），这里补一次。
-      drawMeta();
-      if (painted) overlayMask(loadMask(raw), key, node.__qgLoadNatural);
+      // 走 reflectCrop：crop widget 可能变了（存档载入 / 撤销），显示状态要跟着切。
+      // 🔴 这里**不要**迁移任何带 bust 的键：遮罩的去重/显示键用的是选中值（见 overlayMask），
+      //    迁移只会把还在下载的回调判废，绿层就永久没了。
+      image.dataset.key = key;
+      reflectCrop();
+      if (painted) overlayMask(loadMask(raw), selection, node.__qgLoadNatural);
       return;
     }
     empty.textContent = zh("Loading…");
@@ -549,25 +736,35 @@ function mountPanel(node) {
       if (mine !== serial) return;
       if (index >= sources.length) {
         image.hidden = true;
+        image.removeAttribute("src");
         image.dataset.key = "";
+        image.dataset.sel = "";
+        // 失败后要把上一张图的绿层、裁剪按钮和去重键一并清掉，否则残留的
+        // 绿色遮罩会盖在错误提示上，再选回同一张图时还会被去重键拦下。
+        veil.hidden = true;
+        preview.hidden = true;
+        preview.dataset.sig = "";
         empty.hidden = false;
         empty.textContent = zh("Could not load this image.");
         note.textContent = "";
         size.textContent = "";
+        clearCropBtn.hidden = true;
         node.__qgLoadNatural = null;
+        node.__qgLoadOverlayKey = "";
+        node.__qgLoadVeilKey = "";
         return;
       }
       const probe = new Image();
       probe.onload = () => {
         if (mine !== serial) return;
         const natural = { width: probe.naturalWidth, height: probe.naturalHeight };
-        showPicture(sources[index], key, natural);
+        showPicture(sources[index], key, natural, selection);
         if (!painted) {
           node.__qgLoadOverlayKey = "";
           node.__qgLoadVeilKey = "";
           return;
         }
-        overlayMask(maskReady, key, natural);
+        overlayMask(maskReady, selection, natural);
       };
       probe.onerror = () => attempt(index + 1);
       probe.src = sources[index];
@@ -608,6 +805,321 @@ function mountPanel(node) {
     sync();
   };
 
+  // ── 裁剪 ────────────────────────────────────────────────────────────
+  // crop widget 存 {"image": <选中值>, "rect":[x,y,w,h]}，比例 0~1，和后端
+  // parse_crop / crop_bounds 的口径一致。换图后 image 对不上就当没裁。
+  const cropValue = () => {
+    const raw = valueOf(node, "crop", "");
+    if (!raw) return null;
+    let data;
+    try { data = JSON.parse(raw); } catch { return null; }
+    const selection = String(valueOf(node, "image") ?? "");
+    if (!data || String(data.image ?? "") !== selection) return null;
+    const r = data.rect;
+    if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(v))) return null;
+    // 与后端 crop_bounds 同口径：只有宽或高 <= 0 才算没裁，其余至少裁 1px。
+    // 不能在这里用更严的阈值 —— 否则后端生效的细条裁剪面板上看不到也清不掉。
+    if (r[2] <= 0 || r[3] <= 0) return null;
+    return r;
+  };
+
+  // 图片在舞台里的实际显示矩形（object-fit:contain 后 img 元素的盒子）。
+  // 用 img 自己的 box 而不是 stage：contain 留出的黑边不属于图片，框贴着图才准。
+  // 🔴 必须用 DOM 局部坐标：画布缩放（app.canvas.ds.scale≠1）时 getBoundingClientRect
+  // 返回的是屏幕像素，把它当 CSS 像素写回 style 会让框整体缩小一圈，明显不对位。
+  // img 的 offsetParent 就是 stage，减去 stage 边框即面板内的 CSS 坐标。
+  const pictureBox = () => {
+    if (image.hidden || !image.naturalWidth) return null;
+    const w = image.offsetWidth;
+    const h = image.offsetHeight;
+    if (!w || !h) return null;
+    return {
+      left: image.offsetLeft - (stage.clientLeft || 0),
+      top: image.offsetTop - (stage.clientTop || 0),
+      width: w,
+      height: h,
+    };
+  };
+
+  // 把归一化 rect 画到框和常显轮廓上。两者都相对图片显示区定位。
+  const placeRect = (target, rect, box) => {
+    if (!box) { target.style.display = "none"; return; }
+    const [x, y, w, h] = rect;
+    target.style.display = "block";
+    // 全图选区时四条边正好压在图片边缘，右/下两条边连同两个把手看起来像
+    // 没画出来，只剩左上角一截。视觉上往里收 3px，让四边四角都看得见；
+    // rect 数据不动，应用后仍是整张图，不会真的裁掉边缘。
+    const full = x <= 0.001 && y <= 0.001 && w >= 0.999 && h >= 0.999;
+    const inset = full ? 3 : 0;
+    target.style.left = `${box.left + x * box.width + inset}px`;
+    target.style.top = `${box.top + y * box.height + inset}px`;
+    target.style.width = `${Math.max(2, w * box.width - inset * 2)}px`;
+    target.style.height = `${Math.max(2, h * box.height - inset * 2)}px`;
+  };
+
+  // 把裁剪出来的画面画到预览 canvas 上：原图与已画好的遮罩绿层一起裁，
+  // 输出比例与裁剪区一致，由 CSS 的 max-width / max-height contain 缩进舞台。
+  // 🔴 缓存签名用**选中值**而不是带 bust 的 key：提交裁剪会让 bust +1，
+  //    用 key 的话每次提交都要把整块预览重画一遍。
+  const PREVIEW_MAX_SIDE = 1024;
+  const renderCropPreview = (rect, sel) => {
+    const nw = image.naturalWidth;
+    const nh = image.naturalHeight;
+    if (!nw || !nh) return false;
+    const cut = cropPixels(rect, nw, nh);
+    const shrink = Math.min(1, PREVIEW_MAX_SIDE / Math.max(cut.width, cut.height));
+    const outW = Math.max(1, Math.round(cut.width * shrink));
+    const outH = Math.max(1, Math.round(cut.height * shrink));
+    const veilOn = node.__qgLoadVeilKey === sel && veil.width > 0 && veil.height > 0;
+    const sig = `${sel}|${cut.left},${cut.top},${cut.width},${cut.height}|${veilOn ? `${veil.width}x${veil.height}` : "nov"}`;
+    if (preview.dataset.sig === sig && preview.width === outW && preview.height === outH) return true;
+    try {
+      preview.width = outW;
+      preview.height = outH;
+      const ctx = preview.getContext("2d");
+      if (!ctx) return false;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(image, cut.left, cut.top, cut.width, cut.height, 0, 0, outW, outH);
+      if (veilOn) {
+        // veil 是按长边 1024 缩过的整图遮罩层，按同一比例取对应子块叠上去。
+        const kx = veil.width / nw;
+        const ky = veil.height / nh;
+        ctx.drawImage(
+          veil,
+          cut.left * kx, cut.top * ky, cut.width * kx, cut.height * ky,
+          0, 0, outW, outH,
+        );
+      }
+      preview.dataset.sig = sig;
+      return true;
+    } catch {
+      preview.dataset.sig = "";
+      return false;
+    }
+  };
+
+  // 决定舞台里显示什么：裁剪生效且裁剪层没打开 → 裁剪后的画面；其余 → 完整原图
+  // （裁剪层打开时要能看见框外区域重新框选）。返回 true 表示正在显示裁剪图。
+  const applyDisplay = (rect) => {
+    const editing = cropLayer.classList.contains("on");
+    const sel = image.dataset.sel || "";
+    const ready = image.complete && image.naturalWidth > 0;
+    if (rect && !editing && ready && renderCropPreview(rect, sel)) {
+      preview.hidden = false;
+      image.hidden = true;
+      veil.hidden = true;
+      return true;
+    }
+    preview.hidden = true;
+    if (ready) image.hidden = false;
+    veil.hidden = !(node.__qgLoadVeilKey && node.__qgLoadVeilKey === sel) || !veil.width;
+    return false;
+  };
+
+  const reflectCrop = () => {
+    const rect = cropValue();
+    clearCropBtn.hidden = !rect;
+    // 裁剪按钮只在图片真正加载出来、且不在裁剪层里时可用：加载中/失败时点了没反应
+    // （openCrop 要量图片盒子，量不到直接 return）。加载完成由图片的 load 事件再补一次。
+    const ready = image.complete && image.naturalWidth > 0;
+    cropBtn.disabled = cropLayer.classList.contains("on") || !ready;
+    // 遮罩编辑器同样要等图真的能读：加载失败时点开只会看到一个空编辑器。
+    editMask.disabled = !ready;
+    applyDisplay(rect);
+    // 裁剪层打开时选区框就是 cropFrame 自己；关闭后舞台直接显示裁剪图，不再另画虚线。
+    if (cropLayer.classList.contains("on")) placeRect(cropFrame, cropDraft, pictureBox());
+    drawMeta();
+  };
+
+  // 拖拽状态：mode=move 整体平移，mode=<角> 缩放某个角。frac 始终是 0~1。
+  let cropDrag = null;
+  let cropDraft = [0, 0, 1, 1];
+  let cropRatio = null; // null=自由；否则为宽/高比（如 16/9）
+  const MIN_FRAC = 0.02;
+
+  const setDraft = (rect) => {
+    cropDraft = rect;
+    placeRect(cropFrame, cropDraft, pictureBox());
+  };
+
+  // 比例预设：把「实际宽/高」换成归一化坐标里的 w/h（乘图片高/宽）。
+  // 保持当前框的中心和面积，钳回图内；自由档只清状态、不动框。
+  const selectRatio = (aspect) => {
+    cropRatio = aspect;
+    ratioButtons.forEach((btn, i) => btn.classList.toggle("active", RATIOS[i].value === aspect));
+    const box = pictureBox();
+    if (!box || aspect === null) return;
+    const norm = aspect * box.height / box.width;
+    const cur = cropDraft;
+    const area = Math.max(MIN_FRAC * MIN_FRAC, cur[2] * cur[3]);
+    let w = Math.sqrt(area * norm);
+    let h = w / norm;
+    const cap = 0.98;
+    if (w > cap) { w = cap; h = w / norm; }
+    if (h > cap) { h = cap; w = h * norm; }
+    const cx = cur[0] + cur[2] / 2;
+    const cy = cur[1] + cur[3] / 2;
+    let x = cx - w / 2;
+    let y = cy - h / 2;
+    x = Math.min(1 - w, Math.max(0, x));
+    y = Math.min(1 - h, Math.max(0, y));
+    setDraft([x, y, w, h]);
+  };
+  ratioButtons.forEach((btn, i) => {
+    btn.addEventListener("click", () => selectRatio(RATIOS[i].value));
+  });
+
+  const onCropMove = (event) => {
+    if (!cropDrag) return;
+    const box = pictureBox();
+    if (!box) return;
+    // box 是面板局部 CSS 像素，鼠标位移是屏幕像素；画布缩放时要换算回同一口径。
+    const k = app.canvas.ds?.scale || 1;
+    const dx = (event.clientX - cropDrag.x) / (box.width * k);
+    const dy = (event.clientY - cropDrag.y) / (box.height * k);
+    const [x0, y0, w0, h0] = cropDrag.start;
+    let [x, y, w, h] = [x0, y0, w0, h0];
+    if (cropDrag.mode === "move") {
+      x = Math.min(1 - w, Math.max(0, x0 + dx));
+      y = Math.min(1 - h, Math.max(0, y0 + dy));
+    } else {
+      // 按角拖：固定对侧那条边，只动当前角。
+      const right = x0 + w0;
+      const bottom = y0 + h0;
+      if (cropDrag.mode.includes("w")) {
+        x = Math.min(right - MIN_FRAC, Math.max(0, x0 + dx));
+        w = right - x;
+      } else {
+        w = Math.min(1 - x0, Math.max(MIN_FRAC, w0 + dx));
+      }
+      if (cropDrag.mode.includes("n")) {
+        y = Math.min(bottom - MIN_FRAC, Math.max(0, y0 + dy));
+        h = bottom - y;
+      } else {
+        h = Math.min(1 - y0, Math.max(MIN_FRAC, h0 + dy));
+      }
+      if (cropRatio) {
+        // 锁定比例：以变化幅度更大的轴为主导，另一轴按比例跟随。
+        const norm = cropRatio * box.height / box.width;
+        const west = cropDrag.mode.includes("w");
+        const north = cropDrag.mode.includes("n");
+        const maxW = west ? right : 1 - x0;
+        const maxH = north ? bottom : 1 - y0;
+        const relW = Math.abs(w - w0) / Math.max(w0, 0.001);
+        const relH = Math.abs(h - h0) / Math.max(h0, 0.001);
+        let nw, nh;
+        if (relW >= relH) { nw = w; nh = nw / norm; }
+        else { nh = h; nw = nh * norm; }
+        const minW = Math.max(MIN_FRAC, MIN_FRAC * norm);
+        // 先把宽的上限按"高度还放得下多少"压一刀：极窄比例（如超宽图配 1:9）下
+        // 最小尺寸可能比可用空间还大，只按宽/高各自钳会互相顶，把框推出图片。
+        // 边界优先，可用空间不足时允许小于 MIN_FRAC，但框绝不越出图片。
+        const fitW = Math.min(maxW, maxH * norm);
+        nw = Math.min(fitW, Math.max(Math.min(fitW, minW), nw));
+        nh = nw / norm;
+        w = nw;
+        h = nh;
+        x = west ? right - nw : x0;
+        y = north ? bottom - nh : y0;
+      }
+    }
+    setDraft([x, y, w, h]);
+    event.preventDefault();
+  };
+
+  const endCropDrag = () => {
+    if (!cropDrag) return;
+    cropDrag = null;
+    document.removeEventListener("pointermove", onCropMove, true);
+    document.removeEventListener("pointerup", endCropDrag, true);
+    document.removeEventListener("pointercancel", endCropDrag, true);
+  };
+
+  const beginCropDrag = (mode, event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    endCropDrag();
+    cropDrag = { mode, start: [...cropDraft], x: event.clientX, y: event.clientY };
+    // capture 阶段：ComfyUI 画布会 stopPropagation，冒泡阶段收不到移动。
+    document.addEventListener("pointermove", onCropMove, true);
+    document.addEventListener("pointerup", endCropDrag, true);
+    document.addEventListener("pointercancel", endCropDrag, true);
+  };
+
+  cropFrame.addEventListener("pointerdown", (event) => {
+    // 只认主键：右键在裁剪框上要留给画布的节点菜单，也不该开始拖框。
+    if (event.button !== 0) return;
+    const handle = event.target.closest(".qgtools-load-crop-handle");
+    beginCropDrag(handle ? handle.dataset.h : "move", event);
+  });
+
+  const closeCrop = () => {
+    endCropDrag();
+    cropLayer.classList.remove("on");
+    ratioBar.hidden = true;
+    cropHint.hidden = true;
+    cropActions.hidden = true;
+    row.hidden = false;
+    editRow.hidden = false;
+    // 退出裁剪层：有裁剪就回到裁剪画面，没有就整图（裁剪按钮可用与否在 reflectCrop 里重设）。
+    reflectCrop();
+  };
+
+  const commitCrop = (rect) => {
+    const target = widgetOf(node, "crop");
+    if (target) {
+      const value = rect
+        ? JSON.stringify({ image: String(valueOf(node, "image") ?? ""), rect })
+        : "";
+      commitWidgetValue(node, target, value, app.canvas);
+    }
+    node.__qgLoadBust = (node.__qgLoadBust ?? 0) + 1;
+    notifyQgChange();
+    closeCrop();
+  };
+
+  cropOk.addEventListener("click", () => commitCrop(cropDraft));
+  cropCancel.addEventListener("click", closeCrop);
+  cropReset.addEventListener("click", () => {
+    selectRatio(null);
+    setDraft([0, 0, 1, 1]);
+  });
+
+  const clearCrop = () => commitCrop(null);
+
+  const openCrop = () => {
+    if (!image.complete || !image.naturalWidth) return;
+    const saved = cropValue();
+    // 预览正显示裁剪图时先切回完整原图：框选要看得见框外，几何也要按原图量。
+    // 先亮出比例条/提示/按钮行，stage 会被挤矮一点，随后 placeRect 按新几何摆框。
+    cropLayer.classList.add("on");
+    ratioBar.hidden = false;
+    cropHint.hidden = false;
+    cropActions.hidden = false;
+    // 裁剪时藏起选图/上传行和底部的裁剪按钮行：前者换不了图，后者点不着（本就在裁剪态），
+    // 留着只占位置、压小图片和裁剪框。
+    row.hidden = true;
+    editRow.hidden = true;
+    applyDisplay(saved);
+    selectRatio(null);
+    setDraft(saved ?? [0, 0, 1, 1]);
+    cropBtn.disabled = true;
+    drawMeta();
+    placeRect(cropFrame, cropDraft, pictureBox());
+  };
+
+  // 节点移除时把拖拽监听收干净，别在 document 上留孤儿。
+  const cleanupCropDrag = () => {
+    endCropDrag();
+    cropLayer.classList.remove("on");
+    ratioBar.hidden = true;
+    cropHint.hidden = true;
+    cropActions.hidden = true;
+    row.hidden = false;
+    editRow.hidden = false;
+  };
+
   async function openEditor() {
     const selection = String(valueOf(node, "image") ?? "");
     if (!selection) return;
@@ -640,7 +1152,17 @@ function mountPanel(node) {
   function drawMeta() {
     const natural = node.__qgLoadNatural;
     if (!natural) return;
-    size.textContent = `${natural.width} × ${natural.height}`;
+    let width = natural.width;
+    let height = natural.height;
+    // 裁剪生效且没在裁剪层里操作时，底栏显示裁后的输出尺寸（与后端切出来的
+    // 像素一致，不是估算值）；打开裁剪层看的是完整原图，就显示原图尺寸。
+    const rect = cropValue();
+    if (rect && !cropLayer.classList.contains("on")) {
+      const cut = cropPixels(rect, natural.width, natural.height);
+      width = cut.width;
+      height = cut.height;
+    }
+    size.textContent = `${width} × ${height}`;
     note.textContent = "";
   }
 
@@ -684,9 +1206,13 @@ function mountPanel(node) {
     if (event.target.closest("button,select,input,label")) event.stopPropagation();
   });
   // 双击图打开编辑器：图就在那里，点它比找按钮快。
+  // 裁剪层开着时双击（框内、把手或「应用」按钮上）是在操作裁剪框，不能弹遮罩编辑器。
   stage.addEventListener("dblclick", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (cropLayer.classList.contains("on")) return;
+    // 图没加载出来（失败/加载中）双击舞台是空操作，不该弹一个空编辑器。
+    if (!image.complete || !image.naturalWidth) return;
     if (valueOf(node, "image")) openEditor();
   });
 
@@ -702,6 +1228,7 @@ function mountPanel(node) {
     hideWidget(widgetOf(node, "tint_output"));
     hideWidget(widgetOf(node, "tint_color"));
     hideWidget(widgetOf(node, "tint_alpha"));
+    hideWidget(widgetOf(node, "crop"));
   };
 
   // 老存档的 widgets_values 是按位置排的：上一版的 `alpha`（combobox 字符串）会
@@ -744,12 +1271,29 @@ function mountPanel(node) {
       migrateLegacyValue();
       hideNative();
       suppressCoreImagePreview(node, () => sync());
+      // 🔴 存档重载 / 撤销（graph.configure）之后草稿已经失效：crop widget 可能被换掉，
+      //    而 sync 对「同一张图」是保留裁剪层的，裁剪框会停在旧草稿上 —— 这时点「应用」
+      //    就把刚撤销的裁剪原样写回去（2026-12-18 实测复现）。重载一律先退出裁剪层。
+      cleanupCropDrag();
       sync();
     });
   });
+  node.__qgLoadReflectCrop = reflectCrop;
+  // 图片解码/换 src 是异步的：showPicture 当下可能还量不到 naturalWidth，
+  // 加载完成后补一次，裁剪预览（和绿层）才不会停在上一步的状态。
+  image.addEventListener("load", () => reflectCrop());
+  // 经典画布拖节点边会改变图片显示区（图片盒子跟着伸缩），但不触发 Vue 外壳
+  // 观察；虚线轮廓和正打开的裁剪框停在旧坐标就会对不上图。盯住 stage：尺寸
+  // 一变就按当前图片显示区重画（都是绝对定位，不会反过来改 stage 的尺寸）。
+  const cropGeometryObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => reflectCrop())
+    : null;
+  cropGeometryObserver?.observe(stage);
   chainCallback(node, "onRemoved", () => {
     // 浮层挂在 body 上，节点没了得自己收（不然留一个孤儿框在屏幕上）。
     closePop();
+    cleanupCropDrag();
+    cropGeometryObserver?.disconnect();
     picker.dispose();
     unwatchVueShell(node);
   });
@@ -791,7 +1335,7 @@ async function uploadImage(node, file) {
 
 // 面板接管了这两个控件的外观，所以在定义层就标 hidden：Nodes 2.0 会照着
 // nodeData 重建控件和它自带的图片预览，只在活控件上藏不够（同 CropRotatePad）。
-const HIDDEN_INPUTS = ["image", "keep_alpha", "tint_output", "tint_color", "tint_alpha"];
+const HIDDEN_INPUTS = ["image", "keep_alpha", "tint_output", "tint_color", "tint_alpha", "crop"];
 
 app.registerExtension({
   name: "QG.LoadImage",
