@@ -174,12 +174,12 @@ class QGMaskCrop(io.ComfyNode):
         height, width = int(image.shape[1]), int(image.shape[2])
         if is_unpainted_mask(mask[0]):
             # LoadImage hands out a 64x64 placeholder whenever the picture
-            # carries no alpha, so a mask nobody has painted yet can never
-            # match the frame. Swap in a blank one at the right size and let
-            # the "nothing painted" branch below pass the whole picture
-            # through: this is a step the user has not reached yet, not a
-            # broken graph, and refusing here would stop a whole run over it.
-            mask = torch.zeros(
+            # carries no alpha. Make it an all-white mask at the frame's size,
+            # exactly what 孤海_遮罩裁剪V2 does for an empty paint: the whole
+            # picture is the painted area, so a repaint of the crop comes back
+            # in full. A blank mask here would leave Crop Restore with nothing
+            # to write and silently hand the original picture back.
+            mask = torch.ones(
                 (int(mask.shape[0]), height, width),
                 dtype=mask.dtype,
                 device=mask.device,
@@ -191,12 +191,15 @@ class QGMaskCrop(io.ComfyNode):
         bounds = mask_bounds(work_mask)
         pads = (pad_top, pad_right, pad_bottom, pad_left)
         if bounds is None:
-            # Nothing painted: hand the whole picture through rather than
-            # growing an empty rectangle by four pads' worth of blank.
+            # Nothing painted: 孤海_遮罩裁剪V2 replaces the mask with all ones
+            # before filling holes and measuring, so its Crop Restore pastes
+            # the whole processed picture back. Match that behaviour: an empty
+            # mask must not silently throw the repaint away.
             warn_once(
-                "Mask Crop: nothing painted, passing the whole picture through.",
+                "Mask Crop: nothing painted, treating the whole picture as the painted area.",
                 _WARNED,
             )
+            work_mask = torch.ones_like(work_mask)
             bounds = (0, 0, width, height)
             pads = (1.0, 1.0, 1.0, 1.0)
 
