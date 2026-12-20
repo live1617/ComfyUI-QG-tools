@@ -437,8 +437,9 @@ function buildPanel(node) {
     imgW: 0,
     imgH: 0,
     fileName: "",
+    fileKey: "",                // 源图缓存键 = 文件名 + 上游 crop 值；只按文件名去重会让裁剪变化被短路
     loading: false,             // 读图中：防止上游换图时连开好几个请求
-    failedFile: "",             // 上次读失败的文件，别每帧重试；点「加载」清空
+    failedFile: "",             // 上次读失败源的缓存键，别每帧重试；点「加载」清空
     zoomPct: 0,                 // 0 = 适应（按画板自动缩放），其它值为绝对比例
     pan: { x: 0, y: 0 },        // 手动平移（只在非适应时生效）
     canvas: null,
@@ -1103,9 +1104,51 @@ const VIEW_MARGIN = 30;
     );
   }
 
+  // 上游「加载图像」的 crop 控件：隐藏控件，值为 {image, rect:[x,y,w,h]}（归一化）。
+  // 画板源图走 /view 读的是 input/ 原始文件，不带任何裁剪；要把裁剪后的画面
+  // 显示出来，就得自己读这个控件并在前端裁一遍。规则与后端 qg_load_image
+  // parse_crop 完全一致：image 必须绑定当前文件、rect 必须是 4 个有限数、宽高为正。
+  function pickCropWidget(srcNode) {
+    return (srcNode.widgets || []).find((x) => x.name === "crop") || null;
+  }
+
+  function readUpstreamCrop(srcNode, rawFile) {
+    const cw = pickCropWidget(srcNode);
+    if (!cw) return null;
+    let data = cw.value;
+    try {
+      data = typeof data === "string" ? JSON.parse(data) : data;
+    } catch (err) {
+      return null;
+    }
+    if (!data || typeof data !== "object") return null;
+    // 与后端 parse_crop 同口径：crop 必须绑定到当前文件，换图后旧 crop 自动失效。
+    if (String(data.image ?? "") !== String(rawFile)) return null;
+    const rect = data.rect;
+    if (!Array.isArray(rect) || rect.length !== 4) return null;
+    const nums = rect.map(Number);
+    if (!nums.every((n) => Number.isFinite(n))) return null;
+    if (!(nums[2] > 0 && nums[3] > 0)) return null;
+    return { rect: nums, key: String(cw.value ?? "") };
+  }
+
+  // 归一化 rect → 原图像素裁区。口径与后端 qg_load_image.crop_bounds 及
+  // web/load_image/index.js 的 cropPixels 完全一致（先夹到 0..1，四舍五入再钳位）。
+  function cropSourcePixels(rect, width, height) {
+    const [x, y, rw, rh] = rect;
+    const clamp01 = (v) => Math.min(1, Math.max(0, v));
+    const x0 = clamp01(x), y0 = clamp01(y);
+    const x1 = clamp01(x + rw), y1 = clamp01(y + rh);
+    const left = Math.min(width - 1, Math.max(0, Math.floor(x0 * width + 0.5)));
+    const top = Math.min(height - 1, Math.max(0, Math.floor(y0 * height + 0.5)));
+    const right = Math.min(width, Math.max(left + 1, Math.floor(x1 * width + 0.5)));
+    const bottom = Math.min(height, Math.max(top + 1, Math.floor(y1 * height + 0.5)));
+    return { left, top, width: right - left, height: bottom - top };
+  }
+
   // 监听上游控件的后续变化。上游可能是任意节点，所以每次换连线都要重挂；
   // 原 callback 必须原样转出去，不然会顶掉上游自己的行为。
-  const bind = { srcNode: null, widget: null, original: null };
+  const bind = { srcNode: null, widget: null, original: null, cropWidget: null, cropOriginal: null };
 
   function unbindSource() {
     if (bind.widget) {
@@ -1115,17 +1158,27 @@ const VIEW_MARGIN = 30;
         /* 控件已被重建，改不回去也无所谓 */
       }
     }
+    if (bind.cropWidget) {
+      try {
+        bind.cropWidget.callback = bind.cropOriginal;
+      } catch (err) {
+        /* 同上 */
+      }
+    }
     bind.srcNode = null;
     bind.widget = null;
     bind.original = null;
+    bind.cropWidget = null;
+    bind.cropOriginal = null;
   }
 
   function bindSource(srcNode, widget) {
+    const crop = srcNode ? pickCropWidget(srcNode) : null;
     if (!widget) {
       unbindSource();
       return;
     }
-    if (bind.widget === widget && bind.srcNode === srcNode) return;
+    if (bind.widget === widget && bind.srcNode === srcNode && bind.cropWidget === crop) return;
     unbindSource();
     const prev = widget.callback;
     bind.srcNode = srcNode;
@@ -1134,10 +1187,26 @@ const VIEW_MARGIN = 30;
     widget.callback = function () {
       const out = prev?.apply(this, arguments);
       state.fileName = "";
+      state.fileKey = "";
       state.failedFile = "";
       loadSource(false);
       return out;
     };
+    // 上游点「应用/清除裁剪」写的是 crop 控件（commitWidgetValue 先写值再调 callback），
+    // 这里串上原 callback，立刻按新裁剪重读，不用等下一帧兜底。
+    if (crop) {
+      const prevCrop = crop.callback;
+      bind.cropWidget = crop;
+      bind.cropOriginal = prevCrop;
+      crop.callback = function () {
+        const out = prevCrop?.apply(this, arguments);
+        state.fileName = "";
+        state.fileKey = "";
+        state.failedFile = "";
+        loadSource(false);
+        return out;
+      };
+    }
   }
 
   function upstreamNode() {
@@ -1189,10 +1258,14 @@ const VIEW_MARGIN = 30;
       status.textContent = zhPair("No image files upstream", "上游无图像文件");
       return;
     }
+    // 上游 crop 决定画板最终显示哪一块。缓存键必须把它算进去，否则同一文件
+    // 仅裁剪变化时会被 file === state.fileName 短路（这正是上游裁剪不生效的根因）。
+    const crop = readUpstreamCrop(src, widget.value);
+    const fileKey = file + "\n" + (crop ? crop.key : "");
     if (manual) state.failedFile = "";   // 点「加载」＝ 明确要求重试
     if (state.loading) return;
-    if (file === state.failedFile) return;   // 读失败过的，别每帧重试
-    if (file === state.fileName && state.img) {
+    if (fileKey === state.failedFile) return;   // 读失败过的，别每帧重试
+    if (fileKey === state.fileKey && state.img) {
       // 这里以前只写百分比，会把底栏里的"宽 × 高"顶掉
       status.textContent = footprintText() || zhPair("Loaded", "已加载");
       return;
@@ -1215,17 +1288,40 @@ const VIEW_MARGIN = 30;
     const img = new Image();
     img.onload = () => {
       state.loading = false;
-      // 只留一份长边 1600 的副本：拖边时每帧都要重绘，直接用原图会明显发涩
-      const thumb = makeThumb(img, 1600);
+      // 上游有 crop：先把原图按与后端同口径的像素框裁到离屏 canvas，再走
+      // makeThumb 缩到长边 1600。这样 state.img 是裁剪后的画面，imgW/imgH
+      // 是裁剪后的原图尺寸 —— 与后端 execute 拿到的真实张量 w/h 一致，
+      // computeLayout / constrainToRatio / 交互坐标全部自动对齐，无需改 draw。
+      let source = img;
+      let srcW = img.naturalWidth || img.width;
+      let srcH = img.naturalHeight || img.height;
+      if (crop) {
+        const box = cropSourcePixels(crop.rect, srcW, srcH);
+        const cut = document.createElement("canvas");
+        cut.width = box.width;
+        cut.height = box.height;
+        const cx = cut.getContext("2d");
+        cx.imageSmoothingEnabled = true;
+        cx.imageSmoothingQuality = "high";
+        cx.drawImage(img, box.left, box.top, box.width, box.height, 0, 0, box.width, box.height);
+        source = cut;
+        srcW = box.width;
+        srcH = box.height;
+      }
+      // draw() 里 thumbKx/thumbKy 用 (img.width||geo.iw)/geo.iw 换算 source rect。
+      // 这里让 state.imgW/imgH = 裁剪后原图尺寸，thumb.el 是其长边 1600 副本：
+      // 二者成同一比例，thumbKx/thumbKy 自动等于缩略比，不再叠加原图口径。
+      const thumb = makeThumb(source, 1600);
       state.img = thumb.el;
-      state.imgW = thumb.w;
-      state.imgH = thumb.h;
+      state.imgW = srcW;
+      state.imgH = srcH;
       state.fileName = file;
+      state.fileKey = fileKey;
       schedule();
     };
     img.onerror = () => {
       state.loading = false;
-      state.failedFile = file;
+      state.failedFile = fileKey;
       status.textContent = zhPair("Read failed", "读取失败");
       schedule();
     };
@@ -2116,6 +2212,7 @@ const VIEW_MARGIN = 30;
     unbindSource();
     if (connected) {
       state.fileName = "";
+      state.fileKey = "";
       state.failedFile = "";
       setTimeout(() => loadSource(false), 120);
     }
@@ -2131,14 +2228,20 @@ const VIEW_MARGIN = 30;
     if (!src) return;
     const widget = pickSourceWidget(src);
     if (!widget) return;
-    if (widget !== bind.widget || src !== bind.srcNode) {
+    const cropWidget = pickCropWidget(src);
+    if (widget !== bind.widget || src !== bind.srcNode || cropWidget !== bind.cropWidget) {
       bindSource(src, widget);
       state.fileName = "";
+      state.fileKey = "";
       loadSource(false);
       return;
     }
-    const now = widget.value.trim();
-    if (now && now !== state.fileName && now !== state.failedFile) {
+    // 兜底比较：除文件控件外，还要看 crop 值。走不到包装 callback 的重建路径
+    // （Vue 重绘、直接改 widgets_values）靠这里每帧比对串上。
+    const nowFile = widget.value.trim();
+    if (!nowFile) return;
+    const nowKey = nowFile + "\n" + (cropWidget ? String(cropWidget.value ?? "") : "");
+    if (nowKey !== state.fileKey && nowKey !== state.failedFile) {
       state.fileName = "";
       loadSource(false);
     }
@@ -2196,6 +2299,7 @@ app.registerExtension({
       const st = this.__obp;
       if (st) {
         st.fileName = "";
+        st.fileKey = "";
         // 恢复比例真相源：从 node.properties 读回 state + 下拉，
         // 否则重载后下拉停在"自由"但补边仍是上次的比例，看着不一致。
         const saved = this.properties?.qgObpRatio;

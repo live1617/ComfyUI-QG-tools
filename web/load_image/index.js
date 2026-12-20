@@ -163,6 +163,11 @@ function ensureCss() {
 /* 提示行：在比例条与图片之间、作为独立一行显示，不盖任何画面。
    单行不换行（窄面板里截断）：裁剪态最小高度是按它一行算的，换行会被面板裁掉。 */
 .qgtools-load-crop-hint{flex:none;text-align:center;color:#8fb0ac;font:10.5px/1.3 ${FONT};padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 拖放：面板整块都是投放区（选择行、舞台、底栏都算），拖图片进来直接上传并选中。
+   高亮只描边、不 padding —— 面板是 flex，加边框宽度会把内容挤小一圈。 */
+.qgtools-load-panel.qgtools-load-drop{border-color:${BRAND};box-shadow:0 0 0 1px ${BRAND},0 0 18px rgba(0,180,170,.18)}
+.qgtools-load-drop-hint{position:absolute;inset:0;z-index:9;display:grid;place-items:center;padding:0 10px;box-sizing:border-box;pointer-events:none;background:rgba(5,20,19,.76);color:#d8ecea;text-align:center;font:600 12px/1.5 ${FONT}}
+.qgtools-load-drop-hint[hidden]{display:none}
 .lg-node:has(.qgtools-load-panel) .lg-node-content{display:none}
 `;
 
@@ -171,6 +176,63 @@ function ensureCss() {
 
 const widgetOf = (node, name) => node.widgets?.find((widget) => widget.name === name);
 const valueOf = (node, name, fallback = "") => widgetOf(node, name)?.value ?? fallback;
+
+// ── 拖进来的图片 ──────────────────────────────────────────────────────
+// dragover 阶段 dataTransfer.files 常常还是空的，只有 items 能看出「拖的是文件」；
+// drop 阶段才拿得到真正的 File。两个口径都要认，而且只认图片：文件夹、文字、
+// 别的插件的资产卡片都留给画布按原样处理，别在这里一口吞掉。
+const IMAGE_NAME_RE = /\.(png|jpe?g|webp|gif|bmp|avif|tiff?)$/i;
+const isImageFile = (file) => {
+  if (!file) return false;
+  const type = String(file.type ?? "").toLowerCase();
+  return type.startsWith("image/") || IMAGE_NAME_RE.test(String(file.name ?? ""));
+};
+const hasImageDrag = (event) => {
+  const transfer = event?.dataTransfer;
+  if (!transfer) return false;
+  if (Array.from(transfer.files ?? []).some(isImageFile)) return true;
+  return Array.from(transfer.items ?? []).some((item) => {
+    if (item?.kind !== "file") return false;
+    if (String(item.type ?? "").toLowerCase().startsWith("image/")) return true;
+    // dragover 阶段 getAsFile() 在部分浏览器会抛；取不到就按「不是图片」处理，
+    // 不能让异常把整个 dragover 打断（面板会连高亮都不亮）。
+    try {
+      const file = typeof item.getAsFile === "function" ? item.getAsFile() : null;
+      return isImageFile(file);
+    } catch {
+      return false;
+    }
+  });
+};
+const dragImageFiles = (event) => {
+  const transfer = event?.dataTransfer;
+  if (!transfer) return [];
+  const fromFiles = Array.from(transfer.files ?? []).filter(isImageFile);
+  if (fromFiles.length) return fromFiles;
+  // 少数 drop 现场 files 是空的，只有 items 拿得到真 File（和拖动标题栏那条
+  // 路径的口径必须一致，否则 onDragOver 认了、onDragDrop 又放手给画布建节点）。
+  return Array.from(transfer.items ?? []).flatMap((item) => {
+    if (item?.kind !== "file") return [];
+    try {
+      const file = typeof item.getAsFile === "function" ? item.getAsFile() : null;
+      return isImageFile(file) ? [file] : [];
+    } catch {
+      return [];
+    }
+  });
+};
+// 单图节点一次只上传第一张：其余文件并没有进 input，提示不能说「仍在 input
+// 目录」，否则用户去那里找会扑空。两条拖放路径共用这条提示。
+const toastOnlyFirstImage = (files) => {
+  if (files.length <= 1) return;
+  showToast({
+    severity: "info",
+    detail: zhPair(
+      `Uploaded ${files[0].name}; this node holds one image, the others were not uploaded.`,
+      `已上传 ${files[0].name}；本节点只放一张，其余图片未上传。`,
+    ),
+  });
+};
 
 // 存盘的成品（clipspace/qg-painted-<原名>-<13位时间戳>.png）把遮罩存在 alpha
 // 里，直接拿来显示会看到一片透明（遮罩那块被当成了透明）。所以画面一律看同一次
@@ -415,7 +477,12 @@ function mountPanel(node) {
   veil.hidden = true;
   const empty = document.createElement("div");
   empty.className = "qgtools-load-empty";
-  empty.textContent = zh("Choose an image to begin");
+  empty.textContent = zhPair("Choose an image or drop one here", "选择图片，或把图片拖到这里");
+  // 拖放高亮盖在舞台最上层；pointer-events:none，不挡裁剪框和双击编辑。
+  const dropHint = document.createElement("div");
+  dropHint.className = "qgtools-load-drop-hint";
+  dropHint.textContent = zhPair("Release to upload and use this image", "松开即可上传并选中这张图");
+  dropHint.hidden = true;
 
   // 裁剪预览层：应用裁剪后，舞台上直接显示裁剪出来的画面（裁剪层关闭时）。
   // 和 veil 一样限长边 1024，按舞台那几百像素的显示尺寸够用，不按原图像素建
@@ -494,7 +561,7 @@ function mountPanel(node) {
   cropHint.hidden = true;
   cropActions.hidden = true;
   cropLayer.append(cropFrame);
-  stage.append(image, veil, preview, empty, cropLayer);
+  stage.append(image, veil, preview, empty, cropLayer, dropHint);
 
   // 舞台下面那行：裁切 + 打开遮罩编辑器。都在图边上，不用另接节点。
   const editRow = document.createElement("div");
@@ -697,7 +764,7 @@ function mountPanel(node) {
       preview.hidden = true;
       preview.dataset.sig = "";
       empty.hidden = false;
-      empty.textContent = zh("Choose an image to begin");
+      empty.textContent = zhPair("Choose an image or drop one here", "选择图片，或把图片拖到这里");
       note.textContent = "";
       size.textContent = "";
       clearCropBtn.hidden = true;
@@ -1166,40 +1233,101 @@ function mountPanel(node) {
     note.textContent = "";
   }
 
-  fileInput.addEventListener("change", async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
+  // 上传串行化：拖放和点上传按钮可能同时来，两个 fetch 并发时后写回的那个会
+  // 覆盖前一个的选择，aria-busy 也会被先完成的那个提前解开。三条入口（按钮、
+  // 面板拖放、标题栏拖放）统一走这里。
+  let uploadBusy = false;
+  const runUpload = async (file) => {
+    if (!file) return false;
+    if (uploadBusy) {
+      showToast({
+        severity: "warning",
+        detail: zhPair("An upload is already in progress.", "正在上传，请稍候再拖。"),
+      });
+      return false;
+    }
+    uploadBusy = true;
     upload.setAttribute("aria-busy", "true");
     try {
       await uploadImage(node, file);
       notifyQgChange();
       sync();
+      return true;
     } catch (error) {
       note.textContent = error?.message || String(error);
+      return false;
     } finally {
-      fileInput.value = "";
+      uploadBusy = false;
       upload.removeAttribute("aria-busy");
     }
+  };
+
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    // 先清 input：忙时被拒的那次也要清，否则下次选同一文件不会触发 change。
+    fileInput.value = "";
+    if (file) await runUpload(file);
+  });
+
+  // 面板是 DOM widget，盖在画布上面：经典画布的 dragover/drop 只挂在 <canvas>
+  // 上，拖到面板里根本走不到 node.onDragDrop —— 用户看到的就是「拖进去没反应」。
+  // 所以面板自己接住图片：preventDefault 让浏览器允许投放，stopPropagation 让
+  // 核心的画布落点处理器别再顺手新建一张 Load Image 节点。
+  let dropHintTimer = null;
+  const clearDropHint = () => {
+    if (dropHintTimer) {
+      clearTimeout(dropHintTimer);
+      dropHintTimer = null;
+    }
+    root.classList.remove("qgtools-load-drop");
+    dropHint.hidden = true;
+  };
+  const showDropHint = () => {
+    root.classList.add("qgtools-load-drop");
+    dropHint.hidden = false;
+    // 从系统资源管理器拖进来时，按 Esc 取消页面收不到 dragend，只能靠超时收
+    // 高亮；正常拖拽每 100~200ms 就有一次 dragover，1.5s 不会误清。
+    if (dropHintTimer) clearTimeout(dropHintTimer);
+    dropHintTimer = setTimeout(clearDropHint, 1500);
+  };
+  root.addEventListener("dragover", (event) => {
+    if (!hasImageDrag(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    showDropHint();
+  });
+  root.addEventListener("dragleave", (event) => {
+    // 面板内部子元素之间移动也会触发 dragleave；relatedTarget 还在面板里就别收。
+    if (event.relatedTarget && root.contains(event.relatedTarget)) return;
+    clearDropHint();
+  });
+  root.addEventListener("drop", async (event) => {
+    const files = dragImageFiles(event);
+    if (!files.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // 从标题栏一路拖进面板时，核心的 dragOverNode 还指着这个节点；面板把
+    // drop 截了，核心的 drop handler 不会跑，这里自己清掉，别留到下次拖放。
+    app.dragOverNode = null;
+    clearDropHint();
+    // 单图节点只认第一张，其余不会上传（提示由 toastOnlyFirstImage 说明）。
+    const ok = await runUpload(files[0]);
+    if (ok) toastOnlyFirstImage(files);
   });
 
   // 拖一张图到节点上就上传，跟核心的上传控件一致。返回 true 让画布的落点
-  // 处理不再新建一个 Load Image 节点。
-  node.onDragOver = (event) => {
-    const items = event?.dataTransfer?.items;
-    return Boolean(items && Array.from(items).some((item) => item.kind === "file"));
-  };
+  // 处理不再新建一个 Load Image 节点。这一支管标题栏/边缘（画布绘制的区域），
+  // 面板区域由上面的 DOM 监听接管。
+  node.onDragOver = (event) => hasImageDrag(event);
   node.onDragDrop = async (event) => {
-    const file = Array.from(event?.dataTransfer?.files ?? []).find(
-      (candidate) => String(candidate.type).startsWith("image/"),
-    );
+    const files = dragImageFiles(event);
+    const file = files[0];
     if (!file) return false;
-    try {
-      await uploadImage(node, file);
-      notifyQgChange();
-      sync();
-    } catch (error) {
-      note.textContent = error?.message || String(error);
-    }
+    // 已经接住了：上传失败也不能返回 false，否则画布会按「本节点没处理」
+    // 再走一遍 fallback 新建节点。
+    await runUpload(file);
+    toastOnlyFirstImage(files);
     return true;
   };
   root.addEventListener("pointerdown", (event) => {
@@ -1292,6 +1420,7 @@ function mountPanel(node) {
   chainCallback(node, "onRemoved", () => {
     // 浮层挂在 body 上，节点没了得自己收（不然留一个孤儿框在屏幕上）。
     closePop();
+    clearDropHint();
     cleanupCropDrag();
     cropGeometryObserver?.disconnect();
     picker.dispose();

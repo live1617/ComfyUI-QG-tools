@@ -30,6 +30,20 @@ import { zhPair } from "../shared/zh.mjs?v=202612181640";
 import { pinCategory } from "../shared/category_zh.mjs?v=202612181640";
 
 const NODE_TYPE = "QG_Note";
+/**
+ * 便签身份判断。
+ *
+ * 🔴 不能只用 `node instanceof QGNoteNode`：多扩展/重复加载环境下，画布上的
+ * 节点实例可能来自另一份模块的类（原型链不同），instanceof 会返回 false，
+ * 尽管节点 type 仍是 "QG_Note"、paint 方法也齐全。此时绘制入口跳过 paint，
+ * 表现就是「节点框还在、内容空白」。真机把节点原型换掉即可稳定复现。
+ *
+ * 判据改为「type 标记 + paint 方法」：既覆盖类身份失效，又不会误伤别的节点。
+ * instanceof 仍保留作为快路径（同一份模块时最先命中）。
+ */
+const isNoteNode = (node) => !!node
+    && (node.type === NODE_TYPE || node instanceof QGNoteNode)
+    && typeof node.paint === "function";
 const FONT_STACK = 'Inter, "Microsoft YaHei", "PingFang SC", Arial, sans-serif';
 const LINK_COLOR = "#69c0ff";
 const EDITOR_STYLE_ID = "qgtools-note-editor-style";
@@ -696,7 +710,7 @@ const CanvasProto = globalThis.LGraphCanvas?.prototype;
 if (CanvasProto && typeof CanvasProto.drawNode === "function") {
     const original = CanvasProto.drawNode;
     CanvasProto.drawNode = function (node, ctx) {
-        if (!(node instanceof QGNoteNode)) return original.apply(this, arguments);
+        if (!isNoteNode(node)) return original.apply(this, arguments);
         node.color = "#fff0";
         node.bgcolor = "transparent";
         const wasSelected = !!node.selected;
@@ -724,7 +738,7 @@ function noteAtEvent(e) {
     if (!pos) return null;
     const nodes = c.visible_nodes || c.graph._nodes || [];
     const node = c.graph.getNodeOnPos(pos[0], pos[1], nodes);
-    if (!(node instanceof QGNoteNode) || node.editing) return null;
+    if (!isNoteNode(node) || node.editing) return null;
     return { node, pos };
 }
 
@@ -783,7 +797,7 @@ document.addEventListener("dblclick", (e) => {
     if (e.target.closest("input, textarea, select, button, a, [contenteditable]")) return;
     const id = body.getAttribute("data-testid").slice("node-body-".length);
     const node = app.canvas?.graph?.getNodeById?.(id);
-    if (!(node instanceof QGNoteNode)) return;
+    if (!isNoteNode(node)) return;
     node.openEditor();
     e.preventDefault();
     e.stopPropagation();

@@ -275,6 +275,27 @@ QG_MaskCrop / QG_CropRestore 的裁剪与贴回链路按孤海口径对齐过；
 
 验证：`tools/_check_load_image.py` 全过（含裁剪尺寸/换图失效/成品裁剪/多帧裁剪/纯函数边界/指纹）；`tools/_probe_load_crop.cjs` 真机前端 19 项全过（按钮、开层、拖角、写 JSON、绑定图、轮廓、清除）；V3 契约 `--only QG_LoadImage` 逐字段一致；i18n / 节点契约 / 显示名 / JS / py_compile 全绿。
 
+## 加载图像面板接收拖放上传（自写，2026-12-20）
+
+**问题**：节点实例上早就有 `onDragOver` / `onDragDrop`，画布绘制的标题栏/边缘拖图片能上传；但节点主体是 DOM widget，整个面板盖在 `<canvas>` 上。前端 `app.ts` 把 `dragover` / `drop` 监听挂在 canvas 元素上，拖到面板里时事件目标是 DOM 面板，走不到画布的落点链路 —— 用户看到的就是「拖进去什么也没发生」。
+
+**方案**（全部自写，未搬运任何第三方实现）：
+
+- 模块级三个纯函数：`isImageFile`（MIME 以 `image/` 开头或扩展名匹配）、`hasImageDrag`（dragover 阶段 `files` 常为空，退而看 `items` 的 `kind/type`，必要时 `getAsFile()` 取名字）、`dragImageFiles`（drop 阶段从 `files` 取真 File）。文件夹、文本、资产卡片一律不接管，留给画布按原样处理。
+- 面板根节点 `root` 上挂三支监听：`dragover` 里 `preventDefault()`（否则浏览器不发 drop）+ `stopPropagation()`（否则画布会再新建一张 Load Image 节点）+ `dropEffect="copy"`，并加高亮类、显示舞台上的提示层；`dragleave` 用 `relatedTarget` 判断是不是面板内子元素之间移动，避免高亮闪烁；`drop` 里取第一张图片 File 走同一个 `uploadImage()`（POST `/upload/image` → 写回 `image` widget → `notifyQgChange()` → `sync()`），多文件只上传第一张，toast 明确说其余图片**未上传**（不能说「仍在 input 目录」，浏览器不会自动把其余文件传上去）。两条拖放路径共用 `toastOnlyFirstImage()`。
+- `node.onDragOver` 改用同一个 `hasImageDrag()` 判定，`node.onDragDrop` 保留不动 —— 标题栏/边缘仍走画布链路，两条路径共用一套图片识别口径，且不会同一次拖放上传两遍（面板路径已 `stopPropagation`）。
+- 提示层 `pointer-events:none`，不挡裁剪框和双击编辑；空态文案改为「选择图片，或把图片拖到这里」。
+
+**复查补修（2026-12-20 深夜）**：
+1. `node.onDragOver` 已用 `hasImageDrag`（认扩展名），原 `node.onDragDrop` 却只读 `dataTransfer.files` 且只认 MIME —— 拖 type 为空但扩展名 `.png` 的文件到标题栏，over 认了、drop 放手，画布反而新建节点。改为共用 `dragImageFiles()`；上传失败也返回 `true`，不再让画布 fallback 建节点。
+2. 按钮 / 面板拖放 / 标题栏拖放三条入口并发时，后写回的会覆盖前一个选择、`aria-busy` 被先完成的那个提前解开。统一封装 `runUpload()` 加串行锁，忙时 toast 提示；`fileInput.value` 提前清，避免忙时被拒的同名文件下次选不中。
+3. 外部拖放按 Esc 取消时页面收不到 `dragend`，高亮会一直亮；加 1.5s 超时自收，节点 `onRemoved` 时连定时器一起清。
+4. 从标题栏拖进面板时核心 `app.dragOverNode` 残留（面板截了 drop，核心 handler 不跑），面板 drop 自己清掉。
+5. `dragover` 阶段 `getAsFile()` 在部分浏览器会抛，加 try/catch；`drop` 阶段 `files` 偶尔为空，用 `items` 兜底，两条路径口径不分叉。
+6. 多文件提示原写「其余仍在 input 目录」，实际浏览器只上传第一张 —— 改为「其余图片未上传」，两条路径共用同一提示。
+
+**验证**：`_check_load_image_drag.py` 42/0 静态钉住监听/拦截/清理/文案/串行锁/口径一致；`_probe_load_image_drag.cjs` 在临时 8199 上造 DataTransfer 拖放，经典画布与 Nodes 2.0（Vue）两种模式各 19/19 全过（含不新建节点、非图片不接管、扩展名兜底、高亮超时、dragOverNode 清理、并发只发一次请求、无 JS 异常）；`js_check.py` 98/0。合成 `DataTransfer` 的 `dropEffect` 在本环境只读（实测恒 `none`），故真机探针只断言 `defaultPrevented`，光标设置由静态检查覆盖。
+
 ## 工作流说明卡编辑表格：拖拽排序（2026-12-18）
 
 `web/workflow_note/index.js` 的 `editableTable`（模型 / 节点包 / 链接三张清单共用）：每行最左加了一个 16px 的拖拽手柄 `.qgtools-note-grip`（表头对应列留白），三张表的 `grid-template-columns` 首列都插入 `16px`。

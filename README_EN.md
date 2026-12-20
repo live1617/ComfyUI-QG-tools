@@ -215,7 +215,7 @@
 - When the pointer leaves, it automatically settles on the "Result" image — which side is the result is determined by the connections (B is usually the one derived from A)
 - A is passed through to the output unchanged, so this node can be inserted mid-flow without affecting downstream
 
-- **Current version**: v0.10.10 (supports Nodes 2.0 / Vue rendering)
+- **Current version**: v0.10.11 (supports Nodes 2.0 / Vue rendering)
 - **Nodes**: 103 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in fourteen subcategories
@@ -256,7 +256,7 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.10.10  |  106 nodes loaded  |  14 categories
+  QG-tools v0.10.11  |  106 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
