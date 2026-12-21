@@ -22,15 +22,15 @@
 
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast } from "../shared/index.mjs?v=202612181640";
-import { createMediaPicker } from "../shared/media_picker.mjs?v=202612181640";
-import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202612181640";
-import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612181640";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612181640";
-import { commitWidgetValue } from "../shared/widget_card_math.mjs?v=202612181640";
-import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202612181640";
-import { hideInputsInDef, hideWidget, suppressCoreImagePreview } from "../shared/widget_visibility.mjs?v=202612181640";
-import { zh, zhPair } from "../shared/zh.mjs?v=202612181640";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast } from "../shared/index.mjs?v=202612211205";
+import { createMediaPicker } from "../shared/media_picker.mjs?v=202612211205";
+import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202612211205";
+import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612211205";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612211205";
+import { commitWidgetValue } from "../shared/widget_card_math.mjs?v=202612211205";
+import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202612211205";
+import { hideInputsInDef, hideWidget, suppressCoreImagePreview } from "../shared/widget_visibility.mjs?v=202612211205";
+import { zh, zhPair } from "../shared/zh.mjs?v=202612211205";
 
 const NODE_CLASS = "QG_LoadImage";
 const CSS_ID = "qgtools-load-image-css";
@@ -62,7 +62,7 @@ const FONT = `-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif`;
 let maskEditor = null;
 function loadMaskEditor() {
   if (maskEditor) return Promise.resolve(maskEditor);
-  return import("../shared/mask_editor.mjs?v=202612181640").then(
+  return import("../shared/mask_editor.mjs?v=202612211205").then(
     (module) => (maskEditor = module),
     (error) => {
       console.error("[QG-tools] mask editor failed to load", error);
@@ -86,6 +86,10 @@ function ensureCss() {
 .qgtools-load-upload:hover{border-color:${BRAND};color:#fff}
 .qgtools-load-upload[aria-busy="true"]{opacity:.6;pointer-events:none}
 .qgtools-load-upload input{display:none}
+.qgtools-load-refresh{flex:none;height:${ROW_H}px;display:flex;align-items:center;gap:4px;padding:0 9px;box-sizing:border-box;border:1px solid #2a3437;border-radius:6px;background:#12191b;color:#a9c7c4;font:600 11px/1 ${FONT};cursor:pointer;white-space:nowrap}
+.qgtools-load-refresh:hover{border-color:${BRAND};color:#fff}
+.qgtools-load-refresh[aria-busy="true"]{opacity:.6;pointer-events:none}
+.qgtools-load-refresh .qgload-refresh-icon{font-size:13px;line-height:1}
 .qgtools-load-chip{flex:none;height:22px;display:flex;align-items:center;padding:0 9px;box-sizing:border-box;border:1px solid #2a3437;border-radius:11px;background:#11181a;color:#8ba3a1;font:600 10.5px/1 ${FONT};cursor:pointer;white-space:nowrap}
 .qgtools-load-chip:hover{border-color:${BRAND};color:#fff}
 .qgtools-load-chip.on{background:${BRAND};border-color:${BRAND};color:#04201d}
@@ -182,6 +186,8 @@ const valueOf = (node, name, fallback = "") => widgetOf(node, name)?.value ?? fa
 // drop 阶段才拿得到真正的 File。两个口径都要认，而且只认图片：文件夹、文字、
 // 别的插件的资产卡片都留给画布按原样处理，别在这里一口吞掉。
 const IMAGE_NAME_RE = /\.(png|jpe?g|webp|gif|bmp|avif|tiff?)$/i;
+// output 项的值以 " [output]" 结尾（core 的注解口径）；刷新按钮判定用/移除用同一支。
+const OUTPUT_TAG_RE = /\s+\[output\]\s*$/i;
 const isImageFile = (file) => {
   if (!file) return false;
   const type = String(file.type ?? "").toLowerCase();
@@ -414,7 +420,8 @@ function mountPanel(node) {
     className: "qgtools-card-select",
     placeholder: zh("Choose an uploaded image…"),
     label: zh("Uploaded image"),
-    viewUrl: (value) => imageUrl(pictureOf(value), node.__qgLoadBust),
+    // 类型从**原始**值取：output 项带 " [output]" 注解，剥掉后看不出目录。
+    viewUrl: (value) => imageUrl(pictureOf(value), node.__qgLoadBust, imageType(value)),
     getOptions: () => {
       const target = widgetOf(node, "image");
       const list = target?.options?.values;
@@ -437,7 +444,22 @@ function mountPanel(node) {
   fileInput.type = "file";
   fileInput.accept = "image/*";
   upload.append(fileInput);
-  row.append(picker.element, upload);
+
+  // 上传右侧：刷新 output 列表。行为照 ComfyUI 自带 LoadImageOutput 的
+  // remote.refresh_button —— 拉一次 /internal/files/output，把最新一张选上。
+  // 列表本身就是 image widget 的 options.values，刷新后 picker 自动拿到新项。
+  const refresh = document.createElement("button");
+  refresh.type = "button";
+  refresh.className = "qgtools-load-refresh";
+  refresh.title = zhPair(
+    "Refresh the output folder and select the newest generated image.",
+    "刷新输出目录并选中最新生成的图片。",
+  );
+  const refreshIcon = document.createElement("span");
+  refreshIcon.className = "qgload-refresh-icon";
+  refreshIcon.textContent = "↻";
+  refresh.append(refreshIcon, document.createTextNode(zh("Refresh")));
+  row.append(picker.element, upload, refresh);
 
   // 「保留透明通道」的开关本体。它现在住在齿轮弹层里（面板上不再占一行），
   // 点击照样写回 keep_alpha —— 视觉和值都还是同一个控件。
@@ -773,11 +795,13 @@ function mountPanel(node) {
       node.__qgLoadVeilKey = "";
       return;
     }
-    const url = imageUrl(pictureOf(selection), node.__qgLoadBust);
+    // 类型从原始值取：pictureOf 会剥掉 " [output]" 注解，之后就猜不出目录了。
+    const sourceType = imageType(selection);
+    const url = imageUrl(pictureOf(selection), node.__qgLoadBust, sourceType);
     const key = `${selection}@@${node.__qgLoadBust ?? 0}`;
     // 先试画面那张（成品的原图副本），副本不在（老存档、手工删了）再看原文件。
     const sources = [url];
-    const raw = imageUrl(selection, node.__qgLoadBust);
+    const raw = imageUrl(selection, node.__qgLoadBust, sourceType);
     if (raw !== url) sources.push(raw);
     // 选中的就是成品时，画面底下还有一块遮罩要叠上去。
     const painted = raw !== url;
@@ -1202,12 +1226,14 @@ function mountPanel(node) {
     // 既能看见画面，又接着上次的遮罩改。
     const flat = pictureOf(selection);
     const view = flat === selection ? null : viewOf(selection);
+    // 类型从原始值取：output 项带 " [output]" 注解，写死 input 会 404。
+    const sourceType = imageType(selection);
     module.openMaskEditor({
       title: zh("Edit mask"),
       name: selection,
-      imageUrl: imageUrl(flat, node.__qgLoadBust, "input"),
-      maskUrl: flat === selection ? null : imageUrl(selection, node.__qgLoadBust, "input"),
-      viewUrl: view ? imageUrl(view, node.__qgLoadBust, "input") : null,
+      imageUrl: imageUrl(flat, node.__qgLoadBust, sourceType),
+      maskUrl: flat === selection ? null : imageUrl(selection, node.__qgLoadBust, sourceType),
+      viewUrl: view ? imageUrl(view, node.__qgLoadBust, sourceType) : null,
       // 上次选的颜色、透明度和输出档位跟着打开，别每次都回到绿色 50% 仅遮罩。
       tint: valueOf(node, "tint_color", "green"),
       alpha: Number(valueOf(node, "tint_alpha", 50)),
@@ -1267,6 +1293,71 @@ function mountPanel(node) {
     // 先清 input：忙时被拒的那次也要清，否则下次选同一文件不会触发 change。
     fileInput.value = "";
     if (file) await runUpload(file);
+  });
+
+  // 刷新 output：与 ComfyUI 自带 LoadImageOutput 的 remote.refresh_button 同一口径
+  // —— 拉 /internal/files/output（按修改时间倒序），把第一张（最新）选上。
+  // 只替换列表里的 output 段，input 项和用户上传的成品都留着。
+  let refreshBusy = false;
+  refresh.addEventListener("click", async () => {
+    if (refreshBusy) return;
+    refreshBusy = true;
+    refresh.setAttribute("aria-busy", "true");
+    try {
+      const url = typeof api.internalURL === "function"
+        ? api.internalURL("/files/output")
+        : "/internal/files/output";
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const listed = await response.json();
+      // core 的 /internal/files/output 只列顶层、且不过滤文件类型（.latent 等
+      // 也返回），本节点下拉却是「顶层 + 子目录、只列图片」。两处口径不同，
+      // 刷新时按本节点的口径收口：
+      //   1) 只把图片塞进下拉，避免最新一张恰好是 .latent 时被选中、加载失败；
+      //   2) 只替换顶层的 output 项，core 接口根本不返回子目录项，别把下拉里
+      //      已有的子目录项一起删掉（删了就再也刷不回来，除非重启）。
+      const isOutputImage = (value) =>
+        typeof value === "string" && OUTPUT_TAG_RE.test(value) &&
+        IMAGE_NAME_RE.test(String(value).split("[")[0].trim());
+      const outputs = Array.isArray(listed) ? listed.filter(isOutputImage) : [];
+      const target = widgetOf(node, "image");
+      const values = target?.options?.values;
+      if (Array.isArray(values)) {
+        for (let i = values.length - 1; i >= 0; i -= 1) {
+          const text = String(values[i]);
+          if (!OUTPUT_TAG_RE.test(text)) continue;
+          const name = text.split("[")[0].trim();
+          if (name.includes("/") || name.includes("\\")) continue; // 子目录项保留
+          values.splice(i, 1);
+        }
+        for (const value of outputs) {
+          if (!values.includes(value)) values.push(value);
+        }
+      }
+      if (outputs.length) {
+        // control_after_refresh: "first" —— 列表第一张就是最新生成的。
+        if (target) commitWidgetValue(node, target, outputs[0], app.canvas);
+        notifyQgChange();
+        sync();
+        showToast({
+          severity: "info",
+          detail: zhPair(
+            `Output refreshed: ${outputs.length} image(s); newest selected.`,
+            `输出已刷新：${outputs.length} 张，已选中最新一张。`,
+          ),
+        });
+      } else {
+        showToast({
+          severity: "warning",
+          detail: zhPair("No images in the output folder yet.", "输出目录里还没有图片。"),
+        });
+      }
+    } catch (error) {
+      note.textContent = error?.message || String(error);
+    } finally {
+      refreshBusy = false;
+      refresh.removeAttribute("aria-busy");
+    }
   });
 
   // 面板是 DOM widget，盖在画布上面：经典画布的 dragover/drop 只挂在 <canvas>

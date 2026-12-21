@@ -63,6 +63,23 @@ VIDEO_EXTENSIONS = {
     ".webm",
 }
 
+# 图片后缀兜底：ComfyUI 的 filter_files_content_types 不可用时才用。
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+
+
+def _is_picture(path: Path) -> bool:
+    """图片判定，供 input / output 列表共用。
+
+    🔴 语义与原来的 try/except 完全一致：filter 正常返回空（判定非图片）时
+    不看后缀；只有 filter 抛异常才用后缀兜底。否则 .latent 之类会被误收。
+    """
+    try:
+        if folder_paths.filter_files_content_types([path.name], ["image"]):
+            return True
+    except Exception:
+        return path.suffix.lower() in IMAGE_EXTENSIONS
+    return False
+
 
 def list_input_images() -> list[str]:
     """Images in ComfyUI's input folder, as paths relative to it.
@@ -87,13 +104,39 @@ def list_input_images() -> list[str]:
             continue
         if _is_internal_sidecar(path):
             continue
-        try:
-            if folder_paths.filter_files_content_types([path.name], ["image"]):
-                results.append(path.relative_to(root).as_posix())
-        except Exception:
-            if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}:
-                results.append(path.relative_to(root).as_posix())
+        if _is_picture(path):
+            results.append(path.relative_to(root).as_posix())
     return sorted(results, key=str.casefold) or [""]
+
+
+def list_output_images() -> list[str]:
+    """Images in ComfyUI's output folder, annotated the way core does.
+
+    Core's ``LoadImageOutput`` (Load Image (from Outputs)) fills its combo with
+    ``"name.png [output]"`` from ``/internal/files/output``, newest first. We
+    produce the same value shape so a saved workflow and a thumbnail URL mean
+    the same thing in both nodes. Values are read from the same folder_paths
+    root the /view route uses, so no extra copy is involved.
+    """
+    if folder_paths is None:
+        return []
+    root = Path(folder_paths.get_output_directory())
+    found: list[Path] = []
+    for path in root.rglob("*"):
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        if _is_picture(path):
+            found.append(path)
+    # Match the internal route: newest first, stable order for equal mtimes.
+    def order(path: Path):
+        try:
+            stamp = path.stat().st_mtime_ns
+        except OSError:
+            stamp = 0
+        return (-stamp, path.relative_to(root).as_posix().casefold())
+
+    found.sort(key=order)
+    return [f"{p.relative_to(root).as_posix()} [output]" for p in found]
 
 
 # Files the mask editor writes only for the loader to read back. Not pictures
@@ -124,39 +167,34 @@ _ANNOTATED_DIR = re.compile(r"\s+\[(input|output|temp)\]\s*$", re.IGNORECASE)
 
 
 def _outside_input_message(selection: str) -> str:
-    """Name the folder when the value asked for one we refuse to read.
-
-    The plain "outside the input folder" sentence is accurate but useless when
-    the value is a well-formed ``[output]`` annotation: the thumbnail renders,
-    so the file obviously exists and the user is left guessing why it is
-    rejected. Point at the node that does the job instead.
-    """
+    """Name the folder when the value asked for one we refuse to read."""
     match = _ANNOTATED_DIR.search(str(selection or ""))
     folder = match.group(1).lower() if match else ""
-    if folder in ("output", "temp"):
+    if folder == "temp":
         return (
-            "This file is in ComfyUI's %s folder and this node only reads the "
-            "input folder. To use a picture you already generated, add the "
-            "LoadImageOutput node, or copy the file into input/ first." % folder
+            "This file is in ComfyUI's temp folder, which this node does not "
+            "read. Pick a picture from input/ or output/ instead."
         )
-    return "The selected source is outside ComfyUI's input folder."
+    return "The selected source is outside ComfyUI's input and output folders."
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
 
 
 def resolve_input_path(selection: str) -> Path:
-    """Resolve a combo value to a file, refusing anything outside ``input/``.
+    """Resolve a combo value to a file inside ``input/`` or ``output/``.
 
-    🔴 ``[output]`` / ``[temp]`` are refused **on purpose** - do not "fix" this
-    by widening the check. Both ``folder_paths.get_annotated_filepath`` here and
-    ``parseImageReference`` in the browser understand the annotation, so the
-    thumbnail renders and the load then fails, which reads like a bug. It is
-    not: the combo value arrives from ``/prompt``, which anyone on the network
-    can post to, so honouring the annotation would let a stranger who guesses a
-    filename read any picture in output/. Core keeps a separate
-    ``LoadImageOutput`` node for that job, so refusing costs no feature.
-
-    The video node's *local path* mode is the deliberate exception: it goes
-    through ``local_preview_allowed``, which admits all three roots because a
-    user-supplied path is exactly what that mode is for.
+    ``[output]`` is the annotation core's own ``LoadImageOutput`` node uses.
+    It is allowed only when the value carries that annotation explicitly, so
+    an ordinary upload value still resolves inside ``input/`` and a ``[temp]``
+    value stays refused. The path is always checked against the two roots the
+    ComfyUI server exposes through /view; no arbitrary filesystem path is
+    accepted from a /prompt request.
     """
     if not selection:
         raise ValueError("Select or upload a source file first.")
@@ -166,11 +204,12 @@ def resolve_input_path(selection: str) -> Path:
         path = Path(selection).expanduser().resolve()
     else:
         path = Path(folder_paths.get_annotated_filepath(selection)).resolve()
-        input_root = Path(folder_paths.get_input_directory()).resolve()
-        try:
-            path.relative_to(input_root)
-        except ValueError as exc:
-            raise ValueError(_outside_input_message(selection)) from exc
+        roots = [Path(folder_paths.get_input_directory()).resolve()]
+        match = _ANNOTATED_DIR.search(str(selection))
+        if match and match.group(1).lower() == "output":
+            roots.append(Path(folder_paths.get_output_directory()).resolve())
+        if not any(_inside(path, root) for root in roots):
+            raise ValueError(_outside_input_message(selection))
     if not path.is_file():
         raise ValueError("The selected source file no longer exists.")
     return path

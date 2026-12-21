@@ -13,22 +13,22 @@
 //    size 只算主体，别把 30 加进去。
 
 import { app } from "/scripts/app.js";
-import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612181640";
+import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612211205";
 import {
   chainCallback,
   chainHandler,
   keepDomWidgetWidthAuto,
   notifyQgChange,
   zh,
-} from "../shared/index.mjs?v=202612181640";
-import { holdNodeMinWidth } from "../shared/panel_layout.mjs?v=202612181640";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612181640";
+} from "../shared/index.mjs?v=202612211205";
+import { holdNodeMinWidth } from "../shared/panel_layout.mjs?v=202612211205";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612211205";
 import {
   detachDomWidget,
   installModeWatcher,
   onRenderModeSwitch,
-} from "../shared/vue_mode.mjs?v=202612181640";
-import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612181640";
+} from "../shared/vue_mode.mjs?v=202612211205";
+import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612211205";
 
 const NODE_CLASS = "QG_BoolToggle";
 const WIDGET_NAME = "qg_bool_toggle_panel";

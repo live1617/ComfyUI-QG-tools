@@ -215,7 +215,7 @@
 - When the pointer leaves, it automatically settles on the "Result" image — which side is the result is determined by the connections (B is usually the one derived from A)
 - A is passed through to the output unchanged, so this node can be inserted mid-flow without affecting downstream
 
-- **Current version**: v0.10.11 (supports Nodes 2.0 / Vue rendering)
+- **Current version**: v0.10.12 (supports Nodes 2.0 / Vue rendering)
 - **Nodes**: 103 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in fourteen subcategories
@@ -256,7 +256,7 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.10.11  |  106 nodes loaded  |  14 categories
+  QG-tools v0.10.12  |  106 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
@@ -362,12 +362,14 @@ Off by default — when off, `IMAGE` is the clean original. The color is burned 
 
 | Input | Description |
 |---|---|
-| `image` | The image in input; upload, drag-and-drop, and the selector all land here |
+| `image` | Images uploaded into input, plus generated images from output (marked ` [output]`); upload, drag-and-drop, and the selector all land here |
 | `Keep Alpha Channel` | Off: transparent areas composited on white, three channels; On: original four channels |
 | `Output Colored Image` | Determined by the three segments in the editor top bar (not a panel toggle anymore): color overlay is colored, the other two store only the mask |
 | `upload` | Upload button; only the appearance is hidden, widget order is unchanged |
 
-Only four things remain on the panel: **filename + upload, image, crop / clear crop / edit mask, `width × height` + a gear**. The gear now contains only
+**Using generated images**: the selector lists images from both input and output. The **Refresh (↻)** button next to Upload re-reads the output folder and selects the newest image — handy for feeding a sampling result back here for masking or cropping without saving it into input first. Output images are marked ` [output]`; thumbnails and the mask editor load them from the correct folder.
+
+Only four things remain on the panel: **filename + upload + refresh, image, crop / clear crop / edit mask, `width × height` + a gear**. The gear now contains only
 "Keep Alpha Channel" (related to output format, not part of mask painting). Clicking outside the panel, scrolling the canvas, or pressing Esc collapses it.
 
 **Built-in crop**: click "Crop", drag the four corners to frame the region to keep (drag inside to move it), then click "Apply".

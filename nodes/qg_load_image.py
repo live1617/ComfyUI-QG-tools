@@ -42,10 +42,24 @@ from comfy_api.latest import io
 from ._qg_combo_legacy import coerce
 from ._qg_media_helpers import (
     list_input_images,
+    list_output_images,
     load_image_frames,
     resolve_input_path,
 )
 from ._qg_transform_engine import stable_file_fingerprint
+
+# The image dropdown carries both folders. Output entries keep the `` [output]``
+# annotation core's own "Load Image (from Outputs)" node uses, so the same
+# value works in a saved workflow and the /view route serves the right folder.
+def _image_options() -> list[str]:
+    values = list_input_images() + list_output_images()
+    seen: set[str] = set()
+    options: list[str] = []
+    for value in values:
+        if value not in seen:
+            seen.add(value)
+            options.append(value)
+    return options or [""]
 
 # What our mask editor writes, next to ComfyUI's own clipspace files. Both
 # names carry the same 13-digit stamp, which is what pairs them:
@@ -68,6 +82,21 @@ TINT_COLORS = {
     "purple": (176, 76, 255),
     "gray": (128, 128, 128),
 }
+
+
+def _finite_float(value, default: float) -> float:
+    """把 widget / 老存档 / /prompt 里的值收敛成有限浮点。
+
+    tint_alpha 名义上是 0..100 的整数，但值可能来自未认证的 /prompt 或老
+    存档：NaN / Inf / 字符串 / None 都可能进来。``max(nan, 0)`` 在 Python 里
+    仍返回 nan（nan 与任何数比较都为 False），会顺着混色扩散成整张 NaN 图，
+    所以先判有限再夹取，异常值一律用默认值。
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if math.isfinite(number) else default
 
 
 def parse_crop(crop, image) -> list[float] | None:
@@ -213,12 +242,16 @@ class QGLoadImage(io.ComfyNode):
             description=cls.DESCRIPTION,
             search_aliases=cls.SEARCH_ALIASES,
             inputs=[
-                # 文件下拉 + image_upload：UploadType.image 产出 image_upload:True，
-                # image_folder=input 与 V1 的 ComfyUI 输入目录一致。
-                io.Combo.Input("image", options=list_input_images(),
+                # 文件下拉同时列出 input 与 output：output 项带 " [output]" 注解，
+                # 与 ComfyUI 自带 LoadImageOutput 的值格式一致。上传仍落在 input。
+                # 不设 remote：原生 remote 会劫持整个控件并强制刷新后选第一张，
+                # 与本节点「沿用当前选择、刷新只补列表」的口径冲突；刷新按钮由
+                # 我们自己的面板提供（见 web/load_image/index.js）。
+                io.Combo.Input("image", options=_image_options(),
                     upload=io.UploadType.image, image_folder=io.FolderType.input,
-                    tooltip="Choose or upload an image from ComfyUI's input "
-                            "folder. The mask editor writes its save back here."),
+                    tooltip="Choose or upload an image, or pick a generated image "
+                            "from ComfyUI's output folder. Use the refresh button "
+                            "beside Upload to pick up new output images."),
                 io.Boolean.Input("keep_alpha", optional=True, default=False,
                     extra_dict={"label_on": "on", "label_off": "off"},
                     tooltip="Off: a see-through pixel is composited over white, "
@@ -286,8 +319,10 @@ class QGLoadImage(io.ComfyNode):
         tint = None
         if tint_output:
             rgb = TINT_COLORS.get(str(tint_color), TINT_COLORS["green"])
+            # 先收敛成有限数再夹取：NaN 穿过 max/min 会把整张图变成 NaN。
+            alpha = _finite_float(tint_alpha, 50.0)
             tint = (np.asarray(rgb, dtype=np.float32) / 255.0,
-                    min(max(float(tint_alpha), 0.0), 100.0) / 100.0)
+                    min(max(alpha, 0.0), 100.0) / 100.0)
 
         images = []
         masks = []
@@ -396,7 +431,8 @@ class QGLoadImage(io.ComfyNode):
             "keep_alpha": bool(keep_alpha),
             "tint_output": bool(tint_output),
             "tint_color": str(tint_color),
-            "tint_alpha": int(tint_alpha),
+            # 同样先收敛：int(nan) / int(None) 会抛异常，直接打断缓存查询。
+            "tint_alpha": int(_finite_float(tint_alpha, 50.0)),
             # crop 是普通 widget，理论上已在缓存键里；也写进指纹，让同一次
             # 执行里画框改动立即生效，与文件改写一视同仁。
             "crop": str(crop),

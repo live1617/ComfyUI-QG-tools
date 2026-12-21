@@ -296,6 +296,22 @@ QG_MaskCrop / QG_CropRestore 的裁剪与贴回链路按孤海口径对齐过；
 
 **验证**：`_check_load_image_drag.py` 42/0 静态钉住监听/拦截/清理/文案/串行锁/口径一致；`_probe_load_image_drag.cjs` 在临时 8199 上造 DataTransfer 拖放，经典画布与 Nodes 2.0（Vue）两种模式各 19/19 全过（含不新建节点、非图片不接管、扩展名兜底、高亮超时、dragOverNode 清理、并发只发一次请求、无 JS 异常）；`js_check.py` 98/0。合成 `DataTransfer` 的 `dropEffect` 在本环境只读（实测恒 `none`），故真机探针只断言 `defaultPrevented`，光标设置由静态检查覆盖。
 
+## 加载图像合并 output 取图与刷新按钮（2026-12-21）
+
+独立插件 `ComfyUI-QG-LoadImage` v0.2.3 从本包提取改造，新增三项功能。用户选择**形态 B（替换原节点）**：`QG_LoadImage` 的 ID 不变、旧工作流原地升级，所以只把功能改动搬进来，ID / CSS_ID / PANEL_WIDGET / 扩展名 / 右键菜单文案 / 日志前缀一律保持原值；提取版末尾的 `ComfyExtension` / `comfy_entrypoint` 也未搬 —— 本包由 `__init__.py` 汇总各 `nodes/*.py` 的 `NODE_CLASS_MAPPINGS` 注册，不走单模块 V3 入口。
+
+- **后端 `_qg_media_helpers.py`**：新增 `list_output_images()`（列 output 目录图片，值格式 `相对路径 [output]`，按 mtime 倒序、同级路径小写序稳定）；`_outside_input_message()` 收窄为只拒绝 `temp`；新增 `_inside(path, root)`；`resolve_input_path()` 允许带 `[output]` 注解的值解析到 output 根，其余仍只认 input 根 —— 注解只在值显式携带时放行，`[temp]` 始终拒绝，不接受任意文件系统路径（安全边界不放松）。
+- **后端 `qg_load_image.py`**：导入 `list_output_images`、新增 `_image_options()`（input + output 去重，空则 `[""]`）作为 `image` 下拉的 options；新增 `_finite_float()`，把 widget / 老存档 / `/prompt` 的 NaN / Inf / 字符串 / None 收敛为默认 50，用于 tint alpha 混色与缓存指纹，杜绝 `int(nan)` 抛错与 NaN 扩散。`coerce("QG_LoadImage", ...)` 键保持原值。
+- **前端 `web/load_image/index.js`**：上传右侧加刷新按钮（↻），点击拉 `/internal/files/output`（`api.internalURL` 优先），只替换下拉里的 `[output]` 段、保留 input 项与上传成品，选中最新一张；`viewUrl` / 预览 / 遮罩编辑器三处的 `imageUrl` 改为从**原始值**取 `imageType`，避免 `pictureOf` 剥掉 `[output]` 注解后按 input 请求导致 404。
+- **汉化**：后端 image 英文 tooltip 变了，中文 `nodeDefs.json` 的 `description` / `image.tooltip` 覆盖为 V2 文案（「MASK」内部术语改成本包口径「遮罩输出」），再跑 `gen_zh_node_defs.py --apply` 重生成帮助卡用的 `zh_node_defs.mjs`。三个前端补充汉化 mjs（combo_zh / node_aliases / zh_node_defs）的 `QG_LoadImage` 键保持原值。
+
+备份：`backup/*-before-v2merge-20261221.*`（4 个文件）。提取材料在 `intake/qg-loadimage-v2-20261221/`。
+
+**复查修复（同日）**：上网核对 ComfyUI 0.49 的 `api_server/routes/internal/internal_routes.py` 与 `folder_paths.py` 后发现两处 V2 源材料自带的口径不一致，本地实测复现（output 顶层 948 项含 36 个 `.latent`，下拉 988 项含 76 个子目录项）：
+1. 刷新按钮只按 `[output]` 注解过滤 core 列表，而 `/internal/files/output` **不过滤文件类型**（`os.scandir` 只跳隐藏文件、不查 MIME），`.latent` 等会被塞进下拉；若最新一项恰是 `.latent`（按 mtime 倒序排第一），`outputs[0]` 会被选中、加载失败。改为复用 `IMAGE_NAME_RE` 再按图片扩展名过滤。
+2. 刷新时把下拉里所有 `[output]` 项删掉再补 core 列表；但 core 接口**只列顶层**（`os.scandir(directory)` 不递归），而后端 `list_output_images()` 用 `rglob` 含子目录，导致 76 个子目录项被删后刷不回来（除非重启 ComfyUI 重建 options）。改为删除时跳过名字含 `/` 或 `\` 的子目录项，只替换顶层项。
+`imageUrl` 早已按文件名拆出 `subfolder`，子目录项预览不带 404；遮罩编辑器三处取图从原始值读 `imageType`，成品仍写 input 且不带注解，链路不受影响。备份 `backup/load-index-before-refresh-fix-20261221.js`。
+
 ## 工作流说明卡编辑表格：拖拽排序（2026-12-18）
 
 `web/workflow_note/index.js` 的 `editableTable`（模型 / 节点包 / 链接三张清单共用）：每行最左加了一个 16px 的拖拽手柄 `.qgtools-note-grip`（表头对应列留白），三张表的 `grid-template-columns` 首列都插入 `16px`。
