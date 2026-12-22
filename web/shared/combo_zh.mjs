@@ -12,8 +12,8 @@
 //
 // 数据源：nodes/_qg_combo_legacy.py 的 LEGACY 表（Python 侧执行期兜底用的是同一张表）。
 
-import { wantsChinese } from "./zh.mjs?v=202612211205";
-import { chainCallback } from "./index.mjs?v=202612211205";
+import { wantsChinese } from "./zh.mjs?v=202612221745";
+import { chainCallback } from "./index.mjs?v=202612221745";
 
 export const COMBO_ZH = {
     QG_ImageScaleRange: {
@@ -204,6 +204,14 @@ export const COMBO_ZH = {
         unit: {
             "pixels": "像素",
             "percent": "百分比",
+        },
+    },
+    QG_LayoutBox: {
+        model: {
+            "MiniMax H3 Image": "MiniMax H3 图像",
+            "FLUX3 Image": "FLUX3 图像",
+            "MOSS Image": "MOSS 图像",
+            "Ideogram 4.6": "Ideogram 4.6",
         },
     },
     QG_RatioResolution: {
@@ -630,6 +638,11 @@ export const COMBO_ZH = {
             "bf16_fused_pixel_blend": "BF16 融合像素融合",
             "exact_stock_pixel_blend": "精确像素融合",
         },
+        color_align: {
+            "off": "关闭",
+            "mean-std": "均值标准差",
+            "lab": "Lab 低频",
+        },
     },
     QG_KandinskyMaskedDual: {
         precision: {
@@ -643,6 +656,12 @@ export const COMBO_ZH = {
             "4": "4 倍",
             "8": "8 倍",
             "16": "16 倍",
+        },
+    },
+    QG_ForLoopStart: {
+        mode: {
+            "simple": "简单",
+            "List": "列表",
         },
     },
 };

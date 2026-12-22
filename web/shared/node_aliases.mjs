@@ -158,6 +158,11 @@ export const NODE_ALIASES = {
     QG_ImageCropRotatePad: [
         "crop", "rotate", "pad", "crop rotate pad", "croprotatepad", "outpaint", "canvas", "straighten", "deskew", "image", "图像裁剪旋转补边", "裁剪旋转补边", "裁剪", "旋转", "补边", "扩图",
     ],
+    QG_LayoutBox: [
+        "layout box", "layoutbox", "bounding box", "bounding boxes", "layout", "draw boxes",
+        "canvas", "frame", "region", "mask", "prompt layout", "qg",
+        "布局框", "布局框画板", "画框", "画板", "布局", "框选布局", "画布",
+    ],
     QG_OutpaintBoard: [
         "outpaint", "outpainting", "outpaint board", "outpaintboard", "outpaint canvas", "extend canvas", "grow canvas", "expand canvas", "canvas", "pad", "padding", "board", "visual", "image", "扩图画板", "扩图", "外扩", "外补", "补边", "扩边", "扩画布", "加画布", "可视化扩图",
     ],

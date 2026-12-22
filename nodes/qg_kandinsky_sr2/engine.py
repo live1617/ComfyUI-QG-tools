@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import copy
 import logging
 import math
 from typing import Any
@@ -21,7 +22,8 @@ import comfy.utils
 from .checkpoint import LoadedDenoiser
 from .constants import (CASCADE_PLANS, CREATIVITY_LADDER,
                         DEFAULT_CREATIVITY_INDEX, DECODE_MODE_ALIASES,
-                        DECODE_MODES, MAX_OUTPUT_EDGE, NATIVE_X1_ROWS,
+                        DECODE_MODES, LEGACY_CREATIVITY_LADDER,
+                        MAX_OUTPUT_EDGE, NATIVE_X1_ROWS,
                         SUPPORTED_FACTORS, VAE_SCALE, VAE_SPACIAL_COMPRESSION)
 from .fast_vae import FastVAE
 
@@ -30,6 +32,138 @@ log = logging.getLogger("QGKandinskySR2")
 # latent 域拼接一次解码整图的面积上限（像素）。超过则回退像素域逐块拼接，
 # 避免整图 latent 与解码结果同时占显存导致 OOM。16G 卡上 4096² 可安全容纳。
 LATENT_STITCH_MAX_AREA = 4096 * 4096
+
+# P1-5 自动 tile_batch：单 tile（128 latent）激活峰值的经验估算，随 latent 边长四次方缩放。
+# 由官方 H100 实测（x4 峰值约 5.9GiB，权重约 4GiB）反推单 tile 激活约 1.5GiB，含安全余量。
+TILE_PEAK_BYTES_AT_128 = int(1.5 * 1024 ** 3)
+AUTO_BATCH_RESERVE_BYTES = 512 * 1024 ** 2   # 预留给运行时碎片与临时张量
+
+
+def estimate_tile_batch(free_bytes: int, per_tile_bytes: int, cap: int = 8) -> int:
+    """按空闲显存与单 tile 峰值估算批大小（1..cap），低显存回落到 1。
+
+    纯函数，便于无 GPU 环境下做契约测试。free_bytes 为负或峰值非法时返回 1；
+    预留 AUTO_BATCH_RESERVE_BYTES 后再整除，避免刚好卡在 OOM 边缘。
+    """
+    if free_bytes <= 0 or per_tile_bytes <= 0:
+        return 1
+    usable = free_bytes - AUTO_BATCH_RESERVE_BYTES
+    if usable <= 0:
+        return 1
+    return max(1, min(cap, int(usable // per_tile_bytes)))
+
+
+def _tile_peak_bytes(loaded: LoadedDenoiser) -> int:
+    """按当前权重的 latent tile 边长估算单 tile 激活峰值字节数。"""
+    lat = max(1, int(loaded.latent_tile))
+    return int(TILE_PEAK_BYTES_AT_128 * (lat / 128.0) ** 4)
+
+
+def _auto_tile_batch(loaded: LoadedDenoiser) -> int:
+    """读取当前设备空闲显存求自动批大小；任何异常都安全回落到 1。"""
+    try:
+        device = comfy.model_management.get_torch_device()
+        free = int(comfy.model_management.get_free_memory(device))
+        batch = estimate_tile_batch(free, _tile_peak_bytes(loaded))
+        log.info("自动 tile_batch：空闲 %.2f GiB，单 tile 峰值 %.2f GiB → batch=%d",
+                 free / 1024 ** 3, _tile_peak_bytes(loaded) / 1024 ** 3, batch)
+        return batch
+    except Exception as exc:  # 无 CUDA / 显存查询失败：回落到保守值
+        log.warning("自动 tile_batch 不可用，回落到 1：%s", exc)
+        return 1
+
+
+# P1-7 1x 色彩对齐模式（独立实现，仅 1x 生效）
+COLOR_ALIGN_MODES: tuple[str, ...] = ("off", "mean-std", "lab")
+
+
+def _srgb_to_lab(rgb: torch.Tensor) -> torch.Tensor:
+    """[B,3,H,W] sRGB[0,1] → Lab（L:0..100, a/b:±128），D65 白点，独立实现。"""
+    def to_linear(c: torch.Tensor) -> torch.Tensor:
+        return torch.where(c <= 0.04045, c / 12.92,
+                           ((c + 0.055) / 1.055).pow(2.4))
+    r, g, b = rgb[:, 0:1], rgb[:, 1:2], rgb[:, 2:3]
+    rl, gl, bl = to_linear(r), to_linear(g), to_linear(b)
+    # sRGB D65 → XYZ（归一化到 Y=1）
+    x = rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375
+    y = rl * 0.2126729 + gl * 0.7151522 + bl * 0.0721750
+    z = rl * 0.0193339 + gl * 0.1191920 + bl * 0.9503041
+    xn, yn, zn = 0.95047, 1.0, 1.08883
+    def f(t: torch.Tensor) -> torch.Tensor:
+        d = 6.0 / 29.0
+        return torch.where(t > d ** 3, t.pow(1.0 / 3.0), t / (3 * d * d) + 4.0 / 29.0)
+    fx, fy, fz = f(x / xn), f(y / yn), f(z / zn)
+    lab = torch.cat([116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)], dim=1)
+    return lab
+
+
+def _lab_to_srgb(lab: torch.Tensor) -> torch.Tensor:
+    """[B,3,H,W] Lab → sRGB[0,1]，_srgb_to_lab 的逆，独立实现。"""
+    fy = (lab[:, 0:1] + 16) / 116
+    fx = fy + lab[:, 1:2] / 500
+    fz = fy - lab[:, 2:3] / 200
+    d = 6.0 / 29.0
+    def finv(t: torch.Tensor) -> torch.Tensor:
+        return torch.where(t > d, t.pow(3), 3 * d * d * (t - 4.0 / 29.0))
+    xn, yn, zn = 0.95047, 1.0, 1.08883
+    x, y, z = finv(fx) * xn, finv(fy) * yn, finv(fz) * zn
+    rl = x * 3.2404542 + y * -1.5371385 + z * -0.4985314
+    gl = x * -0.9692660 + y * 1.8760108 + z * 0.0415560
+    bl = x * 0.0556434 + y * -0.2040259 + z * 1.0572252
+    def to_srgb(c: torch.Tensor) -> torch.Tensor:
+        c = c.clamp_min(0)
+        return torch.where(c <= 0.0031308, c * 12.92,
+                           1.055 * c.pow(1.0 / 2.4) - 0.055)
+    return torch.cat([to_srgb(rl), to_srgb(gl), to_srgb(bl)], dim=1).clamp(0, 1)
+
+
+def color_align(enhanced: torch.Tensor, source: torch.Tensor,
+                mode: str) -> torch.Tensor:
+    """1x 色彩对齐：把增强图的低频色度对齐回原图，抑制整体色偏。
+
+    enhanced: [H,W,3] 或 [1,H,W,3] BHWC；source: [1,3,H,W] BCHW；CPU float32。
+    - mean-std：逐通道把 enhanced 的均值/标准差对齐到 source。
+    - lab：只把原图的 a/b 低频（高斯模糊后）换给增强图，L 保留增强结果。
+    - off：原样返回。
+    """
+    if mode not in COLOR_ALIGN_MODES:
+        raise ValueError(f"不支持的色彩对齐模式：{mode}")
+    if mode == "off":
+        return enhanced
+    squeezed = enhanced.ndim == 3
+    enh = enhanced.to(torch.float32)
+    if squeezed:
+        enh = enh.unsqueeze(0)
+    enh = enh.movedim(-1, 1)                  # [B,3,H,W]
+    src = source.to(torch.float32)
+    if src.ndim == 3:
+        src = src.unsqueeze(0)
+    if src.shape[-2:] != enh.shape[-2:]:
+        src = F.interpolate(src, size=enh.shape[-2:],
+                            mode="bilinear", align_corners=False)
+
+    if mode == "mean-std":
+        out = torch.empty_like(enh)
+        for c in range(3):
+            e = enh[:, c:c + 1]
+            s = src[:, c:c + 1]
+            e_mean, e_std = e.mean(dim=(2, 3), keepdim=True), e.std(dim=(2, 3), keepdim=True)
+            s_mean, s_std = s.mean(dim=(2, 3), keepdim=True), s.std(dim=(2, 3), keepdim=True)
+            out[:, c:c + 1] = ((e - e_mean) / e_std.clamp_min_(1e-6) * s_std + s_mean)
+        merged = out.clamp(0, 1)
+    else:  # lab
+        enh_lab = _srgb_to_lab(enh)
+        src_lab = _srgb_to_lab(src)
+        # a/b 低频：原图模糊后替换增强图的低频色度，保留增强图的高频色度细节。
+        sigma = max(1.0, min(enh.shape[-1], enh.shape[-2]) / 32.0)
+        src_low = _gaussian_blur(src_lab[:, 1:3], sigma)
+        enh_low = _gaussian_blur(enh_lab[:, 1:3], sigma)
+        merged_lab = torch.cat([enh_lab[:, 0:1],
+                                enh_lab[:, 1:3] + (src_low - enh_low)], dim=1)
+        merged = _lab_to_srgb(merged_lab)
+
+    out = merged.movedim(1, -1).to(dtype=enhanced.dtype)   # [B,H,W,3]
+    return out[0] if squeezed else out
 
 
 def cascade_output_size(width: int, height: int, factor: int) -> tuple[int, int]:
@@ -56,9 +190,26 @@ def _resize_bhwc(images: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     return out.movedim(1, -1).clamp(0, 1)
 
 
+def _is_legacy_baked(baked: tuple[float, ...]) -> bool:
+    """第一版权重：19 行烘焙表，不含 1x 专有的 7 个时间步。"""
+    return len(baked) == 19 and not any(
+        abs(n - t) <= 1e-6 for n in NATIVE_X1_ROWS for t in baked)
+
+
 def resolve_timestep(factor: int, creativity: int, override: Any,
                      baked: tuple[float, ...]) -> float:
-    """按倍率与创造力选时间步；override 可显式指定烘焙表中的数值。"""
+    """按倍率与创造力选时间步；override 可显式指定烘焙表中的数值。
+
+    旧版权重（19 行）只有 2x/4x：档位自动沿用旧表并回写一次告警；
+    1x 专有档给出明确提示，不再笼统让用户「换权重」。
+    """
+    legacy = _is_legacy_baked(baked)
+    # 第一版权重没有 1x 专项烘焙行，且 1x 的编码路径（不重采样）与新权重配套，
+    # 整档拒绝而非只看时间步数值：旧表后几行虽与 1x 档位数值重合，也不能用来做 1x。
+    if legacy and factor == 1:
+        raise ValueError(
+            "当前权重是第一版（19 行烘焙表），仅支持 2x/4x；"
+            "1x 原生增强需要新版权重（26 行），请更换权重或改用 2x/4x。")
     value = 0.0
     if isinstance(override, str):
         text = override.strip().lower()
@@ -70,7 +221,9 @@ def resolve_timestep(factor: int, creativity: int, override: Any,
     if value > 0:
         chosen = value
     else:
-        ladder = CREATIVITY_LADDER.get(factor)
+        # 旧权重的 2x/4x 档位沿用旧表（数值与新版相同）；1x 仍走新表，
+        # 随后在下面的校验里以精确文案拒绝。
+        ladder = (LEGACY_CREATIVITY_LADDER if legacy else CREATIVITY_LADDER).get(factor)
         index = creativity if 0 <= creativity < 9 else DEFAULT_CREATIVITY_INDEX
         chosen = ladder[index] if ladder else 0.244
 
@@ -80,6 +233,9 @@ def resolve_timestep(factor: int, creativity: int, override: Any,
                 f"时间步 {chosen} 需要含 1x 支持的 26 行权重，当前权重只有 {len(baked)} 行；"
                 "请换用新版权重或改用更高创造力档位。")
         raise ValueError(f"时间步 {chosen} 不在烘焙表内：{list(baked)}")
+    if legacy and factor in (2, 4) and override in (None, "auto", "0", "0.0", ""):
+        log.warning("Kandinsky 第一版权重（19 行）：%dx 创造力档位已自动沿用旧表；"
+                    "该权重不支持 1x，如需 1x 原生增强请换用 26 行新版权重。", factor)
     return chosen
 
 
@@ -201,34 +357,151 @@ def _encode(vae, image_bchw: torch.Tensor, plan: dict, low_tile: int,
     return result
 
 
+def can_use_multi_gpu(requested: bool, device_count: int) -> bool:
+    """实验性双卡是否可用：需显式开启且至少两张卡。纯函数便于单卡环境验证。"""
+    return bool(requested) and int(device_count) >= 2
+
+
+def _denoise_dual(loaded: LoadedDenoiser, latents: list[torch.Tensor],
+                  timestep: float, row: int, rope: torch.Tensor,
+                  dtype: torch.dtype) -> list[torch.Tensor]:
+    """实验性双卡去噪：DiT 副本驻留第二卡，奇偶 tile 分流、线程池交错。
+
+    仅当 can_use_multi_gpu() 为真时由 _denoise 调用；任何异常向上传播，
+    由 _denoise 捕获后回退单卡。encode/decode 仍在主卡，只有 DiT 前向分流。
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    main_dev = loaded.patcher.load_device
+    # 选一张不同于主卡的设备；主卡可能在 cuda:0 或其他索引。
+    main_idx = main_dev.index if main_dev.type == "cuda" and main_dev.index is not None else 0
+    other_idx = next((i for i in range(torch.cuda.device_count()) if i != main_idx), None)
+    if other_idx is None:
+        raise RuntimeError("找不到可用的第二张 CUDA 卡")
+    second_dev = torch.device("cuda", other_idx)
+
+    net0 = loaded.network
+    net1 = copy.deepcopy(net0).to(second_dev).eval()
+    rope1 = net0.rope_for(int(loaded.latent_tile), int(loaded.latent_tile), second_dev)
+    log.info("双 GPU 并行：主卡 %s + 副卡 %s，%d 个 tile 奇偶分流",
+             main_dev, second_dev, len(latents))
+
+    active_dtype = dtype
+
+    def run(net, rope_t, dev, chunk: torch.Tensor) -> torch.Tensor:
+        # 关键：inference_mode 是线程局部的，worker 线程不继承调用方的上下文。
+        # 网络参数为 requires_grad=True，若不在 worker 内显式进入推理模式，
+        # 每个 tile 都会构建 autograd 图并常驻，显存随 tile 数线性暴涨。
+        with torch.inference_mode():
+            # 同理，当前 CUDA 设备也是线程局部的；显式绑定避免 comfy 预取
+            # 中不带 device 的临时分配落到默认卡引发跨卡运算错误。
+            if dev.type == "cuda" and dev.index is not None:
+                torch.cuda.set_device(dev.index)
+            use_dtype = active_dtype
+            x = chunk.to(device=dev, dtype=use_dtype)
+            pred = net(x, row, rope=rope_t)
+            if use_dtype == torch.float16 and not bool(torch.isfinite(pred).all()):
+                use_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+                x = chunk.to(device=dev, dtype=use_dtype)
+                pred = net(x, row, rope=rope_t)
+            return chunk - timestep * pred.float().cpu()
+
+    # 预热：各用第一个真实 tile 跑一次，避免首次 FX/编译路径交错互相干扰。
+    # 主线程侧也进入推理模式，确保对 worker 返回的 inference tensor 的后续
+    # 切片/拼接始终处在推理上下文内（worker 内部再进入一层是安全的嵌套）。
+    with torch.inference_mode():
+        warm = latents[0][:1]
+        run(net0, rope, main_dev, warm)
+        run(net1, rope1, second_dev, warm)
+        del warm
+
+        # 奇偶分流：偶数 tile 用主卡，奇数 tile 用副卡；线程池交错提交。
+        results: list[torch.Tensor | None] = [None] * len(latents)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = []
+            for i, lat in enumerate(latents):
+                if i % 2 == 0:
+                    fut = pool.submit(run, net0, rope, main_dev, lat)
+                else:
+                    fut = pool.submit(run, net1, rope1, second_dev, lat)
+                futures.append((i, fut))
+            for i, fut in futures:
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                results[i] = fut.result()[0:1].contiguous()
+    return [r for r in results if r is not None]
+
+
 def _denoise(loaded: LoadedDenoiser, latents: list[torch.Tensor], timestep: float,
-             tile_batch: int, progress: comfy.utils.ProgressBar) -> list[torch.Tensor]:
-    """阶段二：单步流预测与校正。"""
+             tile_batch: int, progress: comfy.utils.ProgressBar,
+             multi_gpu: bool = False) -> list[torch.Tensor]:
+    """阶段二：单步流预测与校正。
+
+    tile_batch=0 表示自动（由调用方解析为正数）；OOM 时把当前 chunk 降到 1 逐块重试，
+    避免自动批大小估算偏差导致整个任务失败。
+    """
     patcher = loaded.patcher
     net = loaded.network
     device = patcher.load_device
     compute = getattr(loaded, "compute_dtype", None) or torch.bfloat16
     lat = int(loaded.latent_tile)
+    # 防御：tile_batch 为 0/负数时 range() 步长非法。正常路径由 _upscale_single
+    # 解析为正数，这里兜底保证任何直接调用都不会崩。
+    if tile_batch <= 0:
+        tile_batch = 1
     comfy.model_management.load_models_gpu([patcher])
     rope = net.rope_for(lat, lat, device)
     row = net.row_of(timestep)
 
+    # 实验性双卡：仅显式开启且 >=2 卡时尝试；任何失败回退单卡，保证可用。
+    if multi_gpu and can_use_multi_gpu(True, torch.cuda.device_count()):
+        try:
+            dual = _denoise_dual(loaded, latents, timestep, row, rope, compute)
+            for _ in dual:
+                progress.update(1)
+            log.info("双 GPU 去噪完成：%d 个 tile", len(dual))
+            return dual
+        except Exception as exc:
+            log.warning("双 GPU 去噪失败，自动回退单卡：%s", exc)
+            comfy.model_management.soft_empty_cache()
+    elif multi_gpu:
+        log.warning("multi_gpu 已开启但仅检测到 %d 张 CUDA 卡，回退单卡。",
+                    torch.cuda.device_count())
+
     corrected: list[torch.Tensor] = []
+
+    def run_chunk(chunk: torch.Tensor, dtype: torch.dtype):
+        x = chunk.to(device=device, dtype=dtype)
+        pred = net(x, row, rope=rope)
+        if dtype == torch.float16 and not bool(torch.isfinite(pred).all()):
+            fallback = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+            x = chunk.to(device=device, dtype=fallback)
+            pred = net(x, row, rope=rope)
+            dtype = fallback
+        fixed = chunk - timestep * pred.float().cpu()
+        del x, pred
+        return fixed, dtype
+
     with torch.inference_mode():
         for start in range(0, len(latents), tile_batch):
             comfy.model_management.throw_exception_if_processing_interrupted()
             chunk = torch.cat(latents[start:start + tile_batch], dim=0)
-            x = chunk.to(device=device, dtype=compute)
-            pred = net(x, row, rope=rope)
-            if compute == torch.float16 and not bool(torch.isfinite(pred).all()):
-                fallback = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
-                x = chunk.to(device=device, dtype=fallback)
-                pred = net(x, row, rope=rope)
-                compute = fallback
-            fixed = chunk - timestep * pred.float().cpu()
-            corrected.extend(fixed[i:i + 1].contiguous() for i in range(fixed.shape[0]))
-            progress.update(fixed.shape[0])
-            del x, pred, fixed
+            try:
+                fixed, compute = run_chunk(chunk, compute)
+            except RuntimeError as exc:
+                if tile_batch <= 1 or "out of memory" not in str(exc).lower():
+                    raise
+                log.warning("批量去噪 OOM（batch=%d），回退逐块重试：%s", tile_batch, exc)
+                comfy.model_management.soft_empty_cache()
+                fixed = None
+                for j in range(chunk.shape[0]):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
+                    one, compute = run_chunk(chunk[j:j + 1], compute)
+                    corrected.append(one[0:1].contiguous())
+                    progress.update(1)
+            else:
+                corrected.extend(fixed[i:i + 1].contiguous() for i in range(fixed.shape[0]))
+                progress.update(fixed.shape[0])
+            del chunk, fixed
     return corrected
 
 
@@ -339,7 +612,11 @@ def _decode_stitch_latent(vae, corrected: list[torch.Tensor], plan: dict,
 def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
                     factor: int, creativity: int, overlap: float,
                     tile_batch: int = 1, override: Any = "auto",
-                    decode_mode: str = "fast_pixel_blend") -> torch.Tensor:
+                    decode_mode: str = "fast_pixel_blend",
+                    sharpen_strength: float = 1.0,
+                    sharpen_sigma: float = 1.5,
+                    color_align_mode: str = "off",
+                    multi_gpu: bool = False) -> torch.Tensor:
     """单次超分：IMAGE [B,H,W,3|4] 放大 factor（1/2/4）倍，返回同布局张量。"""
     if factor not in (1, 2, 4):
         raise ValueError("单次超分倍率只支持 1、2、4")
@@ -367,6 +644,11 @@ def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
             fast = candidate
     _prepare_models(loaded, vae, fast)
 
+    # 自动批大小必须在模型驻留 GPU 之后估算：get_free_memory 才会扣除 DiT+VAE 权重，
+    # 否则读到的是加载前的虚高空闲值，导致批大小被系统性高估而触发 OOM。
+    if tile_batch == 0:
+        tile_batch = _auto_tile_batch(loaded)
+
     # latent 域拼接只 decode 一次整图，显存峰值与输出面积成正比；
     # 超大图回退像素域拼接，避免在目标机上也触发 OOM。
     out_area = source.shape[1] * factor * source.shape[2] * factor
@@ -377,7 +659,8 @@ def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
         plan = plans[i]
         latents = _encode(vae, source[i:i + 1], plan, low_tile, full_tile,
                           progress, fast=fast)
-        corrected = _denoise(loaded, latents, timestep, tile_batch, progress)
+        corrected = _denoise(loaded, latents, timestep, tile_batch, progress,
+                             multi_gpu=multi_gpu)
         del latents
         if use_latent:
             rgb = _decode_stitch_latent(vae, corrected, plan, factor,
@@ -387,8 +670,12 @@ def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
                                  progress, fast=fast)
         # 1x 原生增强会把原图一部分高频当噪声抹平；把原图高频换回来，
         # 低频（去噪/重建）仍由模型决定。2x/4x 不需要：细节是模型生成的。
-        if factor == 1:
-            rgb = residual_sharpen(rgb, source[i:i + 1])
+        # strength=0 时关闭回注（默认 1.0 保持现行行为）。
+        if factor == 1 and sharpen_strength > 0:
+            rgb = residual_sharpen(rgb, source[i:i + 1],
+                                   sigma=sharpen_sigma, strength=sharpen_strength)
+        if factor == 1 and color_align_mode != "off":
+            rgb = color_align(rgb, source[i:i + 1], color_align_mode)
         if has_alpha:
             out_h, out_w = plan["orig"][0] * factor, plan["orig"][1] * factor
             a = F.interpolate(alpha[i:i + 1], size=(out_h, out_w),
@@ -401,11 +688,14 @@ def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
 def _upscale_cascade(loaded: LoadedDenoiser, vae, images: torch.Tensor,
                      factor: int, creativity: int, overlap: float,
                      tile_batch: int, override: Any,
-                     decode_mode: str) -> torch.Tensor:
+                     decode_mode: str,
+                     refine_creativity: int | None = None,
+                     multi_gpu: bool = False) -> torch.Tensor:
     """8x/16x 两阶段级联：4x 主放大 + 低创造力二次细化。
 
     模型原生只训练 1/2/4 倍；更大倍率靠串联两次单步超分实现。
-    第二阶段创造力锁 1（忠实重建），避免二次生成引入伪细节。
+    第二阶段默认创造力 1（忠实重建），避免二次生成引入伪细节；
+    refine_creativity 可显式覆盖（建议 0-4，过高会产生伪细节）。
     """
     plan = CASCADE_PLANS[factor]
     out_w, out_h = cascade_output_size(images.shape[2], images.shape[1], factor)
@@ -428,10 +718,16 @@ def _upscale_cascade(loaded: LoadedDenoiser, vae, images: torch.Tensor,
     for index, ((stage_factor, stage_creativity), wanted) in enumerate(zip(plan, stage_inputs)):
         if working.shape[2] != wanted[0] or working.shape[1] != wanted[1]:
             working = _resize_bhwc(working, wanted)
-        stage_c = creativity if stage_creativity is None else stage_creativity
+        # stage_creativity 是计划里第二段锁定的 1（第一段为 None 表示沿用用户 creativity）。
+        # refine_creativity 显式给值时覆盖第二段；第一段永远用用户设定的 creativity。
+        if index > 0 and refine_creativity is not None:
+            stage_c = int(refine_creativity)
+        else:
+            stage_c = creativity if stage_creativity is None else stage_creativity
         working = _upscale_single(
             loaded, vae, working, stage_factor, stage_c, overlap,
-            tile_batch, "auto" if index else override, decode_mode)
+            tile_batch, "auto" if index else override, decode_mode,
+            multi_gpu=multi_gpu)
     # 收尾对齐（反推用 ceil，可能有 1px 偏差）。
     if working.shape[2] != out_w or working.shape[1] != out_h:
         working = _resize_bhwc(working, (out_w, out_h))
@@ -441,10 +737,16 @@ def _upscale_cascade(loaded: LoadedDenoiser, vae, images: torch.Tensor,
 def upscale(loaded: LoadedDenoiser, vae, images: torch.Tensor,
             factor: int, creativity: int, overlap: float,
             tile_batch: int = 1, override: Any = "auto",
-            decode_mode: str = "fast_pixel_blend") -> torch.Tensor:
+            decode_mode: str = "fast_pixel_blend",
+            sharpen_strength: float = 1.0,
+            sharpen_sigma: float = 1.5,
+            refine_creativity: int | None = None,
+            color_align_mode: str = "off",
+            multi_gpu: bool = False) -> torch.Tensor:
     """主入口：把 IMAGE [B,H,W,3|4] 放大 factor 倍，返回同布局张量。
 
-    1/2/4 走单次超分；8/16 走两阶段级联。
+    1/2/4 走单次超分；8/16 走两阶段级联。保锐与色彩对齐只对 1x 生效；
+    refine_creativity 只对 8x/16x 的第二段生效，默认 None 沿用锁定值 1。
     """
     if factor not in SUPPORTED_FACTORS:
         raise ValueError(f"放大倍率只支持 {SUPPORTED_FACTORS}，收到 {factor}")
@@ -452,9 +754,12 @@ def upscale(loaded: LoadedDenoiser, vae, images: torch.Tensor,
         raise ValueError("创造力必须在 0～8 之间")
     if factor in CASCADE_PLANS:
         return _upscale_cascade(loaded, vae, images, factor, creativity,
-                                overlap, tile_batch, override, decode_mode)
+                                overlap, tile_batch, override, decode_mode,
+                                refine_creativity, multi_gpu)
     return _upscale_single(loaded, vae, images, factor, creativity, overlap,
-                           tile_batch, override, decode_mode)
+                           tile_batch, override, decode_mode,
+                           sharpen_strength, sharpen_sigma, color_align_mode,
+                           multi_gpu)
 
 
 def _make_plans(source: torch.Tensor, low_tile: int, stride: int):
@@ -479,7 +784,8 @@ def upscale_masked_dual(loaded: LoadedDenoiser, vae, images: torch.Tensor,
                         creativity_base: int, creativity_protect: int,
                         feather: int, overlap: float,
                         tile_batch: int = 1,
-                        decode_mode: str = "fast_pixel_blend") -> torch.Tensor:
+                        decode_mode: str = "fast_pixel_blend",
+                        override: Any = "auto") -> torch.Tensor:
     """遮罩双创造力：保护区域（mask>0.5）用低创造力，其余用高创造力。
 
     对两组结果按羽化后的 mask 逐像素混合。这是双通策略，
@@ -487,10 +793,11 @@ def upscale_masked_dual(loaded: LoadedDenoiser, vae, images: torch.Tensor,
     """
     if mask is None:
         raise ValueError("遮罩双创造力模式需要提供 MASK")
+    # override 同时作用于两组：显式指定时两通用同一时间步，创造力档位被绕过。
     base = upscale(loaded, vae, images, factor, creativity_base, overlap,
-                   tile_batch, decode_mode=decode_mode)
+                   tile_batch, override=override, decode_mode=decode_mode)
     protect = upscale(loaded, vae, images, factor, creativity_protect, overlap,
-                      tile_batch, decode_mode=decode_mode)
+                      tile_batch, override=override, decode_mode=decode_mode)
     out_w, out_h = cascade_output_size(images.shape[2], images.shape[1], factor)
     m = _normalize_mask(mask)                       # -> [B,1,H,W]，不丢失空间信息
     m = F.interpolate(m.float(), size=(out_h, out_w),

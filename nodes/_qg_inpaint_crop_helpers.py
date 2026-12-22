@@ -306,6 +306,140 @@ def spread_edge_colors(patch: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor
     return spread.clamp_(low, high)
 
 
+# --- optional seamless edges ------------------------------------------------
+#
+# Classic seam can bend the patch's colours so they meet the picture along
+# the paste edge: inside the paste mask the shift is harmonic (the smoothest
+# field that equals target - patch where the mask ends), so detail stays and
+# the tone step disappears where the two meet. Solved coarse to fine by
+# conjugate gradients; pure torch, no optional package. The caller still
+# blends with the feathered mask, so zero-weight pixels stay untouched.
+
+_SEAMLESS_SMALL_SIDE = 24
+_SEAMLESS_FINE_STEPS = 100
+
+
+def _nearest_four_sum(values: torch.Tensor) -> torch.Tensor:
+    """Sum the four neighbours of every pixel; past the frame counts as 0."""
+    padded = functional.pad(values, (1, 1, 1, 1))
+    return (
+        padded[..., :-2, 1:-1]
+        + padded[..., 2:, 1:-1]
+        + padded[..., 1:-1, :-2]
+        + padded[..., 1:-1, 2:]
+    )
+
+
+def _frame_degree(height: int, width: int, device, dtype) -> torch.Tensor:
+    ones = torch.ones((1, 1, height, width), device=device, dtype=dtype)
+    return _nearest_four_sum(ones)
+
+
+def _harmonic_inside(
+    edge: torch.Tensor,
+    inside: torch.Tensor,
+    guess: torch.Tensor | None,
+    steps: int,
+) -> torch.Tensor:
+    """Smoothest field inside ``inside`` matching ``edge`` outside it.
+
+    ``edge`` is (C, H, W); conjugate gradients on the masked pixels with a
+    diagonal preconditioner. Frame borders are free (fewer neighbours).
+    """
+    channels, height, width = edge.shape
+    dtype, device = edge.dtype, edge.device
+    mask = inside.to(dtype)[None]
+    degree = _frame_degree(height, width, device, dtype)[0]
+    diagonal = degree + 1e-6
+    inverse = 1.0 / diagonal
+
+    def apply(x: torch.Tensor) -> torch.Tensor:
+        return (diagonal * x - _nearest_four_sum(x * mask)) * mask
+
+    rhs = _nearest_four_sum(edge * (1.0 - mask)) * mask
+    x = guess * mask if guess is not None else torch.zeros_like(edge)
+    residual = rhs - apply(x)
+    scaled = residual * inverse
+    direction = scaled.clone()
+    dot = (residual * scaled).sum(dim=(1, 2), keepdim=True)
+    threshold = 1e-5 * float(rhs.abs().amax().clamp_min(1e-8))
+    for _ in range(steps):
+        if float(residual.abs().amax()) < threshold:
+            break
+        product = apply(direction)
+        denominator = (direction * product).sum(dim=(1, 2), keepdim=True).clamp_min(1e-20)
+        step = dot / denominator
+        x = x + step * direction
+        residual = residual - step * product
+        scaled = residual * inverse
+        next_dot = (residual * scaled).sum(dim=(1, 2), keepdim=True)
+        direction = scaled + (next_dot / dot.clamp_min(1e-20)) * direction
+        dot = next_dot
+    return x * mask + edge * (1.0 - mask)
+
+
+def _harmonic_shift(edge: torch.Tensor, inside: torch.Tensor) -> torch.Tensor:
+    """Coarse-to-fine solve; half-size solution seeds the full-size one."""
+    channels, height, width = edge.shape
+    if min(height, width) <= _SEAMLESS_SMALL_SIDE:
+        return _harmonic_inside(edge, inside, None, 4 * (height + width))
+    coarse_size = (max(1, height // 2), max(1, width // 2))
+    fixed = (~inside).to(edge.dtype)[None, None]
+    weight = functional.interpolate(fixed, size=coarse_size, mode="area")
+    coarse_edge = functional.interpolate((edge * fixed[0])[None], size=coarse_size, mode="area")[0]
+    coarse_edge = coarse_edge / weight[0].clamp_min(1e-6)
+    coarse_inside = weight[0, 0] < 0.5
+    coarse = _harmonic_shift(coarse_edge, coarse_inside)
+    guess = functional.interpolate(
+        coarse[None], size=(height, width), mode="bilinear", align_corners=False
+    )[0]
+    return _harmonic_inside(edge, inside, guess, _SEAMLESS_FINE_STEPS)
+
+
+def seamless_colors(source: torch.Tensor, target: torch.Tensor, inside: torch.Tensor) -> torch.Tensor:
+    """``source`` with a smooth colour shift so it meets ``target`` at the edge.
+
+    ``source`` and ``target`` are (H, W, C) in 0..1, ``inside`` (H, W) bool.
+    Inside ``inside`` the source keeps its own detail; outside it the result
+    is ``target``. The shift is solved only over the box around the mask.
+    """
+    if not bool(inside.any()) or bool(inside.all()):
+        return source.clone()
+    work = torch.float32 if source.dtype in (torch.float16, torch.bfloat16) else source.dtype
+    inside = inside.to(source.device)
+    rows = torch.nonzero(inside.any(dim=1)).flatten()
+    cols = torch.nonzero(inside.any(dim=0)).flatten()
+    y0, y1 = max(0, int(rows[0]) - 1), min(inside.shape[0], int(rows[-1]) + 2)
+    x0, x1 = max(0, int(cols[0]) - 1), min(inside.shape[1], int(cols[-1]) + 2)
+    s = source[y0:y1, x0:x1].to(work).permute(2, 0, 1)
+    t = target[y0:y1, x0:x1].to(device=source.device, dtype=work).permute(2, 0, 1)
+    shift = _harmonic_shift(t - s, inside[y0:y1, x0:x1])
+    out = source.clone()
+    out[y0:y1, x0:x1] = (s + shift).permute(1, 2, 0).clamp(0.0, 1.0).to(source.dtype)
+    return out
+
+
+def seamless_patch(patch: torch.Tensor, region: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor:
+    """``patch`` colours bent to meet ``region`` along the paste edge.
+
+    Only RGB changes; any see-through channel is kept. The caller still
+    blends with the feathered mask, so pixels outside it stay bit-identical.
+    Frames are solved one at a time in the blend mask's batch.
+    """
+    out = patch.clone()
+    for index in range(patch.shape[0]):
+        inside = alpha[min(index, alpha.shape[0] - 1)] > 0
+        if not bool(inside.any()):
+            continue
+        target = region[min(index, region.shape[0] - 1)][..., :3]
+        out[index, ..., :3] = seamless_colors(
+            patch[index, ..., :3].clamp(0.0, 1.0),
+            target.clamp(0.0, 1.0),
+            inside,
+        )
+    return out
+
+
 # --- the crop / stitch pair --------------------------------------------------
 
 
@@ -556,6 +690,7 @@ def apply_stitch(
     fix_edge_halo: bool = False,
     color_match: float = 0.0,
     seam: str = SEAM_CLASSIC,
+    seamless: bool = False,
 ) -> torch.Tensor:
     """Blend the inpainted crop back and return the original-size image.
 
@@ -587,6 +722,10 @@ def apply_stitch(
     colour as painted. ``fix_edge_halo`` does not apply. A Crop For Inpaint
     stitcher has no such edge and is stitched the classic way, with a
     one-time console note.
+
+    ``seamless`` (classic seam only) runs :func:`seamless_patch` before the
+    feathered blend, bending the patch's colours to meet the picture along
+    the paste edge; the zero-blend guarantee holds as before.
     """
     if not isinstance(stitcher, dict) or stitcher.get("kind") != STITCHER_KIND:
         raise ValueError(
@@ -703,6 +842,8 @@ def apply_stitch(
         patch = torch.cat([spread_edge_colors(patch[..., :3], alpha), patch[..., 3:]], dim=-1)
     weights = alpha.unsqueeze(-1)
     region = out[:, cy : cy + ch, cx : cx + cw, :]
+    if seamless:
+        patch = seamless_patch(patch, region, alpha)
     # canvas + blend * (inpainted - canvas): identical input reproduces the
     # canvas bitwise; the where-guard pins the zero-blend region regardless
     # of what the sampler returned.

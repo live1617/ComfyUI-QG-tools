@@ -29,18 +29,18 @@
  */
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612211205";
-import { BRAND, notifyQgChange } from "../shared/index.mjs?v=202612211205";
-import { badgeCenter, showBadge } from "../shared/help_badge.mjs?v=202612211205";
-import { gearIconSvg } from "../shared/settings_menu.mjs?v=202612211205";
+import { sizeFor } from "../shared/node_width.mjs?v=202612221745";
+import { BRAND, notifyQgChange } from "../shared/index.mjs?v=202612221745";
+import { badgeCenter, showBadge } from "../shared/help_badge.mjs?v=202612221745";
+import { gearIconSvg } from "../shared/settings_menu.mjs?v=202612221745";
 import {
     detachDomWidget,
     installModeWatcher,
     onRenderModeSwitch,
     vueNodesEnabled,
-} from "../shared/vue_mode.mjs?v=202612211205";
-import { zh, zhPair, wantsChinese } from "../shared/zh.mjs?v=202612211205";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612211205";
+} from "../shared/vue_mode.mjs?v=202612221745";
+import { zh, zhPair, wantsChinese } from "../shared/zh.mjs?v=202612221745";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612221745";
 
 const NODE_TYPE = "QG_ExportImage";
 const CSS_ID = "qgtools-export-css";

@@ -60,7 +60,9 @@ class QGStitchInpaint(io.ComfyNode):
         "past the box so boots, rims and collars that reach out are not cut off "
         "(classic seam and a plain crop only). Pixels the stitch does not reach "
         "are bit-identical to the original - they never pass through a resize. "
-        "blend_mask marks exactly what the stitch changed, ready for a downstream colour match."
+        "blend_mask marks exactly what the stitch changed, ready for a downstream colour match. "
+        "seamless_edges bends the new area's colours to meet the picture along the paste edge "
+        "so a tone step at the seam disappears (classic seam only)."
     )
     SEARCH_ALIASES = [
         "stitch inpaint",
@@ -96,6 +98,8 @@ class QGStitchInpaint(io.ComfyNode):
                                tooltip="Where the stitched canvas lands. crop keeps the result at the crop's original size (the default, and what every earlier workflow did). original lays it onto the whole picture - only meaningful for a transform stitcher that records one; a plain Crop For Inpaint stitcher passes through unchanged either way. Matches AusBoss 2.25.0."),
                 io.Boolean.Input("follow_changes", optional=True, default=False,
                                  tooltip="Paste what the model changed next to the box too, so feet, rims and collars that reach past the box are not cut off. It also undoes a small zoom or shift the model drew. Turn it on for edit models that redraw the whole crop. Only applies with the classic seam and a plain inpaint crop - an outpaint has no picture under its new area to compare against."),
+                io.Boolean.Input("seamless_edges", optional=True, default=False,
+                                 tooltip="Hide a seam where the new area comes back a little lighter, darker or a different colour: its colours bend to meet the picture right at the paste edge, and its detail stays. Classic seam only."),
             ],
             outputs=[
                 io.Image.Output("image", tooltip="Original-size picture with the painted crop blended in; pixels outside the blend region are untouched."),
@@ -107,6 +111,7 @@ class QGStitchInpaint(io.ComfyNode):
     def execute(
         cls, stitcher, inpainted, fix_edge_halo=False, color_match=0.0,
         seam=SEAM_CLASSIC, paste_onto=PASTE_ONTO_CROP, follow_changes=False,
+        seamless_edges=False,
     ):
         if seam in _UNSET_SEAM:
             seam = SEAM_CLASSIC
@@ -134,6 +139,7 @@ class QGStitchInpaint(io.ComfyNode):
             bool(fix_edge_halo),
             float(color_match),
             str(seam),
+            seamless=seamless_edges is True,
         )
         raise_if_interrupted()
         blend = stitch_blend_mask(stitcher, int(image.shape[0]), str(seam))

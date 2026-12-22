@@ -339,9 +339,11 @@ class QGMaskOrderFilter(io.ComfyNode):
         )
 
     @classmethod
-    def validate_inputs(cls, priority=None, direction=None, **kwargs):
+    def validate_inputs(cls, priority=None, direction=None):
         # 老存档里存的是中文值（面积大小/正序…）。这里具名报上去，让 ComfyUI
-        # 跳过「值必须在列表里」那道检查，coerce() 才有机会把它们换成英文。
+        # 只跳过这两个下拉字段的「值必须在列表里」检查，coerce() 才有机会换成英文。
+        # 不要加 **kwargs：那会把 start_index / count / group_threshold / overlap
+        # 的 min/max 默认校验也一并关掉（实测负 start_index、overlap=9 都能排进去）。
         return True
 
     @classmethod

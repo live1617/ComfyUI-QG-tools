@@ -13,18 +13,18 @@
 
 ---
 
-> 🎉 **Continuously updated** — 106 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 107 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
-> A ComfyUI custom node pack, currently containing 104 nodes:
+> A ComfyUI custom node pack, currently containing 107 nodes:
 
 ---
 
 | Category | Nodes |
 |---|---|
 | **Loaders** | Triple Loader, LoRA Loader, LoRA Switch Stack |
-| **Canvas Editing** | Image Crop + Rotate + Pad, Outpaint Board, Image Compare, Load Image, Export Image, Step Preview, Image Mask Preview |
+| **Canvas Editing** | Image Crop + Rotate + Pad, Outpaint Board, Layout Box, Image Compare, Load Image, Export Image, Step Preview, Image Mask Preview |
 | **Masks** | Remove BG by Mask, One-click BG Remove, Mask Blend, Mask Analysis, Mask Detect, Mask Refine, Mask Crop, Crop Restore, Mask Align, Mask Colorize, Mask Concat, Mask Order Filter, Crop For Inpaint, Stitch Inpaint, Mask Invert, Image To Mask |
-| **Images** | Image Scale, Image Fit Resize, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Upscale Stitch, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
+| **Images** | Image Scale, Image Fit Resize, Resize Image / Mask, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Upscale Stitch, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match (Exact), Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
 | **Upscale** | Kandinsky SR2 Upscale, Kandinsky SR2 Masked Dual |
 | **Colors** | Color Picker, Dual Color Picker, Color Convert, Custom Color, Dominant Color |
 | **Text** | Prompt Line, Ideogram Magic Prompt, Text, String Constant, String Constant Multiline, Text Concat, Text Replace, Text Split, String Select, Load Document |
@@ -38,6 +38,66 @@
 
 > Which nodes are **original to this plugin** and which are **ported from other plugins** (with the upstream node names and licenses): see
 > [NODE-ORIGINS.md](NODE-ORIGINS.md) for the complete source list; each node section also has a line under its heading.
+
+---
+
+- **Current version**: v0.11.0 (supports Nodes 2.0 / Vue rendering)
+- **Nodes**: 107 (see the purpose-grouped table at the top for the complete list; not repeated here —
+  duplicating two lists just means both will drift)
+- **Categories**: all under `QG-tools`, in fourteen subcategories
+  `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
+  `Tiling` / `Size` / `Loop` / `Latent` / `Video` / `Upscale`
+  (shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 / 遮罩 / 图像 / 颜色 /
+  分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分)
+- **Dependencies**: no extra pip packages. Only modules bundled with the ComfyUI runtime are used (torch / numpy / PIL / PyAV / folder_paths / comfy.*);
+  `scipy` and `pymatting` are used only when available, with built-in fallbacks if missing, no errors.
+- **License**: [GPL-3.0-or-later](LICENSE)
+
+---
+
+## Installation
+
+> **Version requirement**: ComfyUI **0.3.47 or newer** (`comfy_api.latest` is available from this version). Older versions
+> can still be installed and used, but the VIDEO preview branch of `QG_DisplayAny` won't work (there is a fallback in the code, no error).
+> A frontend of **1.5x+** is recommended: panel heights under Nodes 2.0 depend on it; classic canvas is unaffected.
+
+
+**Option 1: ComfyUI Manager**
+
+Open ComfyUI Manager → `Install Custom Nodes` → search for `ComfyUI-QG-Tools`.
+
+> This is only available after the plugin is published to [Comfy Registry](https://registry.comfy.org);
+> until then, use Option 2 / Option 3 below.
+
+**Option 2: git clone**
+
+```bash
+cd <your ComfyUI directory>/custom_nodes
+git clone https://github.com/live1617/ComfyUI-QG-tools
+```
+
+**Option 3: Manual download**
+
+Download the zip from [Releases](https://github.com/live1617/ComfyUI-QG-tools/releases), extract it under `custom_nodes/`, and confirm the directory name is `ComfyUI-QG-tools`.
+
+After installation, **restart ComfyUI completely**; the console should show:
+
+```
+----------------------------------------------------------------------
+  QG-tools v0.11.0  |  107 nodes loaded  |  14 categories
+  https://github.com/live1617/ComfyUI-QG-tools
+----------------------------------------------------------------------
+```
+
+No `pip install` is needed. All 107 nodes are under the `QG-tools` category
+(subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
+Tiling / Size / Loop / Latent / Video / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
+遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分);
+node titles follow the UI language (Chinese UI `添加水印`, English UI `Add Watermark`),
+and searching for English words such as `lora`, `crop`, `note`, `switch`, `timer`, `text`, `load`,
+`watermark`, `mask`, `size`, `compare` works too (see "Chinese and English search" below).
+
+---
 
 **Image Crop + Rotate + Pad —— straighten, crop, and pad the canvas right on the node**
 
@@ -53,6 +113,13 @@
 - **The image doesn't jump when expanding** — zoom is pinned; a click only changes the canvas; to expand further, zoom out with the scroll wheel, and the visible range is the limit
 - **Pixels copied exactly** — no resampling; the original portion of the output is bit-for-bit identical to the input
 - **Controlled size** — the long-side limit only trims padding, not the image; the divisor rounds the canvas up, with the difference added at the bottom and right
+
+**Layout Box —— draw boxes on a board, get four outputs at once**
+
+- **Draw boxes** — left-drag for an object box, right-drag for a text box; move / resize / rotate / delete right on the canvas, double-click for focused description and text editing
+- **Follows the background** — connect a background picture and the board, preview, pixel boxes and mask all use the picture's real size; the board viewport stays fixed and the picture's long side fits it, centred with letterboxing
+- **Four outputs** — `preview`, `bboxes`, `mask`, `h3_prompt`
+- **Four model formats built in** — MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6; the overall description is assembled automatically from the frame descriptions
 
 **LoRA Loader —— manage a whole stack of LoRAs in one node**
 
@@ -98,25 +165,13 @@
 - Plain text mode strips markers like `#`, `*`, and table pipes so it reads like a prompt; raw mode outputs the file exactly as-is
 - Put files in ComfyUI's `input` directory (or the `md` / `prompts` directory next to it), or enter an absolute path directly in `custom_path`
 
+> The remaining logic / number nodes (Any Switch, Display Any, If / Else, Exists, Route Blocker, String Switch, Boolean Toggle, Number, Number Slider, Math Expression) are not repeated here; see their own sections below.
 
-- **Any Switch —— merge multiple inputs of the same type into one, outputting the first non-empty, connected one**
-- **Display Any —— preview any input directly on the node (text / image / mask / audio / video) and pass it through unchanged**
-- **If / Else —— boolean branch: true goes to "If True", false to "If False"; the unchosen branch is not evaluated; works with only one branch connected**
-- **Exists —— true if there is a value, false if not, while passing the value through unchanged (works even if the optional input is unconnected)**
-- **Route Blocker —— master switch for a line: passes through when open; when blocked, sets to empty or silently cuts off downstream, and when enabled the upstream isn't evaluated at all**
-- **String Switch —— two prompts written on the node; flip a boolean to switch, no need for two separate text nodes**
-- **Boolean Switch —— the whole node is a switch: large "On / Off" plus a clickable capsule, fanning out to multiple downstream conditions**
-- **Number —— integer and float combined: one draggable number box on a card, type switched in the title bar gear menu**
-- **Number Slider —— pick a number with one slider: defaults to 0–1 in 0.1 steps (perfect for LoRA strength), range adjustable at any time, always outputs a decimal**
-- **Math Expression —— compute a number from a one-line expression: `round(a / b * 2, 2)` written on one card, with a/b/c… connected from upstream**
-- Often used for "fallback": use the hi-res model if available, otherwise the regular one; connect a few and the slots grow/shrink automatically
-- All inputs must be of the same type (mixing IMAGE and LATENT gives a human-readable error); if all are empty it also errors instead of passing `None` downstream
+**Image Scale —— image + mask scaled together, 10 controls**
 
-**Image Scale —— scale by pixels or percentage, with crop / pad along the way**
-
-- The measure can be "pixels" or "percentage", with three fit modes: `crop` fills then center-crops, `pad` fits then center-pads, `contain` only shrinks without cropping
-- If width or height is 0, the other dimension is used to compute it proportionally (treated as `contain` in that case)
-- Besides the image, it also outputs the **actual width and height** as integers, ready to feed into downstream size math
+- Three sizing methods: `By long side, proportional` / `By short side, proportional` (using "Scale side to") / `Custom width & height` (0 derives the other side)
+- Six scaling modes (stretch / crop / three paddings / proportional by total pixels) + five interpolations; the mask follows the exact same geometry and interpolation as the image
+- Also outputs the **actual width and height** as integers; parameters align item by item with Goohai's "Image Scale V2"
 
 **Image or Latent Size —— tells you width and height whatever you connect**
 
@@ -211,66 +266,10 @@
 
 **Image Compare —— one panel to compare A and B**
 
-- Three viewing modes: `Slider` (a vertical line follows the pointer, A on the left, B on the right), `A`, and `B`
-- When the pointer leaves, it automatically settles on the "Result" image — which side is the result is determined by the connections (B is usually the one derived from A)
-- A is passed through to the output unchanged, so this node can be inserted mid-flow without affecting downstream
-
-- **Current version**: v0.10.12 (supports Nodes 2.0 / Vue rendering)
-- **Nodes**: 103 (see the purpose-grouped table at the top for the complete list; not repeated here —
-  duplicating two lists just means both will drift)
-- **Categories**: all under `QG-tools`, in fourteen subcategories
-  `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
-  `Tiling` / `Size` / `Loop` / `Latent` / `Video` / `Upscale`
-  (shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 / 遮罩 / 图像 / 颜色 /
-  分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分)
-- **Dependencies**: no extra pip packages. Only modules bundled with the ComfyUI runtime are used (torch / numpy / PIL / PyAV / folder_paths / comfy.*);
-  `scipy` and `pymatting` are used only when available, with built-in fallbacks if missing, no errors.
-- **License**: [GPL-3.0-or-later](LICENSE)
-
-## Installation
-
-> **Version requirement**: ComfyUI **0.3.47 or newer** (`comfy_api.latest` is available from this version). Older versions
-> can still be installed and used, but the VIDEO preview branch of `QG_DisplayAny` won't work (there is a fallback in the code, no error).
-> A frontend of **1.5x+** is recommended: panel heights under Nodes 2.0 depend on it; classic canvas is unaffected.
-
-
-**Option 1: ComfyUI Manager**
-
-Open ComfyUI Manager → `Install Custom Nodes` → search for `ComfyUI-QG-Tools`.
-
-> This is only available after the plugin is published to [Comfy Registry](https://registry.comfy.org);
-> until then, use Option 2 / Option 3 below.
-
-**Option 2: git clone**
-
-```bash
-cd <your ComfyUI directory>/custom_nodes
-git clone https://github.com/live1617/ComfyUI-QG-tools
-```
-
-**Option 3: Manual download**
-
-Download the zip from [Releases](https://github.com/live1617/ComfyUI-QG-tools/releases), extract it under `custom_nodes/`, and confirm the directory name is `ComfyUI-QG-tools`.
-
-After installation, **restart ComfyUI completely**; the console should show:
-
-```
-----------------------------------------------------------------------
-  QG-tools v0.10.12  |  106 nodes loaded  |  14 categories
-  https://github.com/live1617/ComfyUI-QG-tools
-----------------------------------------------------------------------
-```
-
-No `pip install` is needed. All 104 nodes are under the `QG-tools` category
-(subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
-Tiling / Size / Loop / Latent / Video / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
-遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分);
-node titles follow the UI language (Chinese UI `添加水印`, English UI `Add Watermark`),
-and searching for English words such as `lora`, `crop`, `note`, `switch`, `timer`, `text`, `load`,
-`watermark`, `mask`, `size`, `compare` works too (see "Chinese and English search" below).
-
----
-
+- Five viewing modes: `Slider` (a vertical line follows the pointer, A on the left, B on the right), `A`, `B`, `Erase`, and `Diff` (lights up only what differs between A and B)
+- When the pointer leaves, it automatically settles on the "Result" image — which side is the result is determined by the connections (B is usually the one derived from A), or you can pick one via the node's right-click menu
+- With image lists on the inputs, paging arrows appear and A / B flip together
+- Both A and B are passed through to the outputs unchanged, so this node can be inserted mid-flow without affecting downstream
 
 ---
 
@@ -511,8 +510,11 @@ with a string node — making them output slots just means more wires on the can
 
 ---
 
-<!-- QG-ORIGINS-LINK:START -->
 ## Set Alpha (write transparency on the whole image or inside a mask)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_SetAlpha`) · based on the approach of ItsGemTools (MIT) "Set Image Alpha / Set Masked Alpha", code written from scratch
+<!-- QG-ORIGIN:END -->
 
 Write a constant alpha into an image. Without a mask the whole picture gets that value; with a mask, masked pixels get **Alpha** and the rest get **Outside Alpha**, and a partly transparent mask gives a partly transparent result.
 
@@ -527,17 +529,29 @@ Outputs the RGBA image, the alpha it wrote as a MASK, and the value itself.
 
 ## Skin Beauty (eight sliders for skin)
 
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_SkinBeauty`) · based on the approach of ItsGemTools (MIT) "Skin Beauty", code written from scratch
+<!-- QG-ORIGIN:END -->
+
 Frequency-separation smoothing plus soft skin-tone detection, so texture is kept while blemishes are softened. The mask is a YCbCr skin-tone test, so hair and background are not smeared.
 
 ---
 
 ## Color Calibrator (match an edited image back to the source)
 
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ColorCalibrator`) · based on the approach of ItsGemTools (MIT) "GemColorCalibrator", code written from scratch
+<!-- QG-ORIGIN:END -->
+
 Compares a base image with an edited copy and applies the difference back onto the base, optionally limited by a mask. Useful when an AI pass shifts the colours of an untouched area.
 
 ---
 
 ## Mask Invert (swap black and white)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_MaskInvert`)
+<!-- QG-ORIGIN:END -->
 
 Flips a mask: white becomes black, black becomes white, and partial values flip symmetrically (0.25 → 0.75).
 
@@ -548,6 +562,10 @@ Flips a mask: white becomes black, black becomes white, and partial values flip 
 ---
 
 ## Image To Mask (luminance / channel / alpha / colour)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageToMask`)
+<!-- QG-ORIGIN:END -->
 
 Builds a mask straight from a picture, filling the gap where a mask could only come from a detector or another mask.
 
@@ -567,6 +585,10 @@ Builds a mask straight from a picture, filling the gap where a mask could only c
 
 ## Image Blend (eleven blend modes)
 
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ImageBlend`) · based on the approach of W3C Compositing and Blending Level 1 (W3C Specification) "blend modes (multiply / screen / overlay / soft-light ...)", code written from scratch
+<!-- QG-ORIGIN:END -->
+
 Blends two images pixel by pixel, without needing a mask.
 
 - Modes: normal, multiply, screen, overlay, soft light, hard light, darken, lighten, difference, add, subtract.
@@ -578,6 +600,10 @@ Blends two images pixel by pixel, without needing a mask.
 
 ## Channel Split (R / G / B / Alpha)
 
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ChannelSplit`) · based on the approach of ComfyUI_LayerStyle (GPL-3.0-or-later) "LayerUtility: ImageChannelSplit / ImageChannelMerge", code written from scratch
+<!-- QG-ORIGIN:END -->
+
 Splits an image into three single-channel images plus an alpha MASK.
 
 - Colour outputs are single-channel images; alpha is a MASK you can feed into Set Alpha, Mask Blend or a sampler.
@@ -588,6 +614,10 @@ Splits an image into three single-channel images plus an alpha MASK.
 
 ## Channel Merge (R / G / B + optional Alpha)
 
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ChannelMerge`) · based on the approach of ComfyUI_LayerStyle (GPL-3.0-or-later) "LayerUtility: ImageChannelSplit / ImageChannelMerge", code written from scratch
+<!-- QG-ORIGIN:END -->
+
 The reverse of Channel Split: three greyscale images (plus an optional mask) become one RGB or RGBA image.
 
 - Unconnected channels are filled with **Fill** (0 black, 1 white); a 3-channel input contributes the average of its channels.
@@ -597,6 +627,10 @@ The reverse of Channel Split: three greyscale images (plus an optional mask) bec
 ---
 
 ## Latent Scale (resize a LATENT in place)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_LatentScale`)
+<!-- QG-ORIGIN:END -->
 
 Scale a LATENT without decoding it to pixels, so the noise layout and the seed stay meaningful.
 
@@ -614,6 +648,10 @@ Latent ──→ [Latent Scale] ──→ Latent ──→ KSampler
 
 ## Latent Crop (pixel or 0..1 coordinates)
 
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_LatentCrop`)
+<!-- QG-ORIGIN:END -->
+
 Cut a region out of a LATENT without a decode / re-encode round trip.
 
 ```
@@ -628,6 +666,10 @@ Latent ──→ [Latent Crop] ──→ Latent ──→ KSampler
 ---
 
 ## Text Condition (boolean from text content)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TextCondition`)
+<!-- QG-ORIGIN:END -->
 
 Feeds If / Else with a boolean derived from text, which the pack previously could only get from a numeric comparison.
 
@@ -644,6 +686,10 @@ Text ──→ [Text Condition] ──→ Boolean ──→ [If / Else]
 
 ## Save Video (image frames to MP4 / MKV / WebM)
 
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_SaveVideo`)
+<!-- QG-ORIGIN:END -->
+
 Completes the output side: the pack could read video frames but previously exported only a still.
 
 ```
@@ -656,17 +702,6 @@ Image batch ──→ [Save Video] ──→ file path in the output folder
 - Odd widths and heights gain one pixel to become even, as the codec requires; nothing is cropped. Alpha is dropped from RGBA input (the codec has no transparency) and single-channel images are expanded to RGB.
 - The filename prefix may include a subfolder, but the file always stays inside the ComfyUI output directory. The relative path is returned and a video preview is shown.
 - PyAV is the same dependency core video nodes use; if it is missing the node still loads and reports a clear error when run.
-
----
-
-## Node Origins (Original / Ported)
-
-106 nodes = **101 original** (of which 56 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **5 ported**.
-
-Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin.
-
-See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 106 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-<!-- QG-ORIGINS-LINK:END -->
 
 ---
 
@@ -734,6 +769,48 @@ Scale Image to Total Pixels).
 
 Copy `qg_presets_example.json` from the plugin root to `qg_presets.json` and edit it to add your own `W:H` entries to the ratio dropdown.
 A bad entry in the file only produces a warning once and is skipped, without affecting node registration.
+
+---
+
+## Layout Box
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_LayoutBox`) · merged from the author's own older plugin ComfyUI-QG-LayoutBox (GPL-3.0-or-later) "QG 布局框（画板·四输出）"
+<!-- QG-ORIGIN:END -->
+
+Draw boxes on a board or over a background picture and get four outputs at once: a preview, pixel boxes, a mask, and the main prompt — all four target model formats (MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6) are built in, and the overall description is assembled automatically from the frame descriptions.
+
+> Merged on 2026-12-22 from the author's own older plugin ComfyUI-QG-LayoutBox (the node class and geometry were already written in-house). The node id changed from `QGLayoutBox` to `QG_LayoutBox`; for old workflows replace the class name in the workflow JSON with `QG_LayoutBox` or reconnect the node.
+
+### How to Use
+
+| Action | Effect |
+|---|---|
+| Left-drag on empty space | Draw an object box |
+| Right-drag on empty space | Draw a text box (on-image text) |
+| Drag inside a box / drag edges or corners / drag the top knob | Move, resize, rotate (hold Shift to rotate in 5° steps) |
+| Double-click a box / Delete / arrow keys | Open the edit card for description and text / delete / nudge |
+| Toolbar | Grid toggle, clear, ⚙ settings (target model / grid size); the wheel only zooms the board contents |
+| Hover the trash icon at a box's bottom-right | Delete that box |
+
+A newly created node defaults to **430×645**, the same size as **Load Image**, so the two line up when placed side by side (minimum width remains 420).
+
+With a background picture connected, **the board keeps its own fixed shape** (the `width`/`height` ratio scaled to the node width, square by default) instead of turning into a 780×320 strip or a tall column; the picture's **long side fits the board** and is centred with letterboxing, so the node height no longer jumps with the picture's aspect ratio. Boxes, grid, dragging and pixel conversion still use the picture's real size as the logical canvas, so swapping pictures or editing boxes keeps working.
+
+### Inputs and Outputs
+
+| Item | Description |
+|---|---|
+| `background` | Optional background picture; its size decides the canvas size, and preview, boxes and mask all follow |
+| `bboxes` | Optional existing boxes (pixel boxes / prompt elements / JSON text) laid out on the board |
+| `width` / `height` | Canvas size when no background is connected |
+| `layout` | Hidden layout JSON written by the board automatically; no need to edit |
+| `model` | Target model: switches the format of `h3_prompt` |
+| `character_boxes` / `background_desc` / `aesthetics` / `lighting` / `medium` | MOSS / Ideogram extras, filled in the board's ⚙ settings |
+| Output `preview` | Board preview with numbers and text |
+| Output `bboxes` | Pixel boxes on the canvas (double frame, compatible with the official Bounding Box type) |
+| Output `mask` | Mask that is white inside every box, ready for inpainting |
+| Output `h3_prompt` | Full main prompt formatted for the selected model |
 
 ---
 
@@ -837,7 +914,7 @@ The same right-click menu also has a parallel **"Delete (Row / Preset)"** item; 
 ## LoRA Loader
 
 <!-- QG-ORIGIN:BEGIN -->
-> **Source**: Ported (`QG_LoraLoader`) · ComfyUI-AusBoss (MIT) "LoRA Loader 🆎", only class name / category / display name / Chinese text changed
+> **Source**: Original (`QG_LoraLoader`) · based on the approach of ComfyUI-AusBoss (MIT) "LoRA Loader 🆎", code written from scratch
 <!-- QG-ORIGIN:END -->
 
 
@@ -917,6 +994,8 @@ The gear button holds preferences for this node type, stored locally in the brow
 | Long names | end | How to truncate long names; `middle` preserves trailing numbers |
 | Scrub strength on the name | On | Drag left/right on the name to change strength (single click still opens the selector) |
 | Preview thumbnails | On | Show a preview image when hovering the selector |
+
+---
 
 ## Triple Loader (Three-in-One Loader)
 
@@ -1077,7 +1156,7 @@ they don't enter the prompt, don't execute, don't use VRAM, and exist only in th
 ## Workflow Switches (Workflow Toggle)
 
 <!-- QG-ORIGIN:BEGIN -->
-> **Source**: Ported (`QG_WorkflowSwitches`) · ComfyUI-AusBoss (MIT) "Workflow Switches 🆎", only class name / category / display name / Chinese text changed
+> **Source**: Original (`QG_WorkflowSwitches`) · based on the approach of ComfyUI-AusBoss (MIT) "Workflow Switches 🆎", code written from scratch
 <!-- QG-ORIGIN:END -->
 
 
@@ -1161,7 +1240,7 @@ No inputs and no outputs; it is an `OUTPUT_NODE`, and the backend `tick()` only 
 ## Free Memory (Free Up VRAM During Generation)
 
 <!-- QG-ORIGIN:BEGIN -->
-> **Source**: Ported (`QG_FreeMemory`) · ComfyUI-AusBoss (MIT) "Free Memory 🆎", only class name / category / display name / Chinese text changed
+> **Source**: Original (`QG_FreeMemory`) · based on the approach of ComfyUI-AusBoss (MIT) "Free Memory 🆎", code written from scratch
 <!-- QG-ORIGIN:END -->
 
 
@@ -1181,7 +1260,7 @@ Pass any wire through unchanged while unloading models and clearing the VRAM cac
 The console prints a line `[QG-tools] Free Memory: unloaded models, emptied the model cache, ...`,
 telling you which steps actually ran and which were skipped.
 
-> Ported from ComfyUI-AusBoss "Free Memory", MIT, original source retained.
+> Original. Based on the approach of ComfyUI-AusBoss "Free Memory" (MIT), code written from scratch.
 
 ---
 
@@ -1322,7 +1401,7 @@ Connect anything to the `Any` port and see its content right on the node, while 
 | Input (optional) | `Any` | Any type; the slot is automatically labeled with the upstream output type (Image / Model / CLIP…) |
 | Output | `Any` | Input passed through unchanged, same type |
 
-> Ported from the Goohai toolbox (Display Any GH), GPL-3.0; original source preserved.
+> Original. Based on the approach of the Goohai toolbox (Display Any GH, GPL-3.0), code written from scratch.
 
 ---
 
@@ -1348,7 +1427,7 @@ When the condition is true, pass through the "If True" input; when false, pass t
 | Input (optional) | `If True` / `If False` | Values for the two branches; the unselected one is not evaluated |
 | Output | `Output` | Value of the selected branch, same type as the input |
 
-> Ported from Easy-Use (easy ifElse), GPL-3.0; original source preserved.
+> Original. Based on the approach of Easy-Use (easy ifElse, GPL-3.0), code written from scratch.
 
 ---
 
@@ -1450,8 +1529,19 @@ For Loop Start (total=3) → loop body → For Loop End → output
 Index runs 0, 1, 2 for 3 rounds in total
 ```
 
-- Both carried values are handed back from the end to the start each round, so you can process them in the loop body before passing them on.
+- All four carried values are handed back from the end to the start each round, so you can process them in the loop body before passing them on.
 - When the total is 0, the loop body doesn't execute and the initial values are output directly.
+
+**Modes and first/last flags** (enhanced 2026-12-22):
+- **Mode**: `simple` runs N iterations by total (default, no changes for existing workflows); `List` iterates over the "List" input, with the iteration count equal to the list length. Note: connect a node that outputs a **single list value** (e.g. a string); do not connect `CreateList`-style "output-is-list" nodes directly — the kernel expands them into multiple single-item executions, which conflicts with the loop-back.
+- **Is First / Is Last**: let the loop body do first-iteration setup and last-iteration cleanup (both True when N=1).
+- **List Item**: the current item in List mode; None in simple mode.
+
+**Side-effect slots and reliability** (enhanced 2026-12-22):
+- **Terminations** (end node): explicitly connect outputs of nodes that must run every iteration (e.g. Save Image / Preview Image); expansion guarantees each is cloned and executed every round. Leave empty to auto-detect loop-body output nodes (legacy behavior).
+- **Submit-time validation**: unconnected flow, missing start, one-to-many pairing, unresolved total/list upstream now raise clear errors naming the node ID instead of silently skipping.
+- **Show progress** (end node): pushes "Iteration N / total" text progress each round; off by default.
+- **Cache iterations** (start node): reuse unchanged iteration results across submissions to shorten repeated-tuning cycles; off by default (caching does not reduce peak VRAM of a single run).
 
 ---
 
@@ -1582,8 +1672,10 @@ One number, one card: a small "Value" label on the left and a number box on the 
 **drag left/right to change it, single-click to type directly, or use the up/down arrows on the right for step adjustments** (Shift for fine steps),
 the same widget as the LoRA loader's strength field in this pack.
 
-- **Type lives in the title-bar gear** — click the gear to the left of `?` to open "Number Settings" and choose integer or float.
+- **Type and look live in the card's top-right gear** — open "Number Settings" to choose integer or float, and pick **Normal** or **Large** under "Look".
   A full-width dropdown for a binary choice is wasteful and easy to bump, so it's tucked into the gear
+- **Large look** — a 56px tall box with one large centred number and round step buttons on either side, for a setting you change on every run.
+  The look lives only in the node's own properties and travels with the workflow: widget values and the API contract never change, and switching back to Normal restores the usual box
 - **Type decides the output** — integer outputs `INT` (decimals rounded off), float outputs `FLOAT`;
   the output slot is fixed as "Any" (`*`), so both modes can feed a `FLOAT` input (e.g. LoRA strength)
 - **Step follows the type** — integers step by 1 with no decimal point shown; floats step by 0.1 and display two decimals
@@ -1593,7 +1685,7 @@ the same widget as the LoRA loader's strength field in this pack.
 
 | Direction | Name | Description |
 |---|---|---|
-| Input | `Type` | Integer / float, switched in the title-bar gear |
+| Input | `Type` | Integer / float, switched in the card's top-right gear |
 | Input | `Value` | The number itself; drag / click to type / arrow step |
 | Output | `Number` | Type decided by "Type"; can drive multiple downstream nodes |
 
@@ -1756,6 +1848,10 @@ Width 100 only →  long 100, short 100, ratio 0
 
 ## Clear Cache (pass-through + two cleanup switches)
 
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ClearCache`) · based on the approach of a third-party single-file node (user-provided) (unlicensed) "清理缓存-Heihe", code written from scratch
+<!-- QG-ORIGIN:END -->
+
 Passes any wire straight through and, once the current prompt finishes, can clear the execution cache and/or unload models. The two switches are exactly the two buttons at the top of ComfyUI-Manager; underneath they set ComfyUI's native `POST /free` flags:
 
 - **Clear cache** — sets `free_memory`, so the prompt worker calls `e.reset()` to drop the execution/node cache
@@ -1773,7 +1869,7 @@ How it differs from **Free Memory**: that one releases VRAM immediately when the
 ## Seed (one number on its own wire)
 
 <!-- QG-ORIGIN:BEGIN -->
-> **Source**: Ported (`QG_Seed`) · ComfyUI-AusBoss + rgthree-comfy (MIT) "Seed 🆎 / Seed"; only the class name / category / display name / Chinese wording were changed
+> **Source**: Original (`QG_Seed`) · based on the approach of ComfyUI-AusBoss + rgthree-comfy (MIT) "Seed 🆎 / Seed", code written from scratch
 <!-- QG-ORIGIN:END -->
 
 
@@ -1802,28 +1898,32 @@ and at the very bottom "New Seed / Use Last / History".
 | Input | `Seed` | 0 – 18446744073709551615; the three modes decide how it changes after each queue |
 | Output | `Seed` | Value actually used this time, can feed multiple samplers |
 
-> Ported from AusBoss (card appearance) and rgthree-comfy (value and random logic), MIT, original source preserved.
+> Interaction based on AusBoss (card appearance) and rgthree-comfy (value and random logic), MIT; the front-end and back-end code were rewritten from scratch.
 
 ---
 
-## Color Correct (six sliders for full color grading)
+## Color Correct (twelve sliders for full color grading)
 
 <!-- QG-ORIGIN:BEGIN -->
 > **Source**: Original (`QG_ColorCorrect`) · based on the usage of "ColorCorrect" from comfyui-art-venture (MIT); code written from scratch
 <!-- QG-ORIGIN:END -->
 
-Six sliders make one complete color grade, no need to chain a long string of nodes. They act in the order of photographic color grading:
+Twelve sliders make one complete color grade, no need to chain a long string of nodes. They act in the order of photographic color grading:
 
-**Temperature → Lightness → Contrast → Gamma → Saturation → Hue**
+**Temperature → Brightness → Contrast → Zones (Highlights / Shadows / Whites / Blacks) → Gamma → Saturation / Vibrance → Hue → Light Feel**
 
 - **Temperature** — warm/cool. Negative adds blue, positive adds yellow. The three-channel gains are normalized by Rec.709 luma weights,
   so **adjusting it only changes color, not overall brightness**
 - **Hue** — rotates the hue of the whole image, ±180 is a full circle. It goes through HSV and rotates H only, leaving saturation and value untouched,
   so **pure red rotated 120° is pure green**, not a muddy gray
-- **Lightness / Contrast** — lightness is an overall multiplier (−100 all black, +100 doubles brightness);
+- **Brightness / Contrast** — brightness is an overall multiplier (−100 all black, +100 doubles brightness);
   contrast stretches around middle gray 0.5 (−100 turns the whole image to 0.5 gray)
 - **Saturation** — blended by luminance, so **−100 is pure black-and-white with brightness unchanged**, +100 doubles color intensity
-- **Gamma** — affects only midtones, leaving the two ends alone. Better than adjusting lightness directly when you want to lift shadows without blowing out highlights
+- **Gamma** — affects only midtones, leaving the two ends alone. Better than adjusting brightness directly when you want to lift shadows without blowing out highlights
+- **Zones** — highlights / shadows / whites / blacks each apply a soft weight to their own range only: positive highlights pull down the bright areas,
+  positive shadows lift the dark areas, whites touch only the brightest slice, and blacks lift only the darkest slice
+- **Vibrance** — boosts muted colors more than already saturated ones, so skin and skies rarely clip
+- **Light Feel** — a gentle S-curve that adds clarity and depth in one move
 
 Everything is computed in float: no 8-bit round trip, no per-frame PIL conversion, no OpenCV dependency, so gradients don't band and the whole batch is processed at once. Parameters at their defaults skip that step — with gamma at 1.0 and everything else at 0, the output is **byte-for-byte identical** to the input.
 
@@ -1832,7 +1932,8 @@ Everything is computed in float: no 8-bit round trip, no per-frame PIL conversio
 | Direction | Name | Description |
 |---|---|---|
 | Input | `Image` | Whole batch processed at once; alpha channel preserved as-is |
-| Input | `Temperature` / `Hue` / `Lightness` / `Contrast` / `Saturation` / `Gamma` | See above; the six parameters don't interfere with each other and can be combined freely |
+| Input | `Temperature` / `Hue` / `Brightness` / `Contrast` / `Saturation` / `Gamma` | See above; these six are the original parameters |
+| Input | `Vibrance` / `Highlights` / `Shadows` / `Whites` / `Blacks` / `Light Feel` | Added 2026-12-06, all default to 0 — leave them alone for the original grading result |
 | Output | `Image` | Same size and batch count as the input |
 
 ---
@@ -1906,6 +2007,26 @@ The reference **doesn't need to be the same size as the target** — it's statis
 | Output | `Image` | Same size and batch count as the target |
 
 Everything is computed in float: LAB goes sRGB → linear → XYZ → Lab (D65), out-of-gamut colors have their chroma reduced before being clamped back to `[0,1]`, with no 8-bit round trip in between, so gradients don't band. The wavelet uses orthonormal Haar, with forward/inverse round-trip error on the order of `1e-7`.
+
+---
+
+## Color Match (Exact)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ColorMatchExact`)
+<!-- QG-ORIGIN:END -->
+
+- Adds the capability the Color Match family had been missing: when the reference and target are the **same subject, just recolored or relit**, it reproduces the reference colors almost pixel for pixel while the target keeps its texture, edges, and tonal layering
+- Unlike the two Color Match nodes above, which do **global statistical transfer**, this does **local exact fitting** — use it for product recoloring, local grading, or different color versions of one image
+- Three-stage pipeline: **multi-scale optical-flow alignment** (shifts / scales / stretches a slightly offset reference onto the target; local edits are rejected as outliers by a robust affine fit, and alignment is skipped automatically when it fails or does not help) → **per-pixel color fitting** (fits a 3×3 target-to-reference color map over each pixel's neighborhood, yielding a smooth varying transform field) → **feathered mask compositing** (only white areas change, edges are feathered, pixels outside the mask do not enter the statistics)
+- The reference **should ideally be the same subject**; turn off "Align reference" to save time when the two images are already pixel-aligned
+- Accepts a **reference mask** to exclude large background areas / watermarks in the reference so the fit is not pulled off course
+- Strength 0 equals the original, 1 is a full match; all accumulation is float, pure torch, no third-party color library and no ComfyUI private modules
+- Division of labor with Color Calibrator: the calibrator fixes color drift in areas **the edit did not touch**; this one performs a **whole-subject exact recolor** toward a reference
+
+```text
+Target image + reference image (+ mask) → Color Match (Exact) → recolored image
+```
 
 ---
 
@@ -1998,7 +2119,7 @@ Combine multiple images into one grid image, with the result previewed right on 
 | Input | `Uniform Size` / `Drop All-Black Frames` / `Cell Gap` / `Background Color` | Layout options |
 | Output | `Image` | Assembled grid image (also previewed on the node) |
 
-> Ported from ComfyUI_Muye (Image Grid), MIT, original source preserved.
+> Original. Based on the approach of ComfyUI_Muye (Image Grid, MIT), code written from scratch.
 
 ---
 
@@ -2114,7 +2235,7 @@ Paint a mask region a solid color, for visually checking a mask or flattening th
 | Input (optional) | `Custom RGB` | When connected, takes precedence |
 | Output | `Image` | Colorized image |
 
-> Ported from ComfyUI_Muye (Colorize Mask Area), MIT, original source preserved.
+> Original. Based on the approach of ComfyUI_Muye (Colorize Mask Area, MIT), code written from scratch.
 
 ---
 
@@ -2139,7 +2260,7 @@ Join two masks side by side or top and bottom into one.
 | Input | `Uniform Size` / `Concat Direction` | Layout options |
 | Output | `Mask` | Joined mask |
 
-> Ported from ComfyUI_Muye (Mask Concat), MIT, original source preserved.
+> Original. Based on the approach of ComfyUI_Muye (Mask Concat, MIT), code written from scratch.
 
 ---
 
@@ -2225,6 +2346,7 @@ One mask in, one boolean out: is this mask big enough to be worth running? Conne
 > **Not the same as "Exists"**: that one asks "did any value arrive" (any type accepted, a mask whose maximum is below 0.02 counts as empty, an all-zero latent counts as empty) and is used as the condition for "nothing is connected"; this one accepts only masks and asks "is it big enough" (hard cut at 0.5 + adjustable area percentage), used as the condition for "mask too small to be worth running".
 
 ---
+
 ## Mask Refine
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -2257,7 +2379,7 @@ Refine a mask in a **fixed order** — the sequence is hard-coded, no need to as
 | Output | `Mask` | Refined mask |
 | Output | `Inverted Mask` | Inverted, for nodes that process the background |
 
-> Ported from ComfyUI-AusBoss "Mask Refine", MIT, original source preserved.
+> Original. Based on the approach of ComfyUI-AusBoss "Mask Refine" (MIT), code written from scratch.
 
 ---
 
@@ -2371,6 +2493,7 @@ Does not call `_qg_mask_helpers`; self-contained implementation; `binary_dilatio
 | Output | RGBA image / RGB image / Mask | Three outputs, with slot names `rgba` / `rgb` / `mask` |
 
 ---
+
 ## Mask Align
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -2431,7 +2554,7 @@ Crops the region according to the mask bounding box, with context around it, sca
 
 - `Context multiplier` — 1.0 hugs the mask, 1.2 is the default
 - `Paste-back feathering` — feathers only the paste-back edge, leaving the sampling mask untouched; to change the inpaint range use `Mask Grow/Shrink` / `Mask Feather`
-- `Target area` / `Target width & height` — scales the cropped image to the target size; `Size alignment` ensures it is accepted by the sampler
+- `Target area` / `Target width & height` — scales the cropped image to the target size; `Size alignment` ensures it is accepted by the sampler; `Target area` defaults to 1.0 megapixels on a newly added node, while old workflows / API prompts that omit it keep the crop's own size (0 means the original size too)
 - `Expand left / right / top / bottom` — directly grows the canvas; this is its outpainting usage
 - `No overflow` (on by default) — context stops when it hits the image edge, so the model only sees real pixels
 
@@ -2446,6 +2569,7 @@ Three outputs: `Cropped image`, `Sampling mask`, `Stitching data`.
 - `Seam method` — `Classic paste-back` (default, used by existing workflows) / `Blend into image` (more natural for outpainting and diagonal rotations, with the gradient along the image's own edges handled by the original image)
 - `Color matching` — pulls newly generated areas back when they come out too bright, too dark, or too warm; only meaningful with feathering
 - `Edge halo repair` — turn on when a feathered seam leaves a dark or bright ring; requires the optional `pymatting`
+- `Seamless edges` — turn on when the new area comes back a little lighter, darker or a different colour and the seam shows; its colours bend to meet the picture right at the paste edge and its detail stays, classic paste-back only (pure torch solver, no extra package)
 
 Pixels untouched by stitching are **bit-for-bit identical to the original image**, with no resampling. The `Blend mask` marks the changed area and can be fed to color matching or composite nodes.
 
@@ -2481,7 +2605,7 @@ Up to three "find → replace" pairs, letting you set up a whole cleanup chain a
 | Input (optional) | `Find 1` / `Replace 1` … `Find 3` / `Replace 3` | Three replacement rules |
 | Output | `String` | The replaced text |
 
-> Ported from Comfyroll Studio (`CR Text Replace`), MIT, original source retained.
+> Original. Based on the approach of Comfyroll Studio (`CR Text Replace`, MIT), code written from scratch.
 
 > **Automatic migration of old workflows**: in v0.9.3 and earlier this node was ported from elsewhere; `Text` was a
 > text box typed directly into the node, with an extra "Text List" slot. Now `Text` can only be connected from upstream; when opening an old save, the mode is reset automatically,
@@ -2513,7 +2637,7 @@ Splits text by a delimiter; the default delimiter is `<think>` — exactly cutti
 | Input (optional) | `External text list` | Input in `External list` mode |
 | Output | `All segments` / `Single split` / `Specified segment` | The first two are lists, the third is a single string |
 
-> Ported from ComfyUI_Muye (Text Split by Delimiter), MIT, original source retained.
+> Original. Based on the approach of ComfyUI_Muye (Text Split by Delimiter, MIT), code written from scratch.
 
 ---
 
@@ -2562,7 +2686,7 @@ Write a fixed piece of text on the node and feed it directly downstream as a STR
 | Input | `Delimiter` | What is inserted between segments, copied verbatim |
 | Output | `String` | The concatenated whole |
 
-> Ported from Comfyroll Studio (`CR_TextConcatenate`), MIT, original source retained.
+> Original. Based on the approach of Comfyroll Studio (`CR_TextConcatenate`, MIT), code written from scratch.
 
 ---
 
@@ -2627,7 +2751,7 @@ Pick a ratio and the node directly gives you an empty Latent plus the actual wid
 | Input (optional) | `Megapixels` | 0 = unused; non-zero determines size by this area |
 | Output | `Latent` / `Width` / `Height` / `Frame count` | Empty latent tensor + the values actually used |
 
-> Ported from ComfyUI_Muye (Size Selector), MIT, original source retained.
+> Original. Based on the approach of ComfyUI_Muye (Size Selector, MIT), code written from scratch.
 
 ---
 
@@ -2666,6 +2790,25 @@ pick a ratio, give megapixels, and get an empty Latent directly, with the comput
 | Input (advanced) | `Alignment multiple` (`multiple`) | Width and height are rounded to this multiple, default 8 |
 | Input (optional) | `Resolution preview` (`preview`) | Preview widget, reads the three widgets above, not part of submission |
 | Output | `Latent` / `Width` / `Height` | Empty latent tensor + final pixel width and height |
+
+---
+
+## Resize Image / Mask (10 scaling modes)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ResizeImageMask`)
+<!-- QG-ORIGIN:END -->
+
+- A from-scratch equivalent of ComfyUI's built-in "Resize Image/Mask" node — a drop-in replacement for existing wires
+- Ten modes: exact width & height, scale by factor, longest side, shortest side, width only, height only, total pixels, match another input's size, scale + crop, scale + stretch
+- **Image in, image out; mask in, mask out**: the output type follows the input type automatically
+- When sizes differ, choose stretch or center-crop (preserving aspect ratio); interpolation: area / lanczos / bicubic / bilinear / nearest-exact
+- Resampling calls the exact same underlying function as the built-in node, so results are pixel-identical; dropdown values reuse the built-in English strings, keeping saved workflows / API compatible
+- Division of labor with Image Scale: that one uses a different parameter system (long / short side, fill color, etc.); this one is a drop-in equivalent of the built-in node, operated the built-in way
+
+```text
+image or mask → Resize Image / Mask (pick a scaling mode) → resized image or mask
+```
 
 ---
 
@@ -2804,9 +2947,15 @@ Image → [Kandinsky SR2 Upscale] → Image
          Model / VAE / Scale Factor / Creativity
 ```
 
-- **Scale factor**: 1x native enhancement without changing size; 2x/4x in a single pass; 8x/16x in two cascaded stages (second stage locked to creativity 1, long edge capped at 12288)
-- **Creativity**: 0–8; 0 is the most faithful, 4 is balanced, 8 adds the most detail and may invent some
-- **Model**: int8_convrot, official BF16 or packed v2 weights under `models/diffusion_models`; filenames must contain `kandinsky`, `imagesr` or `image_sr`
+- **Scale factor**: 1x native enhancement without changing size; 2x/4x in a single pass; 8x/16x in two cascaded stages (long edge capped at 12288)
+- **Creativity**: 0–8; 0 is the most faithful, 4 is balanced, 8 adds the most detail and may invent some (applies to the first cascade stage only)
+- **Refine creativity**: 8x/16x second stage only, 0–4, default 1 (faithful). Higher values add more detail to the second pass but may introduce fake detail.
+- **Tile batch**: tiles sent through the model at once. Default 1; set 0 to auto-estimate from free VRAM (1–8, falls back to 1 on low VRAM); retries tile-by-tile if VRAM runs out.
+- **Sharpen strength / sigma**: 1x only. 1x enhancement can smooth away some of the source's high frequencies; these control how strongly the source detail is re-injected and the Gaussian radius used to split it. Strength defaults to 1.0 (current behavior), sigma to 1.5; set strength to 0 to disable. No effect at 2x/4x/8x/16x.
+- **Color align**: 1x only, to suppress overall color cast. `off` (default) keeps the model's colors; `mean-std` matches the enhanced image's per-channel mean/std to the source; `lab` transfers only the source's low-frequency chroma while luminance stays with the model. No effect at 2x/4x/8x/16x.
+- **Multi-GPU**: experimental, off by default. When enabled with two or more GPUs, DiT tiles are split across them alternately; it automatically falls back to a single GPU with a log note if fewer than two GPUs are available or an error occurs.
+- **Timestep override**: `auto` (default) picks the timestep from the creativity ladder; enter a baked value (e.g. `0.18`) to specify it directly and bypass the ladder. Values outside the baked table are rejected. At 8x/16x a numeric override applies only to the first cascade stage.
+- **Model**: int8_convrot, official BF16 or packed v2 weights under `models/diffusion_models`; filenames must contain `kandinsky`, `imagesr` or `image_sr`. First-generation weights (19-row baked table) support 2x/4x only; selecting 1x gives a clear hint to switch weights.
 - **VAE**: FLUX.1 `ae.safetensors` under `models/vae`
 - Weights are cached by path and precision, so the same model is read only once; no extra pip package is required
 
@@ -2830,6 +2979,7 @@ Image + Mask → [Kandinsky SR2 Masked Dual] → Image
 - **Base creativity**: creativity outside the mask; higher values add more detail
 - **Protect creativity**: creativity inside the mask; lower values stay closer to the source
 - **Feather**: transition radius at the mask boundary, avoiding a visible seam between the two results
+- **Timestep override**: `auto` (default) picks each region's timestep from its own creativity ladder; a baked value makes both regions share that single timestep
 - Other inputs (model, precision, VAE, scale factor, overlap, tile batch) behave the same as in Kandinsky SR2 Upscale
 
 ---
@@ -3011,7 +3161,7 @@ Anything goes — image, mask, or Latent; the node returns three integers: `Widt
 > with width / height / frame count all identical. For 5D video latents the **time dimension is not guessed** (there is no standard dimension order);
 > only batch is reported.
 
-> Ported from rgthree-comfy (`Image or Latent Size`), MIT, original source retained.
+> Original. Based on the approach of rgthree-comfy (`Image or Latent Size`, MIT), code written from scratch.
 
 ---
 
@@ -3049,10 +3199,12 @@ Given a ratio and a sizing method, compute width and height. **It does not produ
 >
 > The algorithm is aligned item by item with Goohaitools' "Ratio Resolution", with identical results on both sides for the same parameters (1248 comparison groups).
 
+---
+
 ## Image Compare
 
 <!-- QG-ORIGIN:BEGIN -->
-> **Source**: Ported (`QG_ImageCompare`) · from "Image Compare A/B 🆎" by ComfyUI-AusBoss (MIT), with only the class name / category / display name / Chinese text changed
+> **Source**: Original (`QG_ImageCompare`) · based on the approach of ComfyUI-AusBoss (MIT) "Image Compare A/B 🆎", code written from scratch (including Diff view, the erase Diff overlay, multi-pair stepping and the right-click result side)
 <!-- QG-ORIGIN:END -->
 
 
@@ -3060,18 +3212,22 @@ View two versions (before / after) of an image side by side, without toggling no
 
 - **Slide** — move the pointer over the image and a vertical line follows: A is revealed on the left, B on the right. Two small A / B labels sit on either side of the line
 - **A only / B only** — click `A` or `B` on the switch bar below and the panel locks to that image
+- **Diff** — lights up only what changed: B is dimmed to gray and changed pixels glow teal in proportion to the change; the caption reports the changed share. Different sizes are fitted to A first
 - **Erase** — one image is layered over the other, and the brush erases a patch of the top one to reveal the one underneath.
   The tool row lets you change brush width, softness, and which image is on top; `Undo` / `Clear` manage the strokes:
   - Keyboard: `[` `]` change brush width, `Shift` + `[` `]` change softness, `E` erases, `B` paints back,
     `Ctrl+Z` undoes, `Esc` cancels the stroke in progress
   - Mouse: hold `Ctrl` or the right mouse button to do the inverse of the current tool; `Alt` + right-drag adjusts the brush directly
+  - **Diff switch** — what still differs from the other picture glows teal. Paint over a glowing spot to take the other picture there, and the glow goes. The glow is on screen only: Save and Copy never include it
   - **Save** — writes the blended image at its original size into ComfyUI's output directory (not an upscaled preview).
     Checking `PSD` also saves a two-layer PSD (with the strokes as the layer mask of the top layer) and a mask PNG
   - **Copy** — goes straight to the clipboard, paste into an editor or chat window (only for pages opened via localhost / https)
 - **Stay on result** — when the pointer leaves the image, it returns to the "result" image. Which side counts as the result is decided by the wiring:
   B is by default the one edited from A; if B in turn feeds the source of "the image that made A", then A is treated as the result instead.
   This can be turned off in settings (`QG-tools › Image Compare › Stay on result`); when off, it snaps to whichever whole image is nearest
-- **Pass-through verbatim** — the output is the entire batch of input A, so the node can be inserted in the middle of a flow and downstream continues as normal
+- **Right-click the result side** — choose whether the panel rests on A or B when the pointer leaves; the choice is saved with the workflow. Older workflows stay inferred from the wiring and are not rewritten
+- **Multiple pairs** — wire a picture list to the node and one run brings several pairs; `‹ 2 / 5 ›` appears beside the caption and A / B step together. Erase saves the pair currently on screen
+- **Pass-through verbatim** — both outputs are the entire batches of input A and B, so the node can be inserted in the middle of a flow and downstream continues as normal
 
 ### Inputs / Outputs
 
@@ -3079,9 +3235,9 @@ View two versions (before / after) of an image side by side, without toggling no
 |---|---|---|
 | Input | `Image A` / `Image B` | Two IMAGE inputs, each using its first frame for the preview |
 | Optional input | `Filename` | Connect a wire to name the saved file (e.g. the source image's filename); directory and extension are stripped. If unconnected, the name typed in the erase row is used |
-| Output | `Image` | Input A sent through verbatim |
+| Output | `Image A` / `Image B` | Both whole batches sent through verbatim, so downstream nodes keep working |
 
-> Ported from ComfyUI-AusBoss (Image Compare A/B), MIT, original source retained.
+> Written from scratch in this project; the approach is based on ComfyUI-AusBoss (Image Compare A/B, MIT).
 > Strokes are stored as **strokes** rather than a bitmap, so saving redraws them at the original image size regardless of the panel's display size;
 > when the image is changed (and its size differs), old strokes are discarded automatically.
 
@@ -3120,6 +3276,7 @@ So here the quality knob is placed at **the step that actually encodes**:
 - **Previews work in custom directories too** — ComfyUI's `/view` only serves `output`, so a thumbnail with the long side at most
   1600 is saved separately to `temp` for the node to display, without saving another full image just for the preview
 - **Never skipped by caching** — the save node really writes to disk every time; it won't skip saving because "the input hasn't changed"
+- **A passthrough output on the right** — the incoming image batch leaves unchanged, without re-encoding, so the node can sit in the middle of a chain and keep sending images downstream while saving a copy
 
 | Direction | Name | Description |
 |---|---|---|
@@ -3130,7 +3287,7 @@ So here the quality knob is placed at **the step that actually encodes**:
 | Input | `Transparency handling` | Composite onto white / composite onto black / keep transparency |
 | Input | `Filename prefix` | Prefix + date/time and sequence-number templates |
 | Input (optional) | `Save path` | Target directory; empty = `output` |
-| Output | — | No output slot (terminal node) |
+| Output | `Image` | The incoming image batch, passed straight through unchanged (no re-encoding) |
 
 > Original. Only borrowed the conclusion from similar nodes that "the quality knob belongs at the encoding step"; no code was ported.
 
@@ -3344,6 +3501,11 @@ All QG nodes share one color-theme extension:
 
 - New nodes are colored automatically according to the current theme, and the title bar has a `?` badge (click for the description).
 - Right-click any QG node → **QG color theme** to change just that node, or switch the whole theme.
+- To use the same theme on **non-QG nodes**, turn on **"QG color on all nodes"** in
+  Settings → QG-tools → Appearance (off by default). New non-QG nodes are then colored automatically,
+  they follow theme changes, and every node gets the **QG color theme** menu (its last item becomes
+  "Recolor every node"). Nodes with colors of their own keep them; turning the switch off returns
+  non-QG nodes that were still following the theme to the default look.
 - Nodes whose colors were manually chosen **are not overwritten automatically** — to unify them, click the last item in the color-theme submenu,
   "Refresh all QG nodes with the current theme" (choosing `Theme default` clears the color).
 - 15 built-in themes: QG-tools, Graphite, Slate Gray, Cyan-Green, Moss Green, Plum Purple, Rust, Navy Blue,
@@ -3357,6 +3519,34 @@ All QG nodes share one color-theme extension:
   controlling those alignment lines during drag/zoom, independently of panel highlights.
 - "QG custom node color" takes effect only when "QG node color theme" is set to "Custom"; it controls the title bar color of the node shell
   (the body color is derived by darkening automatically).
+
+---
+
+## Canvas alignment and arrangement
+
+Once this pack is installed, the canvas gains a few drag helpers. All of them are **toggles in Settings** — they take no node and do not enter the workflow:
+
+- **Alignment guides while dragging**: dragging or resizing a node / group shows alignment guides and snaps automatically; hold `Shift` while dragging to temporarily disable. The line color follows the guide color in the appearance settings.
+- **Arrange selection**: with two or more nodes selected, arrange buttons appear above the selection (align / same size / distribute); the canvas right-click menu has the matching entries too.
+- **Resize together**: with two or more nodes selected, dragging the edge or corner of one resizes the others in sync — nodes in the same column share the width, those in the same row share the height, and a grid shares both. Each node keeps its own minimum size.
+  This can be turned off in the setting `QG-tools → Canvas → Resize together`.
+
+These helpers coexist with similar canvas plugins; if you have two alignment plugins installed and get duplicate snapping, just turn one of them off.
+Implementation details: [Implementation notes · canvas resize together](docs/implementation-notes.md#画布选中节点联动缩放).
+
+### Check layout
+
+Right-click an empty spot on the canvas → **QG Check layout** (or search `QG Check layout` in the command palette) to open a read-only check panel:
+
+- Lists nine things that make a workflow hard to read: **overlapping nodes** (title bars count), **crossing groups**
+  (a group inside another group is fine), **too little room under a preview / save node** (it grows after a run and may
+  cover what is below), **a wire hidden behind a node**, **a wire running backwards**, **no groups**, **nodes outside
+  every group**, **the canvas zoomed out too far** (below 0.60 text stops drawing), and **no filled-in Workflow Note**.
+  Both the top level and every subgraph are checked.
+- **Click an entry to jump to it**: it selects the nodes / groups and moves the view there (keeping clear of the panel);
+  nothing is moved or edited.
+- Click **↻ in the header** to check again after a change; press `Esc` or `✕` to close; switching workflows closes it.
+- Panel text follows the interface language; it coexists with AusBoss's check, each with its own right-click entry.
 
 ---
 
@@ -3384,6 +3574,8 @@ For how the language pack is layered on, why dropdowns store English values, and
 > `from-preset` (lowercase + hyphens). Both forms refer to the same thing, and Chinese values in old workflows
 > are migrated automatically, with no manual edit needed.
 
+---
+
 ## Searching in English and Chinese
 
 Node titles follow the interface language (`Add Watermark` in English, `添加水印` in the Chinese interface),
@@ -3407,6 +3599,8 @@ When searching a hypernym like `image`, this pack's image-related nodes are prom
 "QG Text" and "QG Text Split" in the top two slots (the search box only takes the first 64 results, so if they aren't promoted they won't be found).
 For where the alias file lives, how to add terms, and why at most 2 are promoted, see
 [Implementation Notes · English/Chinese search](docs/implementation-notes.md#中英文搜索别名与排序机制).
+
+---
 
 ## Activation and troubleshooting
 
@@ -3443,14 +3637,27 @@ For where the alias file lives, how to add terms, and why at most 2 are promoted
 
    Also, holding Shift while dragging temporarily disables guide snapping.
 
+---
+<!-- QG-ORIGINS-LINK:START -->
+## Node Origins (Original / Ported)
+
+106 nodes = **106 original** (of which 61 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **0 ported**.
+
+Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin.
+
+See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 106 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+<!-- QG-ORIGINS-LINK:END -->
+
+---
+
 ## License
 
 This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) for the full text.
 
 Node extraction sources:
 
-Of the 104 nodes, **6 are ported** (renamed + translated + a few upstream bug fixes) and **98 are original** — of those, 65
-were inspired by others' ideas but rewritten from scratch, 23 come from the author's own older plugins, and 10 were written from zero.
+Of the 107 nodes, **0 are ported** and **107 are original** — of those, 61
+were inspired by others' ideas but rewritten from scratch, 24 come from the author's own older plugins, and 22 were written from zero.
 The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
 referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names
 and copy, counts as ported.
@@ -3460,15 +3667,20 @@ For a **standalone distributable** third-party notice (upstream authors / licens
 
 | Source | License | Nodes contributed |
 |---|---|---|
-| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | LoRA Loader, Image Crop + Rotate + Pad, Workflow Toggle, Run Timer, Image Compare (slide / A / B / erase + save blended image), Seed (card UI); the Workflow Note was written from scratch based on the approach of a similar node |
+| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | Image Crop + Rotate + Pad, Run Timer; the Workflow Note was written from scratch based on the approach of a similar node |
 | [ComfyUI-Muye-nodes](https://github.com/muyexiuluo/ComfyUI-Muye-nodes) | MIT | Text, Grid Image Concat, Mask Colorize, Mask Concat, Text Split, Size Selector (the former "Image Watermark / Text Overlay on Image" two nodes were removed and merged into Add Watermark) |
 | [ComfyUI_Comfyroll_CustomNodes](https://github.com/Suzie1/ComfyUI_Comfyroll_CustomNodes) | MIT | Text Replace, Text Concat |
-| [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) | MIT | Image Scale, Image or Latent Size, Seed (value logic) |
+| [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) | MIT | Image Scale, Image or Latent Size |
 | Goohai Toolbox (Goohaitools-comfyui) | GPL-3.0 | Any Switch, Show Any, Route Block |
 | [ComfyUI-Easy-Use](https://github.com/yolain/ComfyUI-Easy-Use) | GPL-3.0 | If/Else check (the unselected branch is lazily executed) |
 | [ComfyUI-Crystools](https://github.com/crystian/ComfyUI-Crystools) | GPL-3.0 | String Switch (**idea only, counts as original**: code and copy fully rewritten) |
 | [comfyui-art-venture](https://github.com/kaibioinfo/comfyui-art-venture) | MIT | Color Correction (**only the six-slider parameter split borrowed, counts as original**: rewritten in pure torch) |
-| Author's own older plugins (ComfyUI-MD-Reader / ComfyUI-TripleLoader / ComfyUI-EmptyLatentResolution) | This project | Load Document, Model Loader, Empty Latent Resolution (**originally written in-house, counts as original**) |
+| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | Image Compare (**only the A/B compare approach borrowed, code written from scratch, counts as original**: backend and front-end panel fully rewritten) |
+| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | Free Memory (**only the four-step release approach borrowed, code written from scratch, counts as original**: rewritten as a release plan plus per-step functions with fail-soft handling) |
+| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | Workflow Switches (**only the usage borrowed, code written from scratch, counts as original**: front end, back end and data layer fully rewritten) |
+| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) | MIT | LoRA Loader (**only the usage borrowed, code written from scratch, counts as original**: front end, back end, data layer and panel fully rewritten) |
+| [ComfyUI-AusBoss](https://github.com/ausboss/ComfyUI-AusBoss) + [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) | MIT | Seed (**only the card UI and value/random approach borrowed, code written from scratch, counts as original**: front end and back end fully rewritten) |
+| Author's own older plugins (ComfyUI-MD-Reader / ComfyUI-TripleLoader / ComfyUI-EmptyLatentResolution / ComfyUI-QG-LayoutBox) | This project | Load Document, Model Loader, Empty Latent Resolution, Layout Box (**originally written in-house, counts as original**) |
 | Original (no upstream code) | This project | Boolean Toggle, Number, Number Slider, Math, Existence Check, Color Match, Export Image |
 
 Full original license texts for MIT sources are kept in [`licenses/`](licenses/); GPL-3.0 sources share this project's license,

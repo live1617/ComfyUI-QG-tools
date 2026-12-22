@@ -1,22 +1,17 @@
-// 「图像对比」橡皮擦模式的纯逻辑：这里不碰 DOM，画布和按钮在
-// compare_erase_stage.mjs 里，所以这一份能单独测。
+// 图像对比 · 橡皮擦模式的纯逻辑（QG-tools 自写实现）：这里不碰 DOM，画布和
+// 按钮在 compare_erase_stage.mjs，所以这一份能单独 import 来测。
 //
-// 橡皮擦模式下，一张图压在另一张上面，画笔把上面那张擦掉一块。存下来的是
-// **笔画**，不是画好的位图：面板用它们画预览，服务端用同一批笔画按原图尺寸
-// 拼出要保存的混合图（nodes/_qg_compare_helpers.py 里是同一套数字）。
+// 存的是笔画，不是位图：面板用笔画画预览，服务端用同一批笔画按原图尺寸拼出
+// 要保存的混合图（nodes/_qg_compare_helpers.py 是同一套数字）。
+// 一笔 = { o: 1 擦掉/0 画回, d: 笔宽(图上像素), s: 软度(0~100), p: [x0,y0,...] }。
 //
-// 一笔是 { o, d, s, p }：o 为 1 擦掉上面那张、0 画回来；d 是笔宽（图上像素）；
-// s 是软度（百分数）；p 是路径，x0, y0, x1, y1 ...（图上像素）。
-//
-// 移植自 ComfyUI-AusBoss（MIT，js/shared/compare_erase.mjs）；
-// thinStroke / extendStroke 从上游 touch_math.mjs 里摘出来内联在此，免得为两个
-// 函数拖进上千行。
-// 后端对应文件：nodes/_qg_compare_helpers.py（两边数字必须一致）。
+// fitRect / toPicture / CHECKER 这几个几何与显示常量也被别的节点（遮罩编辑器）
+// 复用，所以保留在这里导出。
 
-import { BRUSH_SOFT_DEFAULT, clampBrushSize, clampSoft, steppedBrushSize } from "./brush.mjs?v=202612211205";
-import { zhPair } from "./zh.mjs?v=202612211205";
+import { BRUSH_SOFT_DEFAULT, clampBrushSize, clampSoft, steppedBrushSize } from "./brush.mjs?v=202612221745";
+import { zhPair } from "./zh.mjs?v=202612221745";
 
-// 画笔本身就是全包共用那一支（brush.mjs）。
+// 画笔本身就是全包共用那一支。
 export {
   ADJUST_DEAD_ZONE,
   ADJUST_TURN,
@@ -28,27 +23,25 @@ export {
   moveAdjust,
   startAdjust,
   steppedSoft,
-} from "./brush.mjs?v=202612211205";
+} from "./brush.mjs?v=202612221745";
 
 export const ERASE_SIZE = [2, 2000];
 export const ERASE_MAX_STROKES = 400;
 export const ERASE_MAX_STROKE_POINTS = 600;
 export const ERASE_MAX_POINTS = 40000;
-// 按住鼠标时路径可以跑出画面，但不能跑得太远。
 export const ERASE_OUTSIDE = 4096;
 export const ERASE_SOFT_DEFAULT = BRUSH_SOFT_DEFAULT;
-// 面板画预览用的遮罩，长边最多这么大。保存的混合图和它无关：服务端会按原图
-// 尺寸重画这些笔画。
+// 面板预览用的遮罩，长边最多这么大；保存的混合图与它无关（服务端按原尺寸重画）。
 export const PREVIEW_SIDE = 2048;
 
-const STROKE_MAX_POINTS = 20000;
+const HARD_POINT_LIMIT = 20000;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 export function clampSize(value) {
   return clampBrushSize(value, ERASE_SIZE);
 }
 
-// 一张图打开时笔多大：大约长边的二十四分之一。
+// 一张图打开时笔多大：约长边的二十四分之一。
 export function defaultBrushSize(width, height) {
   const side = Math.max(Number(width) || 0, Number(height) || 0);
   return side > 0 ? clampSize(Math.round(side / 24) * 2) : 64;
@@ -58,16 +51,15 @@ export function normalizeTop(value) {
   return value === "B" ? "B" : "A";
 }
 
-// 存下来的一笔，校验一遍。不是笔画的东西一律 null：工作流里存的是别人写的
-// 文本，什么都可能有。
+// 校验存下来的一笔；不是笔画的东西一律 null（工作流存的是别人写的文本）。
 export function cleanStroke(raw, width, height) {
   const path = raw?.p;
   if (!Array.isArray(path) || path.length < 2 || path.length % 2) return null;
   if (path.length / 2 > ERASE_MAX_STROKE_POINTS) return null;
   const points = [];
-  for (let index = 0; index < path.length; index += 2) {
-    const x = Number(path[index]);
-    const y = Number(path[index + 1]);
+  for (let i = 0; i < path.length; i += 2) {
+    const x = Number(path[i]);
+    const y = Number(path[i + 1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
     points.push(
       clamp(Math.round(x), -ERASE_OUTSIDE, width + ERASE_OUTSIDE),
@@ -87,8 +79,7 @@ export function strokeFits(strokes, stroke) {
   return pointCount(strokes) + stroke.p.length / 2 <= ERASE_MAX_POINTS;
 }
 
-// 节点随工作流一起存下的笔迹：笔画，外加它们画在哪张尺寸的图上。画在别的
-// 尺寸上的笔迹直接丢掉——那些位置已经没有意义了。
+// 节点随工作流存下的笔迹：笔画 + 它们画在多大尺寸的图上。尺寸不同就丢掉。
 export function readPaint(raw, width, height) {
   const empty = { w: width, h: height, strokes: [] };
   if (!raw || raw.w !== width || raw.h !== height || !Array.isArray(raw.strokes)) return empty;
@@ -108,9 +99,9 @@ function distanceToSegment(point, from, to) {
   return Math.hypot(point[0] - (from[0] + dx * along), point[1] - (from[1] + dy * along));
 }
 
-// 把离「前后两点之间那条线」不到 `tolerance` 的点丢掉（常见的折线简化），
-// 如果还超过 `limit` 就均匀地再稀一遍。两头永远留着。
-export function thinStroke(points, tolerance, limit = STROKE_MAX_POINTS) {
+// 丢掉离「前后两点连线」不到 tolerance 的点（折线简化）；还超 limit 就再均匀稀一遍。
+// 两端永远留着。
+export function thinStroke(points, tolerance, limit = HARD_POINT_LIMIT) {
   if (points.length <= 2) return points.map((pair) => [pair[0], pair[1]]);
   const keep = new Uint8Array(points.length);
   keep[0] = 1;
@@ -120,25 +111,24 @@ export function thinStroke(points, tolerance, limit = STROKE_MAX_POINTS) {
     const [from, to] = spans.pop();
     let worst = 0;
     let at = -1;
-    for (let index = from + 1; index < to; index += 1) {
-      const distance = distanceToSegment(points[index], points[from], points[to]);
-      if (distance > worst) { worst = distance; at = index; }
+    for (let i = from + 1; i < to; i += 1) {
+      const distance = distanceToSegment(points[i], points[from], points[to]);
+      if (distance > worst) { worst = distance; at = i; }
     }
     if (at >= 0 && worst > tolerance) {
       keep[at] = 1;
       spans.push([from, at], [at, to]);
     }
   }
-  let kept = points.filter((_, index) => keep[index]);
+  let kept = points.filter((_, i) => keep[i]);
   if (kept.length > limit) {
     const step = (kept.length - 1) / (limit - 1);
-    kept = Array.from({ length: limit }, (_, index) => kept[Math.round(index * step)]);
+    kept = Array.from({ length: limit }, (_, i) => kept[Math.round(i * step)]);
   }
   return kept.map((pair) => [pair[0], pair[1]]);
 }
 
-// 指针移动时往笔画里加点：离上一个点不到 `gap` 就不加（宽笔不需要那么密）。
-// 加了返回 true。
+// 指针移动时往笔画里加点：离上一点不到 gap 就不加（宽笔不需要那么密）。
 export function extendStroke(points, x, y, gap) {
   const last = points[points.length - 1];
   if (last) {
@@ -150,15 +140,14 @@ export function extendStroke(points, x, y, gap) {
   return true;
 }
 
-// 指针留下的点收成一笔，坐标是图上像素。加不出线的点会丢掉，笔越粗丢得越多
-// ——细笔看得出来的抖动，粗笔本来就盖住了。
+// 指针留下的点收成一笔，坐标是图上像素。
 export function makeStroke(points, { erase = true, size, soft }, width, height) {
   const d = clampSize(size);
   const thinned = thinStroke(points, Math.max(0.75, d / 40), ERASE_MAX_STROKE_POINTS);
   return cleanStroke({ o: erase ? 1 : 0, d, s: clampSoft(soft), p: thinned.flat() }, width, height);
 }
 
-// 一张图整个居中放进一个盒子时占哪块地方。
+// 一张图居中放进一个盒子时占哪块地方。
 export function fitRect(boxWidth, boxHeight, width, height) {
   if (!(boxWidth > 0) || !(boxHeight > 0) || !(width > 0) || !(height > 0)) {
     return { left: 0, top: 0, width: 0, height: 0, scale: 0 };
@@ -169,10 +158,10 @@ export function fitRect(boxWidth, boxHeight, width, height) {
   return { left: (boxWidth - fitWidth) / 2, top: (boxHeight - fitHeight) / 2, width: fitWidth, height: fitHeight, scale };
 }
 
-// 带透明部分的图铺在棋盘格上看，跟编辑软件一样：格子的边长（CSS 像素）和两种颜色。
+// 透明图铺在棋盘格上看，跟编辑软件一样。
 export const CHECKER = { side: 8, light: "#4d4d4d", dark: "#383838" };
 
-// 盒子里的一个位置，换成图上的位置（图上像素）。
+// 盒子里的一个位置换成图上的位置（图上像素）。
 export function toPicture(fit, x, y) {
   if (!(fit?.scale > 0)) return null;
   return [(x - fit.left) / fit.scale, (y - fit.top) / fit.scale];
@@ -189,18 +178,13 @@ export function steppedSize(size, up) {
   return steppedBrushSize(size, up, ERASE_SIZE);
 }
 
-// 没给名字时保存的文件叫这个，以及名字最长多少（后端
-// nodes/_qg_compare_helpers.py 里是同样两个）。
+// 默认文件名和长度上限（后端 nodes/_qg_compare_helpers.py 是同样两个）。
 export const SAVE_NAME = "compare";
 export const SAVE_NAME_MAX = 80;
 
-// 名字框里能打进去的东西：字母、数字、空格、点、横线、下划线留着，别的都不
-// 进，所以目录永远不可能混进名字里。服务端按同样的规矩再查一遍，不合格就拒。
-//
-// 🔴 开头必须是字母 / 数字 / 下划线：后端 clean_save_name 的规则是
-// `[\w][\w .\-]*`，开头的横线它一律拒。这里原来只去掉开头的空格和点，
-// 于是「-abc」在名字框和提示行里显示成 -abc_00001.png、看着完全正常，
-// 点保存却 400 说名字不合法 —— 而用户打的全是允许的字符。
+// 名字框里能打进去的字符：只留字母数字空格点横线和下划线，目录永远混不进来。
+// 开头必须是字母/数字/下划线 —— 后端 clean_save_name 的规则是 [\w][\w .\-]*，
+// 开头的横线它一律拒。这里提前把开头那些非法字符去掉，免得界面看着正常、点保存却 400。
 export function typedName(text) {
   return String(text ?? "")
     .replace(/[^\p{L}\p{N}_ .\-]/gu, "")
@@ -209,7 +193,7 @@ export function typedName(text) {
     .slice(0, SAVE_NAME_MAX);
 }
 
-// 文件最后会叫什么，给指针下面那行提示用。
+// 文件最后叫什么，给指针下面那行提示用。
 export function nameHint(name, layers) {
   const base = typedName(name).trim().replace(/[ .]+$/, "") || SAVE_NAME;
   return layers
@@ -220,8 +204,7 @@ export function nameHint(name, layers) {
     : `${base}_00001.png`;
 }
 
-// 点保存时发出去的东西：这轮运行那两张图的键（从不指名要读文件），加上给新
-// 文件打的名字。
+// 点保存时发出去的东西：这轮运行那两张图的键（从不指名文件）+ 新文件名。
 export function saveRequest({ pair, top, strokes, layers, name }) {
   return {
     pair: typeof pair === "string" ? pair : "",
@@ -232,9 +215,11 @@ export function saveRequest({ pair, top, strokes, layers, name }) {
   };
 }
 
-// 保存完了面板上说的那句。
+// 保存完面板上说的那句。
 export function savedMessage(files) {
-  const names = (files ?? []).map((file) => (file?.subfolder ? `${file.subfolder}/${file.filename}` : file?.filename)).filter(Boolean);
+  const names = (files ?? [])
+    .map((file) => (file?.subfolder ? `${file.subfolder}/${file.filename}` : file?.filename))
+    .filter(Boolean);
   if (!names.length) return zhPair("Saved.", "已保存。");
   return names.length > 1
     ? zhPair(
@@ -244,8 +229,7 @@ export function savedMessage(files) {
     : zhPair(`Saved ${names[0]} in the output folder.`, `已保存 ${names[0]}，在 output 目录里。`);
 }
 
-// 保存出来的文件，做成图下面那排小链接，这样在另一台机器上做的混合图也能从
-// 节点上下载。
+// 保存出来的文件做成图下面那排小链接，另一台机器上做的图也能从节点下载。
 export function savedLinks(files) {
   return (files ?? []).filter((file) => file?.filename).map((file) => {
     const name = String(file.filename).toLowerCase();

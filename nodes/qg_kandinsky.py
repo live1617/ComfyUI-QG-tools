@@ -14,6 +14,7 @@ from comfy_api.latest import io
 
 from .qg_kandinsky_sr2 import checkpoint, engine
 from .qg_kandinsky_sr2.constants import COMPUTE_DTYPE_CHOICES, DECODE_MODES
+from .qg_kandinsky_sr2.engine import COLOR_ALIGN_MODES
 
 
 def _candidate_models() -> list[str]:
@@ -128,13 +129,25 @@ class QGKandinskyUpscale(io.ComfyNode):
                                tooltip="1x native; 2x/4x single pass; 8x/16x two-stage cascade (long edge capped at 12288)."),
                 io.Int.Input("creativity", default=4, min=0, max=8, step=1, socketless=True,
                              tooltip="0 most faithful, 4 balanced, 8 most detailed (may hallucinate)."),
+                io.Int.Input("refine_creativity", default=1, min=0, max=4, step=1, socketless=True,
+                             tooltip="8x/16x only: second-stage creativity (default 1 = faithful; higher may add fake detail)."),
                 io.Float.Input("overlap", default=0.25, min=0.0, max=0.75, step=0.05,
                                socketless=True, tooltip="Tile overlap ratio for feathered blending."),
-                io.Int.Input("tile_batch", default=1, min=1, max=8, step=1, socketless=True,
-                             tooltip="Tiles processed at once; keep 1 on low VRAM."),
+                io.Int.Input("tile_batch", default=1, min=0, max=8, step=1, socketless=True,
+                             tooltip="Tiles per batch; 0 = auto from free VRAM (falls back to 1)."),
                 io.Combo.Input("decode_mode", options=list(DECODE_MODES),
                                default="fast_pixel_blend", socketless=True,
                                tooltip="VAE decode / tile blend strategy."),
+                io.Float.Input("sharpen_strength", default=1.0, min=0.0, max=2.0, step=0.05,
+                               socketless=True, tooltip="1x only: high-frequency re-injection strength; 0 disables it."),
+                io.Float.Input("sharpen_sigma", default=1.5, min=0.5, max=3.0, step=0.1,
+                               socketless=True, tooltip="1x only: Gaussian radius used to split low/high frequency."),
+                io.Combo.Input("color_align", options=list(COLOR_ALIGN_MODES), default="off", socketless=True,
+                               tooltip="1x only: align low-frequency color back to the source to suppress cast; off keeps model colors."),
+                io.Boolean.Input("multi_gpu", default=False, socketless=True,
+                                 tooltip="Experimental: split DiT tiles across two GPUs; auto-falls back to single GPU if unavailable."),
+                io.String.Input("timestep_override", default="auto", socketless=True,
+                                tooltip="Explicit baked timestep (e.g. 0.18) or 'auto' to use the creativity ladder."),
             ],
             outputs=[io.Image.Output("image", tooltip="Upscaled image.")],
         )
@@ -145,12 +158,17 @@ class QGKandinskyUpscale(io.ComfyNode):
 
     @classmethod
     def execute(cls, image, model, vae, scale_factor="4", creativity=4, overlap=0.25,
-                tile_batch=1, decode_mode="fast_pixel_blend", precision="auto"):
+                tile_batch=1, decode_mode="fast_pixel_blend", precision="auto",
+                sharpen_strength=1.0, sharpen_sigma=1.5, timestep_override="auto",
+                refine_creativity=1, color_align="off", multi_gpu=False):
         loaded = _resolve_model(model, precision)
         v = _resolve_vae(vae)
         return io.NodeOutput(engine.upscale(
             loaded, v, image, int(scale_factor), int(creativity), float(overlap),
-            int(tile_batch), decode_mode=decode_mode))
+            int(tile_batch), override=timestep_override, decode_mode=decode_mode,
+            sharpen_strength=float(sharpen_strength), sharpen_sigma=float(sharpen_sigma),
+            refine_creativity=int(refine_creativity), color_align_mode=color_align,
+            multi_gpu=bool(multi_gpu)))
 
 
 class QGKandinskyMaskedDual(io.ComfyNode):
@@ -185,8 +203,10 @@ class QGKandinskyMaskedDual(io.ComfyNode):
                              tooltip="Feather radius at the mask boundary."),
                 io.Float.Input("overlap", default=0.25, min=0.0, max=0.75, step=0.05, socketless=True,
                                tooltip="Tile overlap ratio for feathered blending."),
-                io.Int.Input("tile_batch", default=1, min=1, max=8, step=1, socketless=True,
-                             tooltip="Tiles processed at once; keep 1 on low VRAM."),
+                io.Int.Input("tile_batch", default=1, min=0, max=8, step=1, socketless=True,
+                             tooltip="Tiles per batch; 0 = auto from free VRAM (falls back to 1)."),
+                io.String.Input("timestep_override", default="auto", socketless=True,
+                                tooltip="Explicit baked timestep (e.g. 0.18) or 'auto' to use the creativity ladder."),
             ],
             outputs=[io.Image.Output("image", tooltip="Upscaled image.")],
         )
@@ -199,12 +219,14 @@ class QGKandinskyMaskedDual(io.ComfyNode):
 
     @classmethod
     def execute(cls, image, mask, model, vae, scale_factor="4", base_creativity=6,
-                protect_creativity=2, feather=24, overlap=0.25, tile_batch=1, precision="auto"):
+                protect_creativity=2, feather=24, overlap=0.25, tile_batch=1, precision="auto",
+                timestep_override="auto"):
         loaded = _resolve_model(model, precision)
         v = _resolve_vae(vae)
         return io.NodeOutput(engine.upscale_masked_dual(
             loaded, v, image, mask, int(scale_factor), int(base_creativity),
-            int(protect_creativity), int(feather), float(overlap), int(tile_batch)))
+            int(protect_creativity), int(feather), float(overlap), int(tile_batch),
+            override=timestep_override))
 
 
 NODE_CLASS_MAPPINGS = {

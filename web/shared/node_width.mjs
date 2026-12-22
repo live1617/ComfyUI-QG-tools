@@ -5,7 +5,7 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**106 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**107 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
@@ -30,7 +30,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202612211205";
+import { chainCallback } from "./index.mjs?v=202612221745";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -132,6 +132,10 @@ export const SIZES = {
     // 所以节点地板 = 面板地板 + 标题/底栏，由面板自报，表里只给新建时的高度。
     // 默认 430x645，与「加载图像」同尺寸，并排摆时上下边对得上。
     QG_OutpaintBoard: { w: 430, minW: 380, h: 645, minH: 470, own: true },
+    // 画板节点（合并自作者自有插件 ComfyUI-QG-LayoutBox）。默认 430×645，与
+    // 「加载图像」同尺寸，并排摆时上下边对得上（同 QG_OutpaintBoard）；minW 420
+    // 保留画板自身的最小绘制宽度，h 是 _fitNodeHeight 在 430 宽下的实测高度。
+    QG_LayoutBox: { w: 430, minW: 420, h: 645, own: true },
     QG_RunTimer: { w: 270, minW: 270, h: 90, minH: 90, own: true },  // 计时器深色面板（Capture it 字体），2026-11-23 改 270x90
     QG_Seed: { w: 320, minW: 300, h: 216, minH: 120, own: true },  // 种子卡片
     QG_TripleLoader: { w: 430, minW: 140, h: 210, minH: 210, own: true },  // 三联加载器，与 LoRA 加载器等宽

@@ -218,6 +218,17 @@ LEGACY = {
             "percent": "百分比",
         },
     },
+    "QG_LayoutBox": {
+        # 合并自作者自有插件 ComfyUI-QG-LayoutBox（2026-12-22）。选项值本来就是
+        # 英文 key（H3 / FLUX3 / MOSS / Ideogram），登记在这里让中文界面与汉化
+        # 字典有中文显示名，老存档的中文值也能经 coerce 换回英文。
+        "model": {
+            "MiniMax H3 Image": "MiniMax H3 图像",
+            "FLUX3 Image": "FLUX3 图像",
+            "MOSS Image": "MOSS 图像",
+            "Ideogram 4.6": "Ideogram 4.6",
+        },
+    },
     "QG_RatioResolution": {
         # 1:1 搬自自有插件 QG-Multipack，源包两个下拉的值全是中文，按本包约定
         # 换成英文 key。11 个 "1:1" / "16:9" 这类中英同形的值不登记 —— 没有
@@ -685,10 +696,18 @@ LEGACY = {
             "bf16_fused_pixel_blend": "BF16 融合像素融合",
             "exact_stock_pixel_blend": "精确像素融合",
         },
+        "color_align": {
+            "off": "关闭",
+            "mean-std": "均值标准差",
+            "lab": "Lab 低频",
+        },
     },
     "QG_KandinskyMaskedDual": {
         "precision": {"auto": "自动", "bfloat16": "BF16", "float16": "FP16"},
         "scale_factor": {"1": "1 倍", "2": "2 倍", "4": "4 倍", "8": "8 倍", "16": "16 倍"},
+    },
+    "QG_ForLoopStart": {
+        "mode": {"simple": "简单", "List": "列表"},
     },
 }
 

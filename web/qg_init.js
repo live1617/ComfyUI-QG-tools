@@ -16,9 +16,9 @@
  */
 
 import { app } from "/scripts/app.js";
-import { pinNodeWidth } from "./shared/node_width.mjs?v=202612211205";
-import { installComboZh } from "./shared/combo_zh.mjs?v=202612211205";
-import { installCategoryNames } from "./shared/category_zh.mjs?v=202612211205";
+import { pinNodeWidth } from "./shared/node_width.mjs?v=202612221745";
+import { installComboZh } from "./shared/combo_zh.mjs?v=202612221745";
+import { installCategoryNames } from "./shared/category_zh.mjs?v=202612221745";
 
 app.registerExtension({
     name: "QG.tools.init",

@@ -13,19 +13,19 @@ import {
   shouldRecolor,
   titleInk,
   wearsLegacyScheme,
-} from "../shared/appearance.mjs?v=202612211205";
-import { chainCallback, chainHandler, isQgNode } from "../shared/index.mjs?v=202612211205";
+} from "../shared/appearance.mjs?v=202612221745";
+import { chainCallback, chainHandler, isQgNode } from "../shared/index.mjs?v=202612221745";
 import {
   BADGE_RADIUS,
   badgeCenter,
   helpSections,
   hitsBadge,
   showBadge,
-} from "../shared/help_badge.mjs?v=202612211205";
-import { mountHelpBadge, unmountHelpBadge } from "../shared/help_badge_dom.mjs?v=202612211205";
-import { closeSettingsMenu, openInfoCard } from "../shared/settings_menu.mjs?v=202612211205";
-import { zh, zhOn, zhReady, wantsChinese } from "../shared/zh.mjs?v=202612211205";
-import { ZH_NODE_DEFS } from "../shared/zh_node_defs.mjs?v=202612211205";
+} from "../shared/help_badge.mjs?v=202612221745";
+import { mountHelpBadge, unmountHelpBadge } from "../shared/help_badge_dom.mjs?v=202612221745";
+import { closeSettingsMenu, openInfoCard } from "../shared/settings_menu.mjs?v=202612221745";
+import { zh, zhOn, zhPair, zhReady, wantsChinese } from "../shared/zh.mjs?v=202612221745";
+import { ZH_NODE_DEFS } from "../shared/zh_node_defs.mjs?v=202612221745";
 
 const SETTING_ID = "QG.Appearance.NodeColor";
 const CUSTOM_SETTING_ID = "QG.Appearance.CustomColor";
@@ -41,6 +41,9 @@ const CUSTOM_SLIDER_SETTING_ID = "QG.Appearance.CustomSlider";
 // 关掉（用户明确只要标题栏），所以这里改走「清 QG 节点标题栏的 title 属性」，
 // 经典画布再由 nodeCreated 里的 getTooltip 兜一层。
 const HOVER_TIP_SETTING_ID = "QG.Appearance.HoverTooltip";
+// 2026-12-22 用户要求：QG 配色方案也支持其他节点（非 QG 节点）。默认关，
+// 关着时行为与之前完全一致 —— 只有 QG 节点上色。
+const ALL_NODES_SETTING_ID = "QG.Appearance.AllNodes";
 
 // Stored bare (no "#") to match the color setting's storage contract.
 // Defaults to the flagship QG-tools title color, so switching the scheme to
@@ -77,6 +80,8 @@ let activeSliderColor = "00b4aa";
 let activeCustomSlider = false;
 // 悬停标题栏是否显示节点说明。11-24 用户要求三个外观开关默认全关，故默认关。
 let hoverTipEnabled = false;
+// 「QG 配色应用到其他节点」：打开后非 QG 节点也按方案上色（见 ALL_NODES_SETTING_ID）。
+let allNodesEnabled = false;
 let tipObserver = null;
 let qgDescHeads = null;
 
@@ -227,13 +232,47 @@ function applyScheme(node, colors) {
   node.bgcolor = colors ? colors.body : undefined;
 }
 
-// Repaint every QG node still following the setting from one color
-// pair to another; pairs (not names) so a CustomColor edit can sweep too.
+// Which nodes the active scheme may paint: every QG node, plus — when the
+// "QG color on all nodes" switch is on — nodes from other packs and built-ins.
+function isColorTarget(node) {
+  return allNodesEnabled || isQgNode(node);
+}
+
+// Repaint every node still following the setting from one color pair to
+// another; pairs (not names) so a CustomColor edit can sweep too.
 function repaintAll(next, previous) {
   for (const node of collectGraphNodes(app.graph)) {
-    if (!isQgNode(node)) continue;
+    if (!isColorTarget(node)) continue;
     if (!shouldRecolor(node, previous)) continue;
     applyScheme(node, next);
+  }
+  app.graph?.setDirtyCanvas?.(true, true);
+}
+
+// "QG color on all nodes" switched on: bring the current graph along. QG
+// nodes that still follow the setting move to the active scheme; other nodes
+// are colored only while they are uncolored — a node with colors of its own
+// (a manual pick, or a pack's built-in palette) is left alone, exactly like a
+// hand-colored QG node.
+function colorOtherNodes(colors) {
+  for (const node of collectGraphNodes(app.graph)) {
+    const uncolored = !node.color && !node.bgcolor;
+    if (!uncolored && !shouldRecolor(node, colors)) continue;
+    applyScheme(node, colors);
+  }
+  app.graph?.setDirtyCanvas?.(true, true);
+}
+
+// "QG color on all nodes" switched off: hand other nodes back to the theme —
+// only the ones still wearing the active scheme's pair, so anything picked
+// by hand (through the QG color menu or another pack) stays.
+function clearOtherNodes() {
+  const colors = schemeColors(activeScheme, activeCustomColor);
+  if (!colors) return;
+  for (const node of collectGraphNodes(app.graph)) {
+    if (isQgNode(node)) continue;
+    if (!shouldRecolor(node, colors)) continue;
+    applyScheme(node, null);
   }
   app.graph?.setDirtyCanvas?.(true, true);
 }
@@ -251,10 +290,23 @@ function repaintEveryQgNode() {
   app.graph?.setDirtyCanvas?.(true, true);
 }
 
+// Same sweep across every node (QG and others) — the menu item shown while
+// "QG color on all nodes" is on.
+function repaintEveryNode() {
+  const colors = schemeColors(activeScheme, activeCustomColor);
+  for (const node of collectGraphNodes(app.graph)) {
+    applyScheme(node, colors);
+  }
+  app.graph?.setDirtyCanvas?.(true, true);
+}
+
 // Scheme titles are dark pigments, so the frontend's default title ink can
 // land unreadably close. Wrapping drawTitleText is the sanctioned exception
 // to the chainCallback rule: a draw method must return through the original,
 // so we save it once, delegate always, and only swap the default color in.
+// Applies to any node wearing a scheme title (QG nodes, and other nodes once
+// the "all nodes" switch colors them) — the decision reads the color itself,
+// so a restyled node keeps readable ink even if the switch is later turned off.
 // Nodes 2.0 renders titles in the DOM, not through drawTitleText — out of scope.
 function installTitleInk() {
   const proto = window.LiteGraph?.LGraphNode?.prototype;
@@ -268,7 +320,6 @@ function installTitleInk() {
     const color = typeof this?.color === "string" ? this.color.trim().toLowerCase() : "";
     if (
       options &&
-      isQgNode(this) &&
       (SCHEME_TITLES.has(color) || (activeCustomTitle !== null && color === activeCustomTitle))
     ) {
       options = { ...options, default_title_color: titleInk(color) };
@@ -286,7 +337,7 @@ const SETTING_DIVIDER_CSS_ID = "qgtools-appearance-setting-divider";
 function installSettingDividers() {
   if (document.getElementById(SETTING_DIVIDER_CSS_ID)) return;
   const ids = [
-    SETTING_ID, CUSTOM_SETTING_ID, CUSTOM_ACCENT_SETTING_ID, CUSTOM_GUIDE_SETTING_ID,
+    SETTING_ID, ALL_NODES_SETTING_ID, CUSTOM_SETTING_ID, CUSTOM_ACCENT_SETTING_ID, CUSTOM_GUIDE_SETTING_ID,
     ACCENT_COLOR_SETTING_ID, GUIDE_COLOR_SETTING_ID,
     SLIDER_COLOR_SETTING_ID, CUSTOM_SLIDER_SETTING_ID, HOVER_TIP_SETTING_ID,
   ];
@@ -328,6 +379,27 @@ app.registerExtension({
         if (activeScheme === CUSTOM_SCHEME && !colors) return;
         applyAccent();
         repaintAll(colors, schemeColors(previous, activeCustomColor));
+      },
+    },
+    {
+      // 2026-12-22：让上面的配色方案也覆盖非 QG 节点（默认关，保持原行为）。
+      // 注册在 NodeColor 之后：面板按倒序列，这一行就紧挨在「QG 节点配色」上方。
+      id: ALL_NODES_SETTING_ID,
+      name: "QG color on all nodes",
+      type: "boolean",
+      defaultValue: false,
+      tooltip:
+        "Also paint non-QG nodes with the QG node color scheme: new nodes " +
+        "follow it, changing the scheme recolors them, and every node gets " +
+        "the QG color menu. Nodes with colors of their own keep them. Off: " +
+        "only QG nodes are colored.",
+      category: ["QG-tools", "Appearance", "All nodes"],
+      onChange(value) {
+        const next = !!value;
+        if (allNodesEnabled === next) return;
+        allNodesEnabled = next;
+        if (allNodesEnabled) colorOtherNodes(schemeColors(activeScheme, activeCustomColor));
+        else clearOtherNodes();
       },
     },
     {
@@ -486,6 +558,7 @@ app.registerExtension({
     // 轮询会在它出现后把 title 摘掉）。
     hoverTipEnabled = app.ui?.settings?.getSettingValue?.(HOVER_TIP_SETTING_ID) === true;
     if (!hoverTipEnabled) applyHoverTip(false);
+    allNodesEnabled = app.ui?.settings?.getSettingValue?.(ALL_NODES_SETTING_ID) === true;
     applyAccent();
     installTitleInk();
     installSettingDividers();
@@ -497,11 +570,11 @@ app.registerExtension({
     });
   },
   getNodeMenuItems(node) {
-    if (!isQgNode(node)) return [];
+    if (!node || !isColorTarget(node)) return [];
     // Menus are rebuilt on every open, so zh() resolves live; the dictionary
     // is warm long before a user first right-clicks a node.
-    // A title-less node has no bar for the "?" badge; its card opens here.
-    const about = isTitleless(node)
+    // A title-less QG node has no bar for the "?" badge; its card opens here.
+    const about = isQgNode(node) && isTitleless(node)
       ? [{ content: zh("About this node"), callback: () => openHelpCard(node, null) }]
       : [];
     return [
@@ -528,8 +601,11 @@ app.registerExtension({
               // Pack-wide sweep at the bottom of the scheme list: one click
               // unifies nodes wearing a stray color from another pack or an
               // old session, which the per-node picks would leave alone.
-              content: zh("Recolor every QG node"),
-              callback: () => repaintEveryQgNode(),
+              // While the all-nodes switch is on, the sweep covers every node.
+              content: allNodesEnabled
+                ? zhPair("Recolor every node", "把所有节点重刷为当前配色")
+                : zh("Recolor every QG node"),
+              callback: () => (allNodesEnabled ? repaintEveryNode() : repaintEveryQgNode()),
             },
           ],
         },
@@ -537,10 +613,13 @@ app.registerExtension({
     ];
   },
   nodeCreated(node) {
-    if (!isQgNode(node)) return;
-    installHelpBadge(node);
-    // 经典画布：悬停标题栏那段节点说明由 getTooltip 给，包一层好让它跟随开关。
-    patchNodeTooltip(node);
+    if (isQgNode(node)) {
+      installHelpBadge(node);
+      // 经典画布：悬停标题栏那段节点说明由 getTooltip 给，包一层好让它跟随开关。
+      patchNodeTooltip(node);
+    } else if (!allNodesEnabled) {
+      return;
+    }
     // Colors restored from a saved workflow (and manual picks) land before
     // this hook runs — an already-colored node is left alone, unless it
     // wears a retired flagship pair: those colors were ours, so the node

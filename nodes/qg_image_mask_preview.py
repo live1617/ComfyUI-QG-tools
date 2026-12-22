@@ -443,9 +443,11 @@ class QGImageMaskPreview(io.ComfyNode):
         )
 
     @classmethod
-    def validate_inputs(cls, index_scale=None, **kwargs):
+    def validate_inputs(cls, index_scale=None):
         # 老存档里 index_scale 存的是中文（跟随遮罩缩放/固定大小）。具名报上去，
-        # 让 ComfyUI 跳过「值必须在列表里」那道检查，coerce() 才有机会换掉。
+        # 让 ComfyUI 只跳过「这个字段值必须在列表里」那道检查，coerce() 才有机会换掉。
+        # 不要加 **kwargs：那会把整节点所有输入（含 mask_opacity / index_ratio /
+        # index_opacity 的 min/max）的默认校验一并关掉。
         return True
 
     @classmethod

@@ -142,12 +142,12 @@ class QGCropForInpaint(io.ComfyNode):
                     ),
                 ),
                 io.Float.Input(
-                    "target_megapixels", default=0.0, min=0.0, max=64.0, step=0.05,
+                    "target_megapixels", default=1.0, min=0.0, max=64.0, step=0.05,
                     optional=True,
                     tooltip=(
-                        "Rescale the crop so its area is about this many "
-                        "megapixels: 1.0 suits SDXL-class models, 0 keeps the "
-                        "native crop size. Explicit target_width/height win."
+                        "How big a picture the model gets, in megapixels. 1 suits "
+                        "most models; 0 sends the crop at its own size. Explicit "
+                        "target_width or target_height overrides this."
                     ),
                 ),
                 # COMBO：V3 用 io.Combo.Input(options=...)，序列化为
@@ -216,6 +216,10 @@ class QGCropForInpaint(io.ComfyNode):
         rescale_algorithm="bilinear", extend_left=0, extend_right=0,
         extend_up=0, extend_down=0, keep_inside=True,
     ):
+        # Schema default is 1.0 so a newly added node works at 1 MP, while
+        # this Python default stays 0.0: an API prompt that leaves the field
+        # out (and a saved workflow, which keeps its own value) behaves as it
+        # did before - the same split the upstream crop/stitch pair uses.
         raise_if_interrupted()
         if is_unpainted_mask(mask) and isinstance(image, torch.Tensor) and image.ndim == 4:
             mask = torch.zeros(

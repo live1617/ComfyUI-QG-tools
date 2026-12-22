@@ -18,6 +18,10 @@ So the quality knob lives here, at the moment of encoding:
   * ``alpha_mode``  flatten onto white or black, or keep alpha (PNG / WEBP)
   * filename template (%date:..., %time:..., %INDEX%, %BATCH%) and save_path
 
+The incoming image batch is also passed straight through an output slot
+unchanged (no re-encode), so the node can sit in the middle of a chain and keep
+sending the original images downstream while saving a copy.
+
 The filename follows ComfyUI's own convention exactly -- ``ComfyUI_00001_.png`` --
 so exports and native saves can share one folder without stepping on each other.
 
@@ -287,7 +291,9 @@ class QGExportImage(io.ComfyNode):
         "and keeps alpha. Transparent inputs can be flattened onto white or black "
         "instead of turning into dark fringes. File naming matches ComfyUI's own "
         "SaveImage (ComfyUI_00001_.png), and the prefix accepts %date:yyyyMMdd% / "
-        "%time:HHmmss% templates plus %INDEX% / %BATCH%."
+        "%time:HHmmss% templates plus %INDEX% / %BATCH%. The incoming image batch "
+        "also leaves through a passthrough output unchanged, so the node can sit "
+        "in the middle of a chain."
     )
     SEARCH_ALIASES = [
         "save",
@@ -313,7 +319,7 @@ class QGExportImage(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        # 零输出 + OUTPUT_NODE；images 是 forceInput。
+        # OUTPUT_NODE + 一路直通输出：images 原样送出（不重新编码），方便夹在流程中间。
         return io.Schema(
             node_id="QG_ExportImage",
             display_name="Export Image",
@@ -336,7 +342,10 @@ class QGExportImage(io.ComfyNode):
                 io.String.Input("save_path", optional=True, default="",
                     tooltip="Leave empty to write into ComfyUI's output folder. You can also give a subfolder name such as auto/2026, a full absolute path (D:\\pics\\today), a network share (\\\\NAS\\share\\pics), a path holding environment variables (%USERPROFILE%\\Desktop\\pics), or one starting with a tilde (~\\Desktop\\pics). System folders, drive roots and a bare drive letter such as D: are all refused."),
             ],
-            outputs=[],
+            outputs=[
+                io.Image.Output("images",
+                    tooltip="The same image batch that came in, passed straight through unchanged, so this node can sit in the middle of a chain while it saves a copy."),
+            ],
             is_output_node=True,
         )
 
@@ -446,8 +455,9 @@ class QGExportImage(io.ComfyNode):
                     "type": "temp",
                 })
 
-        # V1 {"ui":..., "result":()} → V3 io.NodeOutput(ui=...)（零结果）。
-        return io.NodeOutput(ui={
+        # V1 {"ui":..., "result":()} → V3 io.NodeOutput(images, ui=...)：
+        # 输入批次原样直通，同时把落盘回执交给前端。
+        return io.NodeOutput(images, ui={
             "images": previews,
             "text": ["\n".join(written)],
         })

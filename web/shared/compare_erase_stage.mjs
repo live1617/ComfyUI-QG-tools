@@ -1,20 +1,18 @@
-// 「图像对比」橡皮擦模式：画布、画笔和工具行。
+// 图像对比 · 橡皮擦舞台（QG-tools 自写实现）：画布、画笔和工具行。
 //
-// 一张图压在另一张上面，画笔把上面那张擦掉一块。节点存的是笔画
-// （compare_erase.mjs），这个文件负责把它们画出来：一张遮罩画布记着被擦掉的
-// 地方，视图把底下那张画出来，再把「上面那张减去遮罩」盖上去。保存时把笔画
-// 发给服务端，由它按原图尺寸拼出混合图。
-//
-// 移植自 ComfyUI-AusBoss（MIT，js/shared/compare_erase_stage.mjs）。
+// 一张图压在另一张上，画笔把上面那张擦掉一块。节点存的是笔画，这个文件负责
+// 把它们画出来：一张遮罩画布记着被擦掉的地方，视图把底下那张画出来，再把
+// 「上面那张减去遮罩」盖上去。保存时把笔画发给服务端，由它按原图尺寸拼图。
 
 import { api } from "/scripts/api.js";
-import { BRAND, notifyQgChange, showToast } from "./index.mjs?v=202612211205";
-import { brushAdjusts, brushFlips, brushKey, brushWords, toolKey } from "./brush.mjs?v=202612211205";
-import { keepKeyInField } from "./canvas_passthrough.mjs?v=202612211205";
-import { makeScrubInput } from "./scrub_input.mjs?v=202612211205";
-import { makeSlideSwitch } from "./slide_switch.mjs?v=202612211205";
-import { zhPair } from "./zh.mjs?v=202612211205";
-import { extendStroke } from "./compare_erase.mjs?v=202612211205";
+import { BRAND, notifyQgChange, showToast } from "./index.mjs?v=202612221745";
+import { brushAdjusts, brushFlips, brushKey, brushWords, toolKey } from "./brush.mjs?v=202612221745";
+import { keepKeyInField } from "./canvas_passthrough.mjs?v=202612221745";
+import { makeScrubInput } from "./scrub_input.mjs?v=202612221745";
+import { makeSlideSwitch } from "./slide_switch.mjs?v=202612221745";
+import { zhPair } from "./zh.mjs?v=202612221745";
+import { extendStroke } from "./compare_erase.mjs?v=202612221745";
+import { diffOverlay } from "./compare.mjs?v=202612221745";
 import {
   CHECKER,
   ERASE_OUTSIDE,
@@ -41,34 +39,33 @@ import {
   steppedSoft,
   strokeFits,
   typedName,
-} from "./compare_erase.mjs?v=202612211205";
+} from "./compare_erase.mjs?v=202612221745";
 
-// 图上面那行工具、图下面那行保存，各有多高。节点窄的时候这两行会折成两行，
-// 而不是把节点撑宽——地方从图上出。
 export const ERASE_BAR_HEIGHT = 24;
 export const SAVE_ROW_HEIGHT = 28;
 
-// 跟着工作流一起存：笔迹、手动调过的笔、哪张图在上面、保存时要不要带图层。
-const PAINT_PROPERTY = "qg_compare_paint";
-const SIZE_PROPERTY = "qg_compare_brush";
-const SOFT_PROPERTY = "qg_compare_soft";
-const TOP_PROPERTY = "qg_compare_top";
-const LAYERS_PROPERTY = "qg_compare_layers";
-const NAME_PROPERTY = "qg_compare_name";
-// 一张软盘，在这里画：切掉的角、标签、滑盖。
+// 随工作流保存的属性：笔迹、手动调过的笔、上面那张、是否带图层、名字，以及
+// 擦除工具行的差异开关。
+const PROP = {
+  paint: "qg_compare_paint",
+  size: "qg_compare_brush",
+  soft: "qg_compare_soft",
+  top: "qg_compare_top",
+  layers: "qg_compare_layers",
+  name: "qg_compare_name",
+  diff: "qg_compare_erase_diff",
+};
+const DIFF_SIDE = 2048;
+
 const SAVE_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'
   + '<path d="M2.5 2.5h8.4l2.6 2.6v8.4h-11z"/><path d="M5.2 2.7v3.3h4.6V2.7"/><path d="M4.9 13.3V9.6h6.2v3.7"/></svg>';
-// 两张纸，一张压在另一张上，在这里画。
 const COPY_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'
   + '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>';
 const SAVE_ROUTE = "/qg/compare/save";
 const ALIGN_ROUTE = "/qg/compare/align";
 
-// 服务端的报错只回一个 code + 参数，句子在这里出。
-//
-// 英文那份与 nodes/_qg_compare_helpers.py 的 MESSAGES 一一对应：两边键必须
-// 齐全，这边漏一条那边就会退回英文原文（不会崩，但中文界面会冒英文）。
-// 以前服务端直接回中文，英文界面上弹出来也是中文。
+// 服务端报错只回 code + 参数，句子在这里出。英文那份与后端 MESSAGES 一一对应，
+// 键不齐就会退回英文原文（不崩，但中文界面会冒英文）。
 const FIELD_TEXT = {
   stroke_x: ["the stroke's x coordinate", "笔画上的横坐标"],
   stroke_y: ["the stroke's y coordinate", "笔画上的纵坐标"],
@@ -137,28 +134,20 @@ const SERVER_TEXT = {
     "对齐没能做出来，ComfyUI 的控制台里有原因。"),
 };
 
-// 认 code 就用自己的句子，不认识就退回服务端给的原文（老版本服务端 / 新加的
-// code 都会有这一档，不能空着）。
+// 认 code 就用自己的句子，不认识就退回服务端原文。
 function serverText(code, params, raw, fallback) {
   const build = SERVER_TEXT[code];
-  if (build) return build(params ?? {});
-  return raw || fallback;
+  return build ? build(params ?? {}) : (raw || fallback);
 }
 
 const UNDO_KEPT = 60;
-// 视图按它在屏幕上的大小画，最多这么多像素。
 const VIEW_SIDE = 2600;
-// 指针外面画的那个笔圈：擦掉时是 QG 的青，画回来时是珊瑚色。
 const RUB_TINT = BRAND;
 const RUB_RING = "#78fff0";
 const BACK_TINT = "#ff9678";
 const BACK_RING = "#ffb49c";
-// 笔的形状压在图上有多重：瞄着的时候淡，正在调笔的时候重。
 const TINT_AIMING = 0.4;
 const TINT_SETTING = 0.62;
-
-// 浏览器能直接给 canvas 加滤镜的一次调用；不能的时候（Safari）用一层画在画布
-// 之外的自带影子。
 const CAN_FILTER = typeof CanvasRenderingContext2D !== "undefined" && "filter" in CanvasRenderingContext2D.prototype;
 
 export const ERASE_CSS = `
@@ -192,7 +181,8 @@ export const ERASE_CSS = `
 .qgtools-compare-stage.is-erasing img,.qgtools-compare-stage.is-erasing .qgtools-compare-seam,.qgtools-compare-stage.is-erasing .qgtools-compare-identity{display:none;}
 `;
 
-function sized(canvas, width, height) {
+// 尺寸变了才重建画布，返回它的 2D 上下文。
+function context(canvas, width, height) {
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
@@ -200,10 +190,8 @@ function sized(canvas, width, height) {
   return canvas.getContext("2d");
 }
 
-// 一笔画到遮罩上，`scale` 是一个遮罩像素对应几个图上像素。遮罩记的是上面那张
-// 被擦掉多少：擦的一笔往上加，画回来的一笔往下减，各按自己的实心笔芯、模糊
-// 到软边。
-function drawStroke(ctx, stroke, scale) {
+// 把一笔刷到遮罩上。scale 是一个遮罩像素对应几个图上像素；擦掉往上加，画回往下减。
+function paintStroke(ctx, stroke, scale) {
   const soft = stroke.s / 100;
   const core = Math.max(0.01, brushCore(stroke.d, soft) * scale);
   const sigma = brushSigma(stroke.d, soft) * scale;
@@ -220,7 +208,6 @@ function drawStroke(ctx, stroke, scale) {
     if (CAN_FILTER) {
       ctx.filter = `blur(${sigma.toFixed(3)}px)`;
     } else {
-      // 挪得够远，笔迹本身永远落不到画布上。
       shift = Math.ceil(ctx.canvas.width + 2 * (ERASE_OUTSIDE * scale + core + 3 * sigma) + 16);
       ctx.shadowColor = "#000";
       ctx.shadowBlur = sigma * 2;
@@ -233,22 +220,21 @@ function drawStroke(ctx, stroke, scale) {
     ctx.fill();
   } else {
     ctx.moveTo(path[0] * scale - shift, path[1] * scale);
-    for (let index = 2; index < path.length; index += 2) ctx.lineTo(path[index] * scale - shift, path[index + 1] * scale);
+    for (let i = 2; i < path.length; i += 2) ctx.lineTo(path[i] * scale - shift, path[i + 1] * scale);
     ctx.stroke();
   }
   ctx.restore();
 }
 
-// 笔的一下，染成一个颜色：它的实心笔芯加软边，大小按视图里的来。笔或视图没变
-// 就留着上次画的。
-function dabOf(er, size, soft, scale, colour) {
+// 指针外面那支笔的染色圆片，按 笔宽|软度|缩放|颜色 缓存。
+function dabImage(er, size, soft, scale, colour) {
   const key = `${size}|${soft}|${scale.toFixed(5)}|${colour}`;
   const reach = Math.ceil((brushCore(size, soft / 100) + 3 * brushSigma(size, soft / 100)) * scale) + 2;
   if (reach * 2 > 4096) return null;
   if (er.dabKey !== key) {
-    const ctx = sized(er.dab, reach * 2, reach * 2);
+    const ctx = context(er.dab, reach * 2, reach * 2);
     ctx.clearRect(0, 0, reach * 2, reach * 2);
-    drawStroke(ctx, { o: 1, d: size, s: soft, p: [reach / scale, reach / scale] }, scale);
+    paintStroke(ctx, { o: 1, d: size, s: soft, p: [reach / scale, reach / scale] }, scale);
     ctx.globalCompositeOperation = "source-in";
     ctx.fillStyle = colour;
     ctx.fillRect(0, 0, reach * 2, reach * 2);
@@ -258,70 +244,76 @@ function dabOf(er, size, soft, scale, colour) {
   return { canvas: er.dab, reach };
 }
 
-function topOf(er) {
-  return normalizeTop(er.node.properties?.[TOP_PROPERTY]);
-}
-
-function brushSize(er) {
-  const stored = Number(er.node.properties?.[SIZE_PROPERTY]);
-  // 没手动调过之前，笔跟着图走。
+const topSide = (er) => normalizeTop(er.node.properties?.[PROP.top]);
+const brushWidth = (er) => {
+  const stored = Number(er.node.properties?.[PROP.size]);
   return Number.isFinite(stored) && stored > 0 ? clampSize(stored) : defaultBrushSize(er.width, er.height);
-}
-
-function brushSoft(er) {
-  const stored = er.node.properties?.[SOFT_PROPERTY];
+};
+const brushSoft = (er) => {
+  const stored = er.node.properties?.[PROP.soft];
   return stored == null ? ERASE_SOFT_DEFAULT : clampSoft(stored);
-}
-
-function setProperty(er, name, value) {
+};
+function putProp(er, name, value) {
   er.node.properties ??= {};
   er.node.properties[name] = value;
 }
 
-// 把留着的每一笔重画一遍，拼出遮罩。
+// 把留着的每一笔重画成遮罩。
 function rebuildMask(er) {
   const scale = er.maskScale = previewScale(er.width, er.height);
-  const ctx = sized(er.mask, Math.max(1, Math.round(er.width * scale)), Math.max(1, Math.round(er.height * scale)));
+  const ctx = context(er.mask, Math.max(1, Math.round(er.width * scale)), Math.max(1, Math.round(er.height * scale)));
   ctx.clearRect(0, 0, er.mask.width, er.mask.height);
-  for (const stroke of er.strokes) drawStroke(ctx, stroke, scale);
+  for (const stroke of er.strokes) paintStroke(ctx, stroke, scale);
 }
 
-function schedule(er) {
+// A、B 不一样的地方做成一层青色：一对图只算一次，笔迹动时只拿遮罩抠掉擦过的。
+function diffLayer(er) {
+  if (er.diffFor === er.picturesVersion) return er.diff;
+  const scale = Math.min(1, DIFF_SIDE / Math.max(er.width, er.height));
+  const w = Math.max(1, Math.round(er.width * scale));
+  const h = Math.max(1, Math.round(er.height * scale));
+  const read = (image) => {
+    const ctx = context(er.diffRead, w, h);
+    ctx.drawImage(image, 0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h).data;
+  };
+  const pixels = diffOverlay(read(er.imageA), read(er.imageB));
+  context(er.diff, w, h).putImageData(new ImageData(pixels, w, h), 0, 0);
+  er.diffFor = er.picturesVersion;
+  return er.diff;
+}
+
+function requestDraw(er) {
   if (er.frame || !er.active) return;
-  er.frame = requestAnimationFrame(() => draw(er));
+  er.frame = requestAnimationFrame(() => render(er));
 }
 
-// 视图的像素跟着它在屏幕上的大小走，图放大看也清楚，但不会小于它的布局尺寸。
-function sizeView(er) {
+// 视图像素跟着屏幕尺寸走，放大也清楚，但不超过上限。
+function sizeCanvas(er) {
   const rect = er.canvas.getBoundingClientRect();
   const ratio = window.devicePixelRatio || 1;
-  let width = Math.max(rect.width, er.canvas.clientWidth) * ratio;
-  let height = Math.max(rect.height, er.canvas.clientHeight) * ratio;
-  const over = Math.max(width, height) / VIEW_SIDE;
-  if (over > 1) {
-    width /= over;
-    height /= over;
-  }
-  width = Math.max(1, Math.round(width));
-  height = Math.max(1, Math.round(height));
-  // 差几个像素不值得换一张画布。
-  if (Math.abs(er.canvas.width - width) > 2 || Math.abs(er.canvas.height - height) > 2) {
-    er.canvas.width = width;
-    er.canvas.height = height;
+  let w = Math.max(rect.width, er.canvas.clientWidth) * ratio;
+  let h = Math.max(rect.height, er.canvas.clientHeight) * ratio;
+  const over = Math.max(w, h) / VIEW_SIDE;
+  if (over > 1) { w /= over; h /= over; }
+  w = Math.max(1, Math.round(w));
+  h = Math.max(1, Math.round(h));
+  if (Math.abs(er.canvas.width - w) > 2 || Math.abs(er.canvas.height - h) > 2) {
+    er.canvas.width = w;
+    er.canvas.height = h;
   }
 }
 
-// 带透明部分的图铺在棋盘格上看，格子大小跟屏幕上看到的一致。
-function drawCheckerboard(er, ctx, fit) {
+function drawChecker(er, ctx, fit) {
   const side = Math.max(2, Math.round(CHECKER.side * er.canvas.width / Math.max(1, er.canvas.clientWidth)));
   if (er.checker?.side !== side) {
     const tile = document.createElement("canvas");
-    const tileCtx = sized(tile, side * 2, side * 2);
-    tileCtx.fillStyle = CHECKER.dark;
-    tileCtx.fillRect(0, 0, side * 2, side * 2);
-    tileCtx.fillStyle = CHECKER.light;
-    tileCtx.fillRect(0, 0, side, side);
-    tileCtx.fillRect(side, side, side, side);
+    const tc = context(tile, side * 2, side * 2);
+    tc.fillStyle = CHECKER.dark;
+    tc.fillRect(0, 0, side * 2, side * 2);
+    tc.fillStyle = CHECKER.light;
+    tc.fillRect(0, 0, side, side);
+    tc.fillRect(side, side, side, side);
     er.checker = { side, pattern: ctx.createPattern(tile, "repeat") };
   }
   er.checker.pattern.setTransform?.(new DOMMatrix([1, 0, 0, 1, fit.left, fit.top]));
@@ -329,51 +321,56 @@ function drawCheckerboard(er, ctx, fit) {
   ctx.fillRect(fit.left, fit.top, fit.width, fit.height);
 }
 
-function draw(er) {
+function render(er) {
   er.frame = 0;
   if (!er.active || !er.refs) return;
-  sizeView(er);
+  sizeCanvas(er);
   const { canvas } = er;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const box = fitRect(canvas.width, canvas.height, er.width, er.height);
-  const width = Math.max(1, Math.round(box.width));
-  const height = Math.max(1, Math.round(box.height));
-  const fit = er.fit = { left: Math.round(box.left), top: Math.round(box.top), width, height, scale: width / er.width };
-  const [top, under] = topOf(er) === "B" ? [er.imageB, er.imageA] : [er.imageA, er.imageB];
+  const w = Math.max(1, Math.round(box.width));
+  const h = Math.max(1, Math.round(box.height));
+  const fit = er.fit = { left: Math.round(box.left), top: Math.round(box.top), width: w, height: h, scale: w / er.width };
+  const [top, under] = topSide(er) === "B" ? [er.imageB, er.imageA] : [er.imageA, er.imageB];
 
-  // 当前的遮罩：留着的笔画，加上正在画的那一笔。
   let mask = er.mask;
   if (er.stroke) {
-    const live = sized(er.live, width, height);
+    const live = context(er.live, w, h);
     live.globalCompositeOperation = "copy";
-    live.drawImage(er.mask, 0, 0, width, height);
-    drawStroke(live, { o: er.stroke.back ? 0 : 1, d: er.stroke.size, s: er.stroke.soft, p: er.stroke.points.flat() }, fit.scale);
+    live.drawImage(er.mask, 0, 0, w, h);
+    paintStroke(live, { o: er.stroke.back ? 0 : 1, d: er.stroke.size, s: er.stroke.soft, p: er.stroke.points.flat() }, fit.scale);
     mask = er.live;
   }
-  // 上面那张减去遮罩，压到下面那张上。尺寸不同的图按 A 的尺寸贴，和保存时
-  // 的混合一样。
-  const cut = sized(er.cut, width, height);
+  const cut = context(er.cut, w, h);
   cut.globalCompositeOperation = "copy";
-  cut.drawImage(top, 0, 0, width, height);
+  cut.drawImage(top, 0, 0, w, h);
   cut.globalCompositeOperation = "destination-out";
-  cut.drawImage(mask, 0, 0, width, height);
-  if (er.refs.a?.alpha || er.refs.b?.alpha) drawCheckerboard(er, ctx, fit);
-  ctx.drawImage(under, fit.left, fit.top, width, height);
+  cut.drawImage(mask, 0, 0, w, h);
+  if (er.refs.a?.alpha || er.refs.b?.alpha) drawChecker(er, ctx, fit);
+  ctx.drawImage(under, fit.left, fit.top, w, h);
   ctx.drawImage(er.cut, fit.left, fit.top);
 
-  // 指针外面那支笔：形状染成一层（实心笔芯加软边），外加一个按它实际大小的
-  // 圈。正在画的时候只留那个圈，免得盖住刚画的东西。
+  if (er.node.properties?.[PROP.diff] === true) {
+    const glow = context(er.glow, w, h);
+    glow.globalCompositeOperation = "copy";
+    glow.drawImage(diffLayer(er), 0, 0, w, h);
+    glow.globalCompositeOperation = "destination-out";
+    glow.drawImage(mask, 0, 0, w, h);
+    ctx.drawImage(er.glow, fit.left, fit.top);
+  }
+
+  // 指针外面的笔圈：淡染一层形状 + 一个实际大小的圈；正在画时只留圈。
   const setting = er.adjust;
   const at = setting ? setting.anchor : er.pointer;
   if (at) {
-    const size = er.stroke?.size ?? brushSize(er);
+    const size = er.stroke?.size ?? brushWidth(er);
     const soft = er.stroke?.soft ?? brushSoft(er);
     const back = !setting && (er.stroke ? er.stroke.back : er.back !== Boolean(er.flipKey));
     const x = fit.left + at[0] * fit.scale;
     const y = fit.top + at[1] * fit.scale;
     const line = Math.max(1, canvas.width / Math.max(1, canvas.getBoundingClientRect().width));
-    const dab = er.stroke ? null : dabOf(er, size, soft, fit.scale, back ? BACK_TINT : RUB_TINT);
+    const dab = er.stroke ? null : dabImage(er, size, soft, fit.scale, back ? BACK_TINT : RUB_TINT);
     if (dab) {
       ctx.globalAlpha = setting ? TINT_SETTING : TINT_AIMING;
       ctx.drawImage(dab.canvas, Math.round(x - dab.reach), Math.round(y - dab.reach));
@@ -388,7 +385,6 @@ function draw(er) {
     ctx.strokeStyle = back ? BACK_RING : RUB_RING;
     ctx.stroke();
     if (setting) {
-      // 实心笔芯到头的地方：软边变软变硬时，动的是这个圈。
       const core = brushCore(size, soft / 100) * fit.scale;
       if (core >= 2) {
         ctx.beginPath();
@@ -399,7 +395,6 @@ function draw(er) {
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      // 两个值写在笔下面，正在调的那个是白的。
       const axis = setting.drag.axis;
       const words = brushWords(size, soft);
       const parts = [[words[0], axis !== "soft"], [words[1], axis !== "size"]];
@@ -408,28 +403,28 @@ function draw(er) {
       ctx.textBaseline = "middle";
       const gap = 10 * line;
       const widths = parts.map(([text]) => ctx.measureText(text).width);
-      const width = widths[0] + widths[1] + gap + 14 * line;
-      const height = 18 * line;
+      const bw = widths[0] + widths[1] + gap + 14 * line;
+      const bh = 18 * line;
       const rim = Math.max(1.5, (size / 2) * fit.scale);
-      const below = y + rim + 8 * line + height <= canvas.height;
-      const top = Math.max(2 * line, below ? y + rim + 8 * line : y - height / 2);
-      const left = Math.min(canvas.width - width - 2 * line, Math.max(2 * line, x - width / 2));
+      const below = y + rim + 8 * line + bh <= canvas.height;
+      const top = Math.max(2 * line, below ? y + rim + 8 * line : y - bh / 2);
+      const left = Math.min(canvas.width - bw - 2 * line, Math.max(2 * line, x - bw / 2));
       ctx.fillStyle = "rgba(0,0,0,.74)";
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(left, top, width, height, 4 * line);
-      else ctx.rect(left, top, width, height);
+      if (ctx.roundRect) ctx.roundRect(left, top, bw, bh, 4 * line);
+      else ctx.rect(left, top, bw, bh);
       ctx.fill();
-      let textLeft = left + 7 * line;
-      parts.forEach(([text, lit], index) => {
+      let tx = left + 7 * line;
+      parts.forEach(([text, lit], i) => {
         ctx.fillStyle = lit ? "#eafffd" : "#7f9896";
-        ctx.fillText(text, textLeft, top + height / 2 + line * 0.5);
-        textLeft += widths[index] + gap;
+        ctx.fillText(text, tx, top + bh / 2 + line * 0.5);
+        tx += widths[i] + gap;
       });
     }
   }
 }
 
-// 指针在图上的位置，单位是图上像素。
+// 指针在图上的位置（图上像素）。
 function pointOf(er, event) {
   const rect = er.canvas.getBoundingClientRect();
   const fit = er.fit;
@@ -439,21 +434,18 @@ function pointOf(er, event) {
   return [(x - fit.left) / fit.scale, (y - fit.top) / fit.scale];
 }
 
-// 节点的 filename 输入上接着线吗？接着的话文件名由这次运行说了算，节点上的
-// 名字框只显示它。
-function nameIsWired(er) {
-  return er.node.inputs?.some((input) => input?.name === "filename" && input.link != null) ?? false;
-}
+const nameIsWired = (er) => er.node.inputs?.some((i) => i?.name === "filename" && i.link != null) ?? false;
 
 function syncTools(er) {
   const ready = Boolean(er.refs);
-  const top = topOf(er);
+  const top = topSide(er);
   const other = top === "A" ? "B" : "A";
   er.kindSwitch.set(er.back !== Boolean(er.flipKey) ? "restore" : "erase");
   er.kindSwitch.describe("erase", { title: zhPair(`The brush rubs ${top} away, so ${other} shows through. Holding Ctrl, or the right mouse button, paints it back instead.`, `画笔把 ${top} 擦掉，露出 ${other}。按住 Ctrl，或按鼠标右键，改成画回来。`) });
   er.kindSwitch.describe("restore", { title: zhPair(`The brush paints ${top} back. Holding Ctrl, or the right mouse button, rubs it away instead.`, `画笔把 ${top} 画回来。按住 Ctrl，或按鼠标右键，改成擦掉。`) });
   er.topSwitch.set(top);
-  const layers = er.node.properties?.[LAYERS_PROPERTY] === true;
+  er.diffSwitch?.set(er.node.properties?.[PROP.diff] === true ? "on" : "off");
+  const layers = er.node.properties?.[PROP.layers] === true;
   er.layersSwitch.set(layers ? "on" : "off");
   const aligned = Boolean(er.refs?.aligned);
   er.alignButton.disabled = !ready || er.aligning;
@@ -473,107 +465,87 @@ function syncTools(er) {
   er.copyButton.title = ready
     ? zhPair("Copy this mix to the clipboard at full size, to paste into an editor or a chat. Nothing is saved.", "把这张混合图按原尺寸复制到剪贴板，可以直接粘进编辑器或聊天窗。不会存文件。")
     : zhPair("Run the workflow first: Copy needs the two pictures.", "先运行一次工作流：复制需要那两张图。");
-  // 名字：在这里打，或者显示运行从输入里拿到的那个。
   const wired = nameIsWired(er);
-  const typed = String(er.node.properties?.[NAME_PROPERTY] ?? "");
+  const typed = String(er.node.properties?.[PROP.name] ?? "");
   er.nameInput.disabled = wired;
   if (wired) er.nameInput.value = er.refs?.name || "";
   else if (document.activeElement !== er.nameInput) er.nameInput.value = typed;
   er.nameInput.placeholder = wired ? zhPair("from the filename input", "来自 filename 输入") : SAVE_NAME;
   const hint = nameHint(wired ? er.refs?.name : typed, layers);
   er.nameInput.title = wired
-    ? zhPair(
-      `The filename input names the files: ${hint}. They go to ComfyUI's output folder.`,
-      `文件名由 filename 输入决定：${hint}。它们写进 ComfyUI 的 output 目录。`
-    )
-    : zhPair(
-      `What the saved files are called. Save writes ${hint} to ComfyUI's output folder, and the number counts up. Letters, digits, spaces, dots, dashes and underscores.`,
-      `保存的文件叫什么。保存会把 ${hint} 写进 ComfyUI 的 output 目录，编号会往后数。可用字母、数字、空格、点、横线和下划线。`
-    );
+    ? zhPair(`The filename input names the files: ${hint}. They go to ComfyUI's output folder.`, `文件名由 filename 输入决定：${hint}。它们写进 ComfyUI 的 output 目录。`)
+    : zhPair(`What the saved files are called. Save writes ${hint} to ComfyUI's output folder, and the number counts up. Letters, digits, spaces, dots, dashes and underscores.`, `保存的文件叫什么。保存会把 ${hint} 写进 ComfyUI 的 output 目录，编号会往后数。可用字母、数字、空格、点、横线和下划线。`);
   er.saveButton.title = ready
     ? zhPair(`Save this mix to ComfyUI's output folder as ${hint}. Nothing is run again.`, `把这张混合图存进 ComfyUI 的 output 目录，文件名 ${hint}。不会重新运行。`)
     : zhPair("Run the workflow first: Save needs the two pictures.", "先运行一次工作流：保存需要那两张图。");
 }
 
-// 笔画跟着节点存，这样切标签页或者 ComfyUI 自己撤销时还找得回来。
-function keep(er) {
-  setProperty(er, PAINT_PROPERTY, { w: er.width, h: er.height, strokes: er.strokes });
+// 笔画跟着节点存，切标签页或 ComfyUI 撤销时还找得回来。
+function persistPaint(er) {
+  putProp(er, PROP.paint, { w: er.width, h: er.height, strokes: er.strokes });
   notifyQgChange();
 }
-
-function change(er, strokes) {
+function commitStrokes(er, strokes) {
   er.history.push(er.strokes);
   if (er.history.length > UNDO_KEPT) er.history.shift();
   er.strokes = strokes;
-  keep(er);
+  persistPaint(er);
   syncTools(er);
 }
-
 function finishStroke(er, event, cancelled) {
   const stroke = er.stroke;
   if (!stroke || (event && event.pointerId !== stroke.id)) return;
   er.stroke = null;
-  try { er.canvas.releasePointerCapture?.(stroke.id); } catch { /* 已经松开了 */ }
+  try { er.canvas.releasePointerCapture?.(stroke.id); } catch { /* 已经松开 */ }
   if (!cancelled) {
     const made = makeStroke(stroke.points, { erase: !stroke.back, size: stroke.size, soft: stroke.soft }, er.width, er.height);
     if (made && strokeFits(er.strokes, made)) {
-      change(er, [...er.strokes, made]);
-      drawStroke(er.mask.getContext("2d"), made, er.maskScale);
+      commitStrokes(er, [...er.strokes, made]);
+      paintStroke(er.mask.getContext("2d"), made, er.maskScale);
     } else if (made) {
       showToast({ severity: "warn", detail: zhPair("This mix holds as much paint as it can. Save it, or press Clear to start again.", "这张混合图能装下的笔迹已经到顶了。先保存，或者按「清空」重来。") });
     }
   }
-  schedule(er);
+  requestDraw(er);
 }
-
 function setSize(er, size) {
   const next = clampSize(size);
-  if (er.node.properties?.[SIZE_PROPERTY] === next) return;
-  setProperty(er, SIZE_PROPERTY, next);
+  if (er.node.properties?.[PROP.size] === next) return;
+  putProp(er, PROP.size, next);
   er.sizeBox.set(next);
-  schedule(er);
+  requestDraw(er);
 }
-
 function setSoft(er, soft) {
   const next = clampSoft(soft);
-  if (er.node.properties?.[SOFT_PROPERTY] === next) return;
-  setProperty(er, SOFT_PROPERTY, next);
+  if (er.node.properties?.[PROP.soft] === next) return;
+  putProp(er, PROP.soft, next);
   er.softBox.set(next);
-  schedule(er);
+  requestDraw(er);
 }
-
-// 调笔的拖拽结束了：留下它调出来的值，或者把笔放回去。
 function finishAdjust(er, event, cancelled) {
   const adjust = er.adjust;
   if (!adjust || (event && event.pointerId !== adjust.id)) return;
   er.adjust = null;
-  try { er.canvas.releasePointerCapture?.(adjust.id); } catch { /* 已经松开了 */ }
+  try { er.canvas.releasePointerCapture?.(adjust.id); } catch { /* 已经松开 */ }
   if (cancelled) {
     setSize(er, adjust.size);
     setSoft(er, adjust.soft);
-  } else if (brushSize(er) !== adjust.size || brushSoft(er) !== adjust.soft) {
+  } else if (brushWidth(er) !== adjust.size || brushSoft(er) !== adjust.soft) {
     notifyQgChange();
   }
-  schedule(er);
+  requestDraw(er);
 }
 
 function onKey(er, event, down) {
   const target = event.target;
   if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-  // Alt 是调笔的拖拽用的键。拦住浏览器，不然它会弹出自己的菜单。
-  if (event.key === "Alt") {
-    event.preventDefault();
-    return;
-  }
-  // Ctrl 按着的时候做当前工具的反面。
+  if (event.key === "Alt") { event.preventDefault(); return; }
   if (event.key === "Control") {
     er.flipKey = down;
     syncTools(er);
-    schedule(er);
+    requestDraw(er);
     return;
   }
-  // Ctrl+Z 和 Ctrl+Y 还是 ComfyUI 自己的：一笔也是对这个图的一次改动，它的
-  // 撤销连笔画一起退。
   if (!down || event.ctrlKey || event.metaKey) return;
   if (event.key === "Escape" && (er.stroke || er.adjust)) {
     event.preventDefault();
@@ -582,63 +554,56 @@ function onKey(er, event, down) {
     finishAdjust(er, null, true);
     return;
   }
-  // [ 和 ] 改大小，加 Shift 改软边，和 Photoshop 一样。
   const key = brushKey(event);
   if (key) {
     event.preventDefault();
     event.stopPropagation();
     if (key.what === "soft") setSoft(er, steppedSoft(brushSoft(er), key.up));
-    else setSize(er, steppedSize(brushSize(er), key.up));
+    else setSize(er, steppedSize(brushWidth(er), key.up));
     notifyQgChange();
     return;
   }
-  // E 擦、B 把上面那张画回来，和「按触摸画遮罩」一致。
   const tool = toolKey(event);
   if ((tool === "erase" || tool === "paint") && !er.stroke && !er.adjust) {
     event.preventDefault();
     event.stopPropagation();
     er.back = tool === "paint";
     syncTools(er);
-    schedule(er);
+    requestDraw(er);
   }
 }
 
 function installPointer(er, signal) {
   const { canvas } = er;
   canvas.addEventListener("pointerdown", (event) => {
-    // 中键平移画布，和其它地方一样。
     if (!er.refs || (event.button !== 0 && event.button !== 2) || er.stroke || er.adjust) return;
     const point = pointOf(er, event);
     if (!point) return;
     event.preventDefault();
     event.stopPropagation();
-    try { canvas.setPointerCapture?.(event.pointerId); } catch { /* 指针已经没了 */ }
+    try { canvas.setPointerCapture?.(event.pointerId); } catch { /* 指针已没了 */ }
     er.pointer = point;
-    // Alt 加右键一起按下是调笔（Mac 上是 Control 加 Option 点一下）。只有 Ctrl
-    // 或只有右键，是做当前工具的反面。
     if (brushAdjusts(event)) {
       const rect = canvas.getBoundingClientRect();
       er.adjust = {
         id: event.pointerId,
-        // 按下去之前的笔，给 Escape 用，以及正在走的这次拖拽。
-        size: brushSize(er),
+        size: brushWidth(er),
         soft: brushSoft(er),
-        drag: startAdjust(event.clientX, event.clientY, { size: brushSize(er), soft: brushSoft(er) }),
+        drag: startAdjust(event.clientX, event.clientY, { size: brushWidth(er), soft: brushSoft(er) }),
         anchor: point,
-        // 屏幕一个像素对应几个图上像素。
         perPixel: canvas.width / Math.max(1, rect.width) / er.fit.scale,
       };
-      schedule(er);
+      requestDraw(er);
       return;
     }
     er.stroke = {
       id: event.pointerId,
       back: er.back !== brushFlips(event),
-      size: brushSize(er),
+      size: brushWidth(er),
       soft: brushSoft(er),
       points: [point],
     };
-    schedule(er);
+    requestDraw(er);
   }, { signal });
   canvas.addEventListener("pointermove", (event) => {
     const point = pointOf(er, event);
@@ -649,7 +614,7 @@ function installPointer(er, signal) {
       adjust.drag = moveAdjust(adjust.drag, event.clientX, event.clientY, adjust.perPixel);
       setSize(er, adjust.drag.brush.size);
       setSoft(er, adjust.drag.brush.soft);
-      schedule(er);
+      requestDraw(er);
       return;
     }
     if (er.flipKey !== event.ctrlKey) {
@@ -658,7 +623,7 @@ function installPointer(er, signal) {
     }
     const stroke = er.stroke;
     if (stroke && event.pointerId === stroke.id) extendStroke(stroke.points, point[0], point[1], Math.max(1, stroke.size / 12));
-    schedule(er);
+    requestDraw(er);
   }, { signal });
   canvas.addEventListener("pointerup", (event) => { finishStroke(er, event, false); finishAdjust(er, event, false); }, { signal });
   canvas.addEventListener("pointercancel", (event) => { finishStroke(er, event, true); finishAdjust(er, event, true); }, { signal });
@@ -676,12 +641,9 @@ function installPointer(er, signal) {
     er.pointer = null;
     er.flipKey = false;
     syncTools(er);
-    schedule(er);
+    requestDraw(er);
   }, { signal });
-  canvas.addEventListener("contextmenu", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-  }, { signal });
+  canvas.addEventListener("contextmenu", (event) => { event.preventDefault(); event.stopPropagation(); }, { signal });
   signal.addEventListener("abort", () => er.keys?.abort());
 }
 
@@ -695,15 +657,14 @@ async function save(er) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(saveRequest({
         pair: er.refs.pair,
-        top: topOf(er),
+        top: topSide(er),
         strokes: er.strokes,
-        layers: er.node.properties?.[LAYERS_PROPERTY] === true,
-        name: er.node.properties?.[NAME_PROPERTY],
+        layers: er.node.properties?.[PROP.layers] === true,
+        name: er.node.properties?.[PROP.name],
       })),
     });
     const answer = await response.json().catch(() => null);
     if (!response.ok) {
-      // 路由没话可说：这个 ComfyUI 是在更新之前启动的。
       const missing = (response.status === 404 || response.status === 405) && !answer?.error;
       throw new Error(missing
         ? zhPair("Restart ComfyUI, then save: this update only half loaded.", "重启一次 ComfyUI 再保存：这次更新只加载了一半。")
@@ -720,21 +681,20 @@ async function save(er) {
   }
 }
 
-// 把混合图做成 PNG，在这里按原图尺寸拼：笔画照视图的算法画，一个遮罩像素对
-// 一个图上像素。
+// 在浏览器里按原图尺寸拼出混合图，供复制用。
 function mixBlob(er) {
   const { width, height } = er;
-  const [top, under] = topOf(er) === "B" ? [er.imageB, er.imageA] : [er.imageA, er.imageB];
+  const [top, under] = topSide(er) === "B" ? [er.imageB, er.imageA] : [er.imageA, er.imageB];
   const mask = document.createElement("canvas");
-  const maskCtx = sized(mask, width, height);
-  for (const stroke of er.strokes) drawStroke(maskCtx, stroke, 1);
+  const maskCtx = context(mask, width, height);
+  for (const stroke of er.strokes) paintStroke(maskCtx, stroke, 1);
   const cut = document.createElement("canvas");
-  const cutCtx = sized(cut, width, height);
+  const cutCtx = context(cut, width, height);
   cutCtx.drawImage(top, 0, 0, width, height);
   cutCtx.globalCompositeOperation = "destination-out";
   cutCtx.drawImage(mask, 0, 0);
   const out = document.createElement("canvas");
-  const ctx = sized(out, width, height);
+  const ctx = context(out, width, height);
   ctx.drawImage(under, 0, 0, width, height);
   ctx.drawImage(cut, 0, 0);
   return new Promise((resolve, reject) => {
@@ -742,8 +702,6 @@ function mixBlob(er) {
   });
 }
 
-// 让服务器把 B 对齐到 A（用的就是「对齐到原图」那套量法），或者退回 B 原来的
-// 样子。面板自己换图；之后的保存和复制用的都是对齐后的 B，笔画留在原地。
 async function align(er) {
   if (er.aligning || !er.refs) return;
   if (er.refs.aligned) {
@@ -760,7 +718,6 @@ async function align(er) {
     });
     const answer = await response.json().catch(() => null);
     if (!response.ok) {
-      // 路由没有回话：这个 ComfyUI 是在更新之前启动的。
       const missing = (response.status === 404 || response.status === 405) && !answer?.error;
       throw new Error(missing
         ? zhPair("Restart ComfyUI, then align: the QG-tools update only half loaded.", "重启一次 ComfyUI 再对齐：QG-tools 的更新只加载了一半。")
@@ -792,8 +749,6 @@ async function align(er) {
   }
 }
 
-// 把混合图复制到剪贴板。浏览器只允许以 localhost 或 https 打开的页面往剪贴板
-// 写图片。
 function copy(er) {
   if (er.copying || !er.refs) return;
   if (!window.isSecureContext || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
@@ -808,7 +763,6 @@ function copy(er) {
   er.copying = true;
   syncTools(er);
   const picture = mixBlob(er);
-  // 图片要在这次点击里就开始写：Safari 只认点击，而大图要算一会儿。
   let write;
   try {
     write = navigator.clipboard.write([new ClipboardItem({ "image/png": picture })]);
@@ -831,7 +785,7 @@ function copy(er) {
   });
 }
 
-function makeToolButton(label, title) {
+function toolButton(label, title) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "qgtools-compare-tool";
@@ -840,8 +794,8 @@ function makeToolButton(label, title) {
   return button;
 }
 
-// 给一个对比面板做一套橡皮擦工具。`onSaved` 会拿到保存写了哪些文件。调用方
-// 把 `bar` 放在台面上方、`saveRow` 放在它下面一行，模式或图片变了就告诉它。
+// 给一块对比面板配一套橡皮擦工具。`onSaved` 收到保存写了哪些文件；调用方把
+// bar 放在台面上方、saveRow 放在下面一行，模式或图片变了就通知它。
 export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved, onAligned }) {
   const er = {
     node, root, stage, imageA, imageB, onSaved, onAligned,
@@ -849,6 +803,11 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
     mask: document.createElement("canvas"),
     live: document.createElement("canvas"),
     cut: document.createElement("canvas"),
+    glow: document.createElement("canvas"),
+    diff: document.createElement("canvas"),
+    diffRead: document.createElement("canvas"),
+    diffFor: -1,
+    picturesVersion: 0,
     dab: document.createElement("canvas"),
     dabKey: "",
     maskScale: 1,
@@ -859,21 +818,14 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
   };
   er.canvas.className = "qgtools-compare-erase";
   stage.append(er.canvas);
-  // 只读出口，给真机探针用：`er` 是闭包里的，外面拿不到，而「笔圈有没有跟着
-  // 指针消失」这类问题只有看数据源（er.pointer）才判得准，截图只能靠猜。
-  // 挂在 canvas 元素上而不是 window 上：节点一删，它跟着一起没。
+  // 只读出口给真机探针：er 在闭包里，点击状态只有看数据源才判得准。
   er.canvas.__qgErase = er;
 
   const click = (button, action) => {
     button.addEventListener("pointerdown", (event) => event.stopPropagation(), { signal });
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      action(event);
-    }, { signal });
+    button.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); action(event); }, { signal });
     return button;
   };
-
   const labelled = (name, help, ...controls) => {
     const wrap = document.createElement("div");
     wrap.className = "qgtools-compare-field";
@@ -885,7 +837,6 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
     return { wrap, label };
   };
 
-  // 图上面那行工具：画笔画什么、它多大、边多软、哪张图在上面，以及撤销。
   er.bar = document.createElement("div");
   er.bar.className = "qgtools-compare-erasebar";
   er.kindSwitch = makeSlideSwitch({
@@ -896,38 +847,21 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
     ],
     value: "erase",
     signal,
-    onChange: (value) => { er.back = value === "restore"; syncTools(er); schedule(er); },
+    onChange: (value) => { er.back = value === "restore"; syncTools(er); requestDraw(er); },
   });
   const SIZE_HELP = zhPair("How wide the brush is, in pixels of the picture. Drag here or on the number to change it. Also: the [ and ] keys, or hold Alt and the right mouse button on the picture and drag left or right.", "笔有多宽，单位是图上像素。在这里或数字上拖动就能改。也可以用 [ 和 ] 键，或者按住 Alt 加鼠标右键在图上左右拖。");
   const SOFT_HELP = zhPair("How soft the brush's edge is: 0 is a hard edge, 100 fades all the way from the middle. Drag here or on the number to change it. Also: Shift with [ and ], or hold Alt and the right mouse button on the picture and drag up (softer) or down (harder).", "笔边有多软：0 是硬边，100 从最中间就开始淡。在这里或数字上拖动就能改。也可以用 Shift 加 [ ]，或者按住 Alt 加鼠标右键在图上上下拖（往上软、往下硬）。");
   er.sizeBox = makeScrubInput({
-    value: brushSize(er),
-    min: ERASE_SIZE[0],
-    max: ERASE_SIZE[1],
-    step: 2,
-    fineStep: 1,
-    decimals: 0,
-    width: 66,
-    unit: "px",
-    title: SIZE_HELP,
-    onChange: (value) => setSize(er, value),
-    onSettle: () => notifyQgChange(),
+    value: brushWidth(er), min: ERASE_SIZE[0], max: ERASE_SIZE[1], step: 2, fineStep: 1,
+    decimals: 0, width: 66, unit: "px", title: SIZE_HELP,
+    onChange: (value) => setSize(er, value), onSettle: () => notifyQgChange(),
   });
   er.softBox = makeScrubInput({
-    value: brushSoft(er),
-    min: 0,
-    max: 100,
-    step: 5,
-    fineStep: 1,
-    decimals: 0,
-    width: 58,
-    unit: "%",
-    title: SOFT_HELP,
-    onChange: (value) => { setProperty(er, SOFT_PROPERTY, clampSoft(value)); schedule(er); },
+    value: brushSoft(er), min: 0, max: 100, step: 5, fineStep: 1,
+    decimals: 0, width: 58, unit: "%", title: SOFT_HELP,
+    onChange: (value) => { putProp(er, PROP.soft, clampSoft(value)); requestDraw(er); },
     onSettle: () => notifyQgChange(),
   });
-  // 每个数字前面带自己的名字。名字也能拖着改数字，盒子里的单位也算：整个字段
-  // 就是一个把手。
   const scrubField = (name, box, help) => {
     const { wrap, label } = labelled(name, help, box.root);
     box.input.setAttribute("aria-label", name);
@@ -945,40 +879,50 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
       { value: "A", label: "A", title: zhPair("A is on top; the brush shows B.", "A 在上面；画笔露出 B。") },
       { value: "B", label: "B", title: zhPair("B is on top; the brush shows A.", "B 在上面；画笔露出 A。") },
     ],
-    value: topOf(er),
+    value: topSide(er),
     signal,
     onChange: (value) => {
-      if (value === topOf(er)) return;
-      setProperty(er, TOP_PROPERTY, value);
+      if (value === topSide(er)) return;
+      putProp(er, PROP.top, value);
       notifyQgChange();
       syncTools(er);
-      schedule(er);
+      requestDraw(er);
     },
   });
   const topField = labelled(zhPair("On top", "在上面"), TOP_HELP, er.topSwitch.root).wrap;
-  // 对齐、撤销、清空贴在一起，放在右端，折行时也还在一起。
+  const DIFF_HELP = zhPair("On: what still differs between the two pictures glows teal. Paint over a glowing spot to take the other picture there, and the glow goes. Saving never includes the glow.", "开：两张图还不一样的地方亮青色。往亮的地方画，那块就换成另一张图，光也跟着没了。保存和复制都不带这层光。");
+  er.diffSwitch = makeSlideSwitch({
+    label: zhPair("Show what differs", "显示差异"),
+    offLeft: true,
+    options: [
+      { value: "off", label: zhPair("off", "关"), title: DIFF_HELP },
+      { value: "on", label: zhPair("on", "开"), title: DIFF_HELP },
+    ],
+    value: er.node.properties?.[PROP.diff] === true ? "on" : "off",
+    signal,
+    onChange: (value) => { putProp(er, PROP.diff, value === "on"); notifyQgChange(); requestDraw(er); },
+  });
+  const diffField = labelled("Diff", DIFF_HELP, er.diffSwitch.root).wrap;
   const steps = document.createElement("div");
   steps.className = "qgtools-compare-steps";
-  er.undoButton = click(makeToolButton(zhPair("UNDO", "撤销"), zhPair("Take back the last stroke, or a Clear.", "撤掉最后一笔，或者一次清空。")), () => {
+  er.undoButton = click(toolButton(zhPair("UNDO", "撤销"), zhPair("Take back the last stroke, or a Clear.", "撤掉最后一笔，或者一次清空。")), () => {
     if (!er.history.length && !er.strokes.length) return;
-    // 跟着工作流一起进来的笔迹没有自己的步骤可退：就把它最后一笔拿掉。
     er.strokes = er.history.length ? er.history.pop() : er.strokes.slice(0, -1);
-    keep(er);
+    persistPaint(er);
     rebuildMask(er);
     syncTools(er);
-    schedule(er);
+    requestDraw(er);
   });
-  er.clearButton = click(makeToolButton(zhPair("CLEAR", "清空"), zhPair("Take all the paint off. Undo brings it back.", "把笔迹全去掉。撤销能拿回来。")), () => {
+  er.clearButton = click(toolButton(zhPair("CLEAR", "清空"), zhPair("Take all the paint off. Undo brings it back.", "把笔迹全去掉。撤销能拿回来。")), () => {
     if (!er.strokes.length) return;
-    change(er, []);
+    commitStrokes(er, []);
     rebuildMask(er);
-    schedule(er);
+    requestDraw(er);
   });
-  er.alignButton = click(makeToolButton(zhPair("ALIGN", "对齐"), ""), () => align(er));
+  er.alignButton = click(toolButton(zhPair("ALIGN", "对齐"), ""), () => align(er));
   steps.append(er.alignButton, er.undoButton, er.clearButton);
-  er.bar.append(er.kindSwitch.root, sizeField, softField, topField, steps);
+  er.bar.append(er.kindSwitch.root, sizeField, softField, topField, diffField, steps);
 
-  // 图下面那行保存：名字、要不要图层、右端（眼睛最后落到的地方）的保存。
   er.saveRow = document.createElement("div");
   er.saveRow.className = "qgtools-compare-saverow";
   const nameField = labelled(zhPair("Name", "名字"), zhPair("What the saved files are called.", "保存的文件叫什么。"));
@@ -986,8 +930,6 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
   er.nameInput = document.createElement("input");
   er.nameInput.type = "text";
   er.nameInput.spellcheck = false;
-  // 上限跟着 SAVE_NAME_MAX 走：前端 typedName 已经截断，这里是浏览器自己的
-  // 第二道，两处写死同一个数迟早会不一致。
   er.nameInput.maxLength = SAVE_NAME_MAX;
   er.nameInput.setAttribute("aria-label", zhPair("File name", "文件名"));
   er.nameInput.addEventListener("pointerdown", (event) => event.stopPropagation(), { signal });
@@ -996,10 +938,9 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
     if (event.key === "Enter" || event.key === "Escape") er.nameInput.blur();
   }, { signal });
   er.nameInput.addEventListener("input", () => {
-    // 只有文件名能装下的字符留得下来，边打边筛。
     const clean = typedName(er.nameInput.value);
     if (clean !== er.nameInput.value) er.nameInput.value = clean;
-    setProperty(er, NAME_PROPERTY, clean);
+    putProp(er, PROP.name, clean);
   }, { signal });
   er.nameInput.addEventListener("change", () => { notifyQgChange(); syncTools(er); }, { signal });
   nameField.wrap.append(er.nameInput);
@@ -1013,11 +954,7 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
     ],
     value: "off",
     signal,
-    onChange: (value) => {
-      setProperty(er, LAYERS_PROPERTY, value === "on");
-      notifyQgChange();
-      syncTools(er);
-    },
+    onChange: (value) => { putProp(er, PROP.layers, value === "on"); notifyQgChange(); syncTools(er); },
   });
   const layersField = labelled("PSD", LAYERS_HELP, er.layersSwitch.root).wrap;
   er.saveButton = document.createElement("button");
@@ -1036,14 +973,13 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
   er.copyLabel.textContent = zhPair("Copy", "复制");
   er.copyButton.append(er.copyLabel);
   click(er.copyButton, () => copy(er));
-  // PSD 开关、复制和保存贴在右端一起。
   const saveEnd = document.createElement("div");
   saveEnd.className = "qgtools-compare-saveend";
   saveEnd.append(layersField, er.copyButton, er.saveButton);
   er.saveRow.append(nameField.wrap, saveEnd);
 
   installPointer(er, signal);
-  const resized = new ResizeObserver(() => schedule(er));
+  const resized = new ResizeObserver(() => requestDraw(er));
   resized.observe(stage);
   signal.addEventListener("abort", () => {
     resized.disconnect();
@@ -1057,7 +993,6 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
     bar: er.bar,
     saveRow: er.saveRow,
     get active() { return er.active; },
-    // 开 / 关橡皮擦模式。
     setActive(on) {
       er.active = Boolean(on);
       root.classList.toggle("is-erasing", er.active);
@@ -1067,21 +1002,18 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
         finishAdjust(er, null, true);
       }
       syncTools(er);
-      schedule(er);
+      requestDraw(er);
     },
-    // 两张图都上来了（或者传 null，表示正在来）。笔迹从节点上读，只在图的尺寸
-    // 没变时留下。
     setPictures(refs) {
       const ready = Boolean(refs && imageA.naturalWidth > 0 && imageB.naturalWidth > 0);
       er.refs = ready ? refs : null;
+      er.picturesVersion += 1;
       finishStroke(er, null, true);
       finishAdjust(er, null, true);
       if (ready) {
         const width = imageA.naturalWidth;
         const height = imageA.naturalHeight;
-        const stored = er.node.properties?.[PAINT_PROPERTY];
-        // 还是同一张尺寸的图，笔迹也是这块面板自己写进去的：不用重读，撤销
-        // 的步骤也留着。
+        const stored = er.node.properties?.[PROP.paint];
         const same = width === er.width && height === er.height && stored?.strokes === er.strokes;
         er.width = width;
         er.height = height;
@@ -1092,13 +1024,12 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
           rebuildMask(er);
         }
       }
-      er.sizeBox.set(brushSize(er));
+      er.sizeBox.set(brushWidth(er));
       er.softBox.set(brushSoft(er));
       syncTools(er);
-      schedule(er);
+      requestDraw(er);
     },
-    redraw: () => schedule(er),
-    // 外面有东西改了工具该显示的状态（filename 输入上接了一根线）。
+    redraw: () => requestDraw(er),
     refresh: () => syncTools(er),
   };
 }

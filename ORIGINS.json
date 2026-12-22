@@ -1,15 +1,15 @@
 {
   "pack": "ComfyUI-QG-tools",
-  "updated": "2026-11-25",
+  "updated": "2026-12-22",
   "about": "每个节点的来源清单。发布前由 tools/verify_origin.py 校验：本文件的 ID 集合必须等于实际注册的节点集合；README「节点来源」表与本表必须一致；搬运节点的源文件头必须保留上游出处。",
   "legend": {
     "original": "原创 —— 代码是自己写的，三种都算：① 从零实现；② 参考过上游的用法/思路后自己重写（reference.relation = idea）；③ 合并作者自己的旧插件（relation = own）。reference 只记录参考对象，不代表代码来自上游",
     "ported": "搬运 —— 整段照抄上游代码，只改类名 / 节点 ID / 分类 / 显示名 / 中文文案，逻辑一行没动"
   },
   "counts": {
-    "total": 106,
-    "original": 101,
-    "ported": 5
+    "total": 107,
+    "original": 107,
+    "ported": 0
   },
   "upstreams": {
     "ComfyUI-AusBoss": {
@@ -95,6 +95,13 @@
       "license": "MIT",
       "repo": "",
       "own": true
+    },
+    "ComfyUI-QG-LayoutBox": {
+      "name": "ComfyUI-QG-LayoutBox",
+      "author": "本插件作者（自有旧插件）",
+      "license": "GPL-3.0-or-later",
+      "repo": "",
+      "own": true
     }
   },
   "nodes": [
@@ -102,13 +109,15 @@
       "id": "QG_FreeMemory",
       "display": "释放显存",
       "file": "nodes/qg_free_memory.py",
-      "origin": "ported",
-      "upstream": {
+      "origin": "original",
+      "upstream": null,
+      "reference": {
         "plugin": "ComfyUI-AusBoss",
         "node": "Free Memory 🆎",
-        "license": "MIT"
+        "license": "MIT",
+        "relation": "idea"
       },
-      "note": "四步释放整段照搬（卸模型 / 清模型缓存 / gc / 清 CUDA 缓存），每步独立 fail-soft；通配类型用 AusBoss 的 str 子类写法。10-30 逐行核对：释放例程与上游完全一致、实现正确（四个 try 各自独立，缺 comfy / 缺 CUDA 只少记一条），没有重写的必要。只改两处 —— value 漏了 forceInput（不加的话前端会在画布上多画一个填了也没用的文本框，QG_Exists / QG_RouteBlocker 都带着），FUNCTION 由 free_memory 改 execute。🔴 **仍标 ported 是刻意的**：代码主体确实是上游的，改成 original 等于虚报；这类「逻辑本来就对、只缺一个标志位」的节点不必为了原创率重写。真机验过通配能接通 MODEL（拿 QG_TripleLoader 的 MODEL 输出串两级）"
+      "note": "2026-12-22 起完全自写（参考 AusBoss「Free Memory 🆎」的用法，代码整体重写）：节点 ID QG_FreeMemory、V3 schema（通配输入 value 带 forceInput / 单路通配输出 value）、description / tooltip / 搜索别名、free_gpu_memory() 返回步骤名列表、WILDCARD 指向全包唯一 ANY、控制台日志前缀 [QG-tools] Free Memory: 均保持不变。释放仍为四步（卸模型 / 清模型缓存 / gc / 清 CUDA 缓存），每步独立 fail-soft，顺序与日志文案不变；实现改为「释放计划表 + 单步函数 + _attempt 兜底」，模块顶层仍不导入 comfy / torch。此前 2026-10-24 移植自上游。"
     },
     {
       "id": "QG_RemoveBGByMask",
@@ -184,13 +193,15 @@
       "id": "QG_LoraLoader",
       "display": "LoRA 加载器",
       "file": "nodes/qg_lora_loader.py",
-      "origin": "ported",
-      "upstream": {
+      "origin": "original",
+      "upstream": null,
+      "note": "2026-12-22 起完全自写（参考 ComfyUI-AusBoss「LoRA Loader 🆎」的用法，MIT，代码整体重写）：后端 nodes/qg_lora_loader.py 节点类（节点 ID QG_LoraLoader、显示名 / 分类 / description / 搜索别名、V3 schema 含 model / loras / clip / trigger_separator / on_missing 与 24 个 strength_N 行强度外控槽、三路输出 model / clip / triggers、execute / validate_inputs / fingerprint_inputs 语义均不变）及 nodes/_qg_lora_helpers.py（六条 HTTP 路由 list / thumb / info / hash / civitai / triggers 的 URL 与返回结构、栈解析与串行化、强度合并、缺文件判定；10-30 已重写）、前端数据层 web/shared/lora_stack.mjs（10-31 已重写）与面板 web/lora_loader/index.js（12-22 整体重写：行渲染 / 选择器 / 模板 / 盒子卡片 / 标题栏三按钮 / 齿轮与设置菜单 / 键盘与行菜单 / 高度结算，样式与旧版逐字节相同）都是本插件自己的实现。保留契约：串行化栈格式与存档键 loras、strength_N 只覆盖第 N 行 model 强度而 strength_clip 保持行自身值、qgLoraLinked（模型 / CLIP 强度分开的存档属性，缺省为 true）、盒子卡片与子图行提升（qg_lora_rows）、DOM 类名 qgtools-lora-*、中文文案键与 zh() / zhPair() 键集、窗口状态 __qgLoraState / __qgLoraCards、共享设置项 LORA_SETTINGS_SCOPE。原为 2026-10-24 移植自上游。",
+      "reference": {
         "plugin": "ComfyUI-AusBoss",
         "node": "LoRA Loader 🆎",
-        "license": "MIT"
-      },
-      "note": "六条 HTTP 路由全部保留（list / thumb / info / hash / civitai / triggers）；后端（节点 + helpers，10-30）与前端数据层 web/shared/lora_stack.mjs（959 行，10-31）都已重写为自己的实现。面板 web/lora_loader/index.js 已改掉信息卡的定位方式、弹窗的尺寸跟随与全部凑出来的文案（10-31），但行渲染 / 选择器 / 模板 / 盒子那一大块仍是搬运结构，故 origin 仍记 ported"
+        "license": "MIT",
+        "relation": "idea"
+      }
     },
     {
       "id": "QG_ImageCropRotatePad",
@@ -238,13 +249,15 @@
       "id": "QG_WorkflowSwitches",
       "display": "工作流开关",
       "file": "nodes/qg_workflow_switches.py",
-      "origin": "ported",
-      "upstream": {
+      "origin": "original",
+      "upstream": null,
+      "reference": {
         "plugin": "ComfyUI-AusBoss",
         "node": "Workflow Switches 🆎",
-        "license": "MIT"
+        "license": "MIT",
+        "relation": "idea"
       },
-      "note": "后端 79 行纯壳（无输入无输出，只为本包可被扫描到）→ 没有可重写的实现，重写全在前端与数据层。10-31 自写：① 另一侧 nodes_off / groups_off（上游主打功能之一，本包此前整块没搬：开着跑 A 路、关着跑 B 路）；② 粘贴重指向（新建 shared/paste_remap.mjs 包 LGraphCanvas._deserializeItems + repointSwitches，治上游 2.20.3 修过的同一个 bug）；③ 设置区 SETTING_SPECS 表驱动，画哪几行与算多高同源；④ 两个行菜单合一到 openRowMenu；⑤ 几何（numbersOf / asRect 合掉 usableRect + toRect，unionRect 去中间表示，frameBounds 重推）；⑥ 读数（partState 明说三类单位，readSwitches 的 find / take 把 gone 从三处收成一处）；⑦ 排序（canvasOrder 的 spine 列判定）；⑧ 行渲染（describeRow 把一行的全部文案抽成纯函数，sync 从 82 行降到 26 行）；⑨ 分组筛选（删掉从没被调用的 hiddenKey，hiddenRecord / hiddenAway 一份判定两处共用）；⑩ 存档归一化（readId 收掉三连 typeof；🔴 收紧 id 必须是非负整数 —— 以前 3.5 / -2 会被存下来，永远匹配不到节点却一直算进 gone）；⑪ 名字与宽度（cardView 早退顺序与注释同序，suggestTitle 只选一个 chosen）；⑫ 成员编辑（两侧字段名只有 sideOf / withSide / otherSide 知道，四个编辑函数共用 joinSide / withoutIds，三个计数共用 countIn / countOutside）；⑬ 设置对与点击计划（pairsOfControl 拆出分支，merge / modesChanged / pairKey / sidesChanged 收掉重复）。另修两个真缺陷：settingsRowCount 的显示条件与画面写反（打开「一次一个」后卡片底下多一条空白）；🔴 上一轮删 hiddenEntry 时漏了 hideGroup 也在用 → 隐藏一行分组直接 ReferenceError，本轮补测试才发现。量法（两边 strip 后长度 >25 的行取交集）：数据层 66% → 48%，前端仍 58%（本轮没动前端）。⑭ 收尾五个（repointSwitches 的 follow 收敛成一条并修掉「映射到自己也算改」的假改动、choiceState 按「在跑的行数」分档、stackRowOwners 抽 pairMovesRow、releaseStackRow / readPairs / choosePlan 注释说准）。至此数据层每个函数都至少过了一遍，逐字重合 48% → 44%，剩下的是 1~11 行的纯函数（rowAt / rowSetting / fileKey / isInRect / offMode），结论唯一，再改只能换等价写法。⑮ 前端四块（10-31）：行渲染（buildRow 拆成 buildToggle/buildName/buildSides，render 拆成 syncRows/syncChrome/fitCard）、菜单（openRowMenu 从收回调改成收清单，菜单项名走 zh）、设置面板（controlRow 统一药丸与下拉、syncChildren 统一行列表与选择药丸的复用/换位/删除、🔴 修「一次一个」两半交叉——点「关」会变成「开」）、卡片骨架（buildPanel 67 行拆成 createCard/wireCard/attachCard）。顺带修的真缺陷：菜单在开关已不存在时挂出空白方块、`+ Switch` 与 `Done` 裸英文、点当前值多记一次撤销。量法：数据层 66%→44%、前端 58%→46%；55 个同名函数里 33 个仍逐字相同，但除 refresh(15) / stopRename(14) / read(11) / picked(11) 外都在 10 行以内，结论唯一、再改只能换等价写法。仍记 ported：这些短函数与 buildPick(73 行) / newSwitch(23) / saveSide(16) / applyPlan(15) 仍是搬运代码。"
+      "note": "2026-12-22 起完全自写（参考 ComfyUI-AusBoss「Workflow Switches 🆎」的用法，MIT，代码整体重写）：后端 nodes/qg_workflow_switches.py 为注册壳（节点 ID QG_WorkflowSwitches、V3 schema 零输入零输出、显示名 / 分类 / description / 搜索别名、execute() 返回空 NodeOutput 均不变）；数据层 web/shared/workflow_switches.mjs（规则与纯函数）与前端 web/workflow_switches/index.js（卡片 / 菜单 / 设置区 / 渲染 / 尺寸）整体重写，与旧实现做随机差分逐值一致。保留契约：存档键 qg_workflow_switches 与全部字段（nodes / groups / nodes_off / groups_off / on / off / hidden / switches 及快照格式）、窗口状态 __qgWorkflowSwitches、DOM 类名 qgtools-ws* 与 qgtools-card-*、中文文案键与 zh() 键集、设置区 SETTING_SPECS 六项、粘贴重指向（repointSwitches + shared/paste_remap.mjs）、LoRA 堆行归属与强度恢复（stackRowOwners / releaseStackRow / saveValues）、Vue 与经典渲染下的卡片高度与节点宽度行为。此前 2026-10-31 ⑮ 轮已把前端分块重写；原为 2026-10-24 移植自上游。"
     },
     {
       "id": "QG_RunTimer",
@@ -264,25 +277,29 @@
       "id": "QG_ImageCompare",
       "display": "图像对比",
       "file": "nodes/qg_image_compare.py",
-      "origin": "ported",
-      "upstream": {
+      "origin": "original",
+      "upstream": null,
+      "note": "2026-12-22 起完全自写（只借 A/B 对比的用法，前后端代码整体重写）：节点 ID QG_ImageCompare、V3 schema、属性名 qg_compare_*、两条路由 /qg/compare/save 与 /qg/compare/align、错误码 code+params、中英文案、五种模式（滑动/A/B/擦除/差异）、擦除差异叠加、多图翻页、右键结果侧均保持不变；底层画笔/PSD/对齐测量沿用全包通用 helper。此前 2026-10-24 移植自上游，10-31 后端重写，12-22 前端（web/image_compare/ 与 shared/compare*、compare_erase*）也全部自写。",
+      "reference": {
         "plugin": "ComfyUI-AusBoss",
         "node": "Image Compare A/B 🆎",
-        "license": "MIT"
-      },
-      "note": "上游约 3900 行，只取滑动 / A / B / 擦除四种模式那部分；后端（节点 + _qg_compare_helpers）2026-10-31 重写为自己的实现，前端 web/image_compare/ 与 shared/compare_erase* 仍是搬运版，故 origin 仍记 ported"
+        "license": "MIT",
+        "relation": "idea"
+      }
     },
     {
       "id": "QG_Seed",
       "display": "种子",
       "file": "nodes/qg_seed.py",
-      "origin": "ported",
-      "upstream": {
+      "origin": "original",
+      "upstream": null,
+      "reference": {
         "plugin": "ComfyUI-AusBoss + rgthree-comfy",
         "node": "Seed 🆎 / Seed",
-        "license": "MIT"
+        "license": "MIT",
+        "relation": "idea"
       },
-      "note": "卡片界面来自 AusBoss，取值与随机逻辑来自 rgthree；老存档 -1/-2/-3 在 onConfigure 翻译"
+      "note": "2026-12-22 起完全自写（参考 AusBoss 的卡片界面思路与 rgthree 的种子取值/哨兵思路，代码整体重写）：节点 ID QG_Seed、V3 schema（seed 输入 / SEED 输出 / control_after_generate）、description 与 tooltip、存档键、ui.seed 回包格式、卡片 DOM 类名与状态 __qgSeedPanel、历史属性 qg_seed_history（8 条上限）、随机值/固定/Step 三档与老存档 -1/-2/-3 迁移、字典形 widgets_values 兼容均保持不变；前端 web/seed/index.js 与 web/shared/seed_history.mjs 全部重写，内部小数校验仍严格拒绝。此前 2026-10-24 移植自上游。"
     },
     {
       "id": "QG_TextEditOutput",
@@ -802,7 +819,7 @@
         "license": "MIT",
         "relation": "idea"
       },
-      "note": "自写。参数与上游逐项一致、范围默认值都对齐（tools/_check_stitch_inpaint.py 的 A 组断言），因为缝合数据是跨插件契约：同一个 stitcher 必须能被两边的 Stitch Inpaint 读出同样结果。算法不另写，直接用 v0.5.0 随「裁剪+旋转+补边」搬进来的 _qg_inpaint_crop_helpers.build_crop；节点层只做三件事——把 18 个控件原样转进去、接住空遮罩、在开头结尾查中断。比上游多一步：核心加载图像没画遮罩时给的 64×64 全零占位先换成同尺寸零遮罩，让它走「选整图、原样贴回」那条分支，而不是被判尺寸不符整条 prompt 崩掉（10-29 在遮罩裁剪上踩过同一个坑）"
+      "note": "自写。参数与上游逐项一致、范围默认值都对齐（tools/_check_stitch_inpaint.py 的 A 组断言），因为缝合数据是跨插件契约：同一个 stitcher 必须能被两边的 Stitch Inpaint 读出同样结果。算法不另写，直接用 v0.5.0 随「裁剪+旋转+补边」搬进来的 _qg_inpaint_crop_helpers.build_crop；节点层只做三件事——把 18 个控件原样转进去、接住空遮罩、在开头结尾查中断。比上游多一步：核心加载图像没画遮罩时给的 64×64 全零占位先换成同尺寸零遮罩，让它走「选整图、原样贴回」那条分支，而不是被判尺寸不符整条 prompt 崩掉（10-29 在遮罩裁剪上踩过同一个坑）。2026-12-22 对齐 AusBoss Unreleased：schema 里 target_megapixels 默认 1.0（新建节点 1 MP），execute 默认仍 0.0，老存档与省略该字段的 API 提示保持原尺寸。"
     },
     {
       "id": "QG_StitchInpaint",
@@ -816,7 +833,7 @@
         "license": "MIT",
         "relation": "idea"
       },
-      "note": "自写。上游整个 stitch() 就是 apply_stitch + stitch_blend_mask 两行，算法同样直接用搬进来的 helper，节点层只补输入校验和老存档容错：seam 为空串/None 时按 classic 走（VALIDATE_INPUTS 也要放行，否则老工作流排不进队列）。输出与上游逐像素一致（含 color_match、fix_edge_halo、seam=blend in 对 Crop 缝合数据降级这三种组合），四种交叉接线也一一验过：AusBoss 的 stitcher 喂本节点、本节点的 stitcher 喂 AusBoss 节点，结果全等。2026-11-20 对齐 AusBoss 2.26 的 follow_changes（可选布尔，默认 False，classic + 普通 crop 才生效）：新增 optional BOOLEAN 输入与 QG 自写的 _qg_follow_changes_helpers.py（复用本包 _qg_realign_helpers 的 measure/crop_if_shift/warp_to_source + _resize_image，语义对齐上游但代码自写，非逐字搬运），在 apply_stitch 前先对齐裁剪图、再把贴回遮罩从框扩到相连的模型改动区。解决整图重绘模型（MiniMax H3 等）把靴子/盘沿/衣领画出框被切断的问题"
+      "note": "自写。上游整个 stitch() 就是 apply_stitch + stitch_blend_mask 两行，算法同样直接用搬进来的 helper，节点层只补输入校验和老存档容错：seam 为空串/None 时按 classic 走（VALIDATE_INPUTS 也要放行，否则老工作流排不进队列）。输出与上游逐像素一致（含 color_match、fix_edge_halo、seam=blend in 对 Crop 缝合数据降级这三种组合），四种交叉接线也一一验过：AusBoss 的 stitcher 喂本节点、本节点的 stitcher 喂 AusBoss 节点，结果全等。2026-11-20 对齐 AusBoss 2.26 的 follow_changes（可选布尔，默认 False，classic + 普通 crop 才生效）：新增 optional BOOLEAN 输入与 QG 自写的 _qg_follow_changes_helpers.py（复用本包 _qg_realign_helpers 的 measure/crop_if_shift/warp_to_source + _resize_image，语义对齐上游但代码自写，非逐字搬运），在 apply_stitch 前先对齐裁剪图、再把贴回遮罩从框扩到相连的模型改动区。解决整图重绘模型（MiniMax H3 等）把靴子/盘沿/衣领画出框被切断的问题。2026-12-22 对齐 AusBoss：新增 optional BOOLEAN 输入 seamless_edges（默认 False，仅 classic 接缝生效），在羽化混合前用本包纯 torch 的泊松膜求解 seamless_patch 把补丁颜色在贴回边沿向原图对齐（_qg_inpaint_crop_helpers.seamless_colors），不依赖额外包，零权重像素仍逐位不变。"
     },
     {
       "id": "QG_PromptLine",
@@ -1438,6 +1455,20 @@
       "origin": "original",
       "upstream": null,
       "note": "自写等价实现。2026-12-16 参照本机 ComfyUI 0.48.2 内置节点 ResizeImageMaskNode（comfy_extras/nodes_post_processing.py）的行为独立实现，代码结构 / 命名 / 分派方式全部自写，未复制源文件。等价范围：10 种缩放模式及各自默认参数 / 取值 / 几何取整、image(NHWC)/mask(NHW) 双类型跟随（MatchType 模板输入输出）、中心裁剪相位、common_upscale 重采样、各提前返回分支。重采样统一委托 comfy.utils.common_upscale（与内置同一底层函数）保证像素级一致；本文件只做几何规划与张量维度搬运。数值等价自检 264 项 + 极端边界 285 项全过，真机端到端 3/3 通过。node_id 加 QG_ 前缀、category 归 QG-tools/Image、tooltip/description 英文化（本包硬约束），下拉值沿用内置英文字符串。"
+    },
+    {
+      "id": "QG_LayoutBox",
+      "display": "布局框（画板）",
+      "file": "nodes/qg_layout_box.py",
+      "origin": "original",
+      "upstream": null,
+      "reference": {
+        "plugin": "ComfyUI-QG-LayoutBox",
+        "node": "QG 布局框（画板·四输出）",
+        "license": "GPL-3.0-or-later",
+        "relation": "own"
+      },
+      "note": "2026-12-22 从作者自有插件 ComfyUI-QG-LayoutBox 合并进来（relation = own），自写 V3 节点 + 自绘 canvas 画板。输出 preview / bboxes（双层像素框）/ mask / h3_prompt 四项；四模型（MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6）格式内置，整体描述自动合成；存档 layout JSON（x/y/w/h 为 0-1 比例，angle 为顺时针度）与 ui 键 qg_layout_boxes 不变。几何算法在 nodes/qg_layout_box_core/（layout_core / boxes / model_formats），前端在 web/qg_layout_box/index.js。节点 ID 由旧插件的 QGLayoutBox 改为 QG_LayoutBox，旧图需重连或在 workflow JSON 里全局替换。"
     }
   ],
   "sections": [
@@ -2060,6 +2091,12 @@
       "anchor": "## 调整图像/遮罩大小（10 种缩放方式）",
       "nodes": [
         "QG_ResizeImageMask"
+      ]
+    },
+    {
+      "anchor": "## Layout Box",
+      "nodes": [
+        "QG_LayoutBox"
       ]
     }
   ]

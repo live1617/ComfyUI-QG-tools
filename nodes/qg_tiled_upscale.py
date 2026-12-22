@@ -14,7 +14,7 @@ from ._qg_tile_helpers import describe_plan, plan_tiles
 from ._qg_tile_image_helpers import STITCHER_KIND, _model_enlarge, _resample, _rgb
 
 # Qwen-Image 2.1 accepts at most 2048x2048 per redraw (~4.19 MP). 4.6 MP leaves
-# a little headroom for the same grid math AusBoss uses.
+# a little headroom for the rounding of the tile grid.
 QWEN_SAFE_TILE_MP = 4.6
 
 class QGTiledUpscale(io.ComfyNode):

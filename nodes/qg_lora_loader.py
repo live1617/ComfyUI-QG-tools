@@ -1,19 +1,20 @@
-"""QG LoRA Loader.
+"""QG LoRA 加载器（LoRA Loader）。
 
-Originally ported from ComfyUI-AusBoss (nodes/node_lora_loader.py), MIT licensed.
-The backend (this file and nodes/_qg_lora_helpers.py) was rewritten for
-ComfyUI-QG-tools on 2026-10-30: the six HTTP routes keep their URLs and payloads
-(list / thumb / info / hash / civitai / triggers) because the front end calls
-them, but every routine behind them is this pack's own. The node's interface -
-ID, inputs, outputs, the serialized stack format - is unchanged, so saved
-workflows keep working.
+2026-12-22 起完全自写：参考 ComfyUI-AusBoss「LoRA Loader 🆎」的用法（MIT），
+后端（本文件与 nodes/_qg_lora_helpers.py，helpers 于 2026-10-30 重写）、
+前端数据层 web/shared/lora_stack.mjs（2026-10-31 重写）与面板
+web/lora_loader/index.js（2026-12-22 整体重写）都是本插件自己的实现。
 
-The front end under web/lora_loader/ is still the ported one, hence the origin
-in ORIGINS.json stays "ported".
+对外契约全部保留：节点 ID `QG_LoraLoader`、显示名、分类、description /
+搜索别名、V3 schema（model / loras / clip / trigger_separator / on_missing
+与 24 个 strength_N 行强度外控槽）、三路输出（model / clip / triggers）、
+串行化栈格式、六条 HTTP 路由（list / thumb / info / hash / civitai /
+triggers）的 URL 与返回结构。老工作流照旧打开、照旧出图。
 
-Modified for ComfyUI-QG-tools on 2026-10-24: renamed to the QG_ prefix, category and
-display name localized, tooltips and comments rewritten.
-Third-party notice: THIRD-PARTY-NOTICES.md.
+`strength_N` 接线的语义：只覆盖第 N 行的 model 强度，`strength_clip`
+保持行自身值（与官方 LoraLoader 一致）。`execute` / `validate_inputs` /
+`fingerprint_inputs` 对缺文件、坏栈、分隔符与 clip 是否接线的处理与旧版
+逐项一致。
 """
 
 from __future__ import annotations

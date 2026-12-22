@@ -23,6 +23,14 @@ CREATIVITY_LADDER: dict[int, tuple[float, ...]] = {
 }
 DEFAULT_CREATIVITY_INDEX = 4
 
+# 第一版权重只烘焙 19 行（= LEGACY_ROWS，不含 NATIVE_X1_ROWS），因此仅支持 2x/4x。
+# 这两档的档位值与新版完全相同（都落在 LEGACY_ROWS 内），单列一份供档位自适应
+# 判定与告警使用：绝不能把 1x 专有档误当作旧权重可用。
+LEGACY_CREATIVITY_LADDER: dict[int, tuple[float, ...]] = {
+    2: CREATIVITY_LADDER[2],
+    4: CREATIVITY_LADDER[4],
+}
+
 SUPPORTED_FACTORS: tuple[int, ...] = (1, 2, 4, 8, 16)
 
 # 8x/16x 用两阶段级联实现：模型原生只支持 1/2/4。

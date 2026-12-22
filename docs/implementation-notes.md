@@ -5,6 +5,67 @@
 
 ---
 
+## Kandinsky SR2 节点 P0 增强（2026-12-21）
+
+依据桌面的《QG-KandinskySR2 改进任务包》建议报告，先实施 P0 三项，随后追加 P1 四项
+（P1-8 GGUF 因需 pip 外部依赖 `gguf`、按用户约束未做；P2 观察项未做）。
+包内 `plugin_current/` 与安装目录逐字节一致（权威版）；官方 1.1.1 参考只读语义、
+实现独立编写（未复制其源码）。改动均在 `nodes/qg_kandinsky.py` 与
+`nodes/qg_kandinsky_sr2/{constants,engine}.py`，节点 ID 不变、新输入全部 socketless
+且默认值与现行行为逐位一致。
+
+- **P0-1 时间步覆盖**：两节点加 `timestep_override`（字符串，默认 `auto`）。
+  `execute` 透传给 `engine.upscale(..., override=)`；引擎本就支持 override，底层
+  `resolve_timestep` 已校验"数值必须在烘焙表内"。遮罩双节点内部两通（base/protect）
+  共用同一覆盖值；8/16 级联只作用于第一段（沿用既有语义）。
+- **P0-2 1x 保锐参数化**：`QG_KandinskyUpscale` 加 `sharpen_strength`（0–2，默认 1.0）
+  与 `sharpen_sigma`（0.5–3，默认 1.5），沿 `upscale → _upscale_single → residual_sharpen`
+  透传；`strength=0` 时跳过高频回注。默认 1.0/1.5 即现行固定值，2x/4x/级联不受影响。
+- **P0-3 旧权重档位自适应**：`constants.py` 新增 `LEGACY_CREATIVITY_LADDER`（2x/4x，
+  数值与新版相同，1x 专有档不收录）。`engine._is_legacy_baked()` 按"19 行且不含 1x
+  专有时间步"识别第一版权重：2x/4x 档位自动沿用旧表并回写一次告警日志；1x **整档拒绝**
+  （开头即判，不看时间步数值），精确提示"第一版权重仅支持 2x/4x"，不再笼统说"换权重"。
+  整档拒绝的原因：旧表后几行（0.07/0.086/0.1/0.118）虽与 1x 高档数值重合，但 1x 的
+  编码路径（不重采样）与新权重配套，旧权重没有 1x 专项烘焙行，不能拿来凑 1x。26 行
+  权重逻辑完全不变。本包的 19 行权重是纯 `LEGACY_ROWS`（不含 1x 的 7 行），与官方
+  "含 x1 行但档位表不同"的旧 bundle 是两种东西，故未照搬官方的 x1 旧档位表。
+
+验证：`_check_kandinsky_p0.py` 静态断言 + 契约测试覆盖 26/19 行 × creativity 0–8 ×
+1x/2x/4x × alpha × 空 batch，以及 override 三类用例（合法/非法/auto）。备份
+`backup/qg_kandinsky{,-engine,-constants}-before-p0-20261221.*`；材料在
+`intake/qg-kandinsky-sr2-20261221/`。
+
+## Kandinsky SR2 节点 P1 增强（2026-12-21）
+
+同任务包 P1 四项，改 `qg_kandinsky.py` 与 `engine.py`；新输入全为 socketless、
+默认值逐位保持现行行为，老工作流零改动可跑。官方 1.1.1 只读参考语义，实现独立编写。
+
+- **P1-5 自动 tile_batch**：两节点 `tile_batch` 下限从 1 改为 0，`0`=按空闲显存自动估算。
+  纯函数 `estimate_tile_batch(free, per_tile, cap=8)` 预留 512MiB 后整除、钳制 1–8，
+  非法/零值回落 1；`_tile_peak_bytes` 按 latent 边长四次方缩放（128 latent 约 1.5GiB，
+  由官方 H100 实测反推）。`_denoise` 的 OOM 回退：批大小>1 时若整块 forward 抛显存不足，
+  把当前 chunk 降到 1 逐块重试，避免估算偏差导致整任务失败。默认 1 不变。
+- **P1-6 级联参数开放**：`QG_KandinskyUpscale` 加 `refine_creativity`（0–4，默认 1），
+  只作用于 8x/16x 第二段；第一段仍用 `creativity`。`upscale(... refine_creativity=)` →
+  `_upscale_cascade`；默认 None/1 时沿用原锁定值 1，行为不变。`CASCADE_PLANS` 锁定值未改。
+  遮罩双节点未加此输入（其两通语义不同）。
+- **P1-7 1x 可选色彩对齐**：Upscale 加 `color_align`（off / mean-std / lab，默认 off），
+  仅 1x 生效。`mean-std` 逐通道把增强图均值标准差对齐原图；`lab` 用独立实现的
+  sRGB↔Lab（D65）只把原图 a/b 低频（高斯模糊后）换给增强图，L 保留增强结果，避免亮度回退。
+  `off` 原样返回；2x/4x/级联不受影响。算法在本子包内独立实现，未引用 color match 节点。
+- **P1-4 双 GPU 并行（实验性）**：Upscale 加 `multi_gpu`（布尔，默认关）。
+  `can_use_multi_gpu(requested, device_count)` 纯函数判断是否启用；开启且 ≥2 卡时
+  `_denoise_dual` 把 DiT deepcopy 到第二卡、奇偶 tile 分流、线程池交错执行，先各用真实 tile
+  预热一次。任何异常由 `_denoise` 捕获后 `soft_empty_cache()` 并自动回退单卡；
+  不足两卡时日志告警后直接走单卡。默认关，encode/decode 仍在主卡。
+  🔴 本机单卡（device_count=1），仅验证了自动拒绝回退路径，双卡并行的吞吐收益未实测。
+
+验证：`_check_kandinsky_p1.py` 静态断言 + 纯函数/张量契约（自动批大小边界、Lab 往返、
+色彩对齐形状与范围、双卡判定与全链路签名透传）；备份
+`backup/qg_kandinsky{,-engine,-constants,-checkpoint}-before-p1-20261221.*`。
+
+---
+
 ## Nodes 2.0（Vue 渲染）适配
 
 ComfyUI 新版可以把节点渲染成 Vue 组件（设置里的「Nodes 2.0 / Vue 渲染」）。
@@ -321,3 +382,206 @@ QG_MaskCrop / QG_CropRestore 的裁剪与贴回链路按孤海口径对齐过；
 - 清理：`editableTable` 返回 `cancelDrag`，`closeEditor()` 经 `activeDialog.cleanup` 调用三张表的 `cancelDrag`，拖拽中按 Esc / 点外部关闭对话框不会在 document 上留监听。
 
 验证：8188 真机拖拽探针（三张表各测拖到前面/末尾、单纯点手柄不变、保存顺序、重开保持）全过；`_probe_load_crop.cjs` 29 项、`tmp/qg_recheck_probe.cjs`、`_check_review_fixes.mjs` 35/0、`_check_note.py` 55/0、`verify_i18n` / `reverse` / `bilingual`、`js_check` 98/0 全过。
+
+## 循环节点对标官方：P0/P1/P2 增强（2026-12-22）
+
+依据《QG 循环节点与 ComfyUI 官方循环节点对比及借鉴建议报告》实施。官方 `nodes_loop.py` 是「入口静态全量展开 + `loop_boundary` 内核校验 + `external_block` 门控」，QG 是「终点尾递归逐轮展开 + 运行时图探测」，两套架构不兼容；所有借鉴均做**语义等价的独立实现**，不复制官方源码、不引入 `loop_boundary`（避免触发与尾递归冲突的内核校验）。
+
+- **P0.1 显式副作用槽**：`QG_ForLoopEnd` 新增 `terminations`（`io.Autogrow.TemplatePrefix`，`termination0..49`，min=0，默认空）。关键坑：`Autogrow.TemplatePrefix` 的槽以 `termination0..N` **顶层参数**传给 execute（官方 `EndLoop.execute(cls, accumulate, **kwargs)` 即靠 `**kwargs` 接收），不是打包进 `terminations` 的 dict——第一版只收 `terminations` 导致 `TypeError: unexpected keyword argument 'termination0'`，已改为 `**kwargs` + `_termination_sources(terminations, kwargs)` 双形态兼容。展开时把 `termination` 源节点强制纳入 `contained`（每轮克隆执行）；槽为空时保留原 `_explore_output_nodes` 前缀拼接回退，老工作流零改动。
+- **P0.2 提交期自检**：`_validate_pairing()` 在 execute 前检查 flow 是否指向起点、起点是否存在、一起点是否配多终点；`dynprompt is None` / `open_id is None` 改为抛带节点 ID 的 `ValueError`。关键坑：展开轮次里 `open_id` 带前缀（如 `1.0.0`），必须 `get_display_node_id()` 映射回原始 id 再与 `original_prompt` 比对，否则每轮误报。`total` / `list` 上游解析失败也改为明确报错。
+- **P1.1 List 模式 + 首末轮**：`QG_ForLoopStart` 新增 `mode`（simple/List，optional，默认 simple）、`list`（optional）、`is_first` / `is_last` / `list_item` 三个输出（追加在末尾，不动 value1..4 槽位）。`mode` 必须 optional——新增 required 输入会破坏老工作流 API JSON。List 轮数取列表长度，终点 `_resolve_count()` 从 `output_cache` 读运行时 list。
+- **P1.2 迭代缓存**：起点 `fingerprint_inputs()` 返回 `None`（开，允许复用）/ `float("NaN")`（关，强制重算），默认关。注意这是跨 prompt 复用，不降低单次运行峰值显存。
+- **P2**：落地文本进度推送（终点 `show_progress`，`PromptServer.send_progress_text`，默认关）。**未做** `MatchType.Template`（收紧 AnyType 契约，与"老工作流零改动"硬约束冲突）、`accumulate`（输出变 list 与 4 槽冲突）、显式 `parent_iteration`（历史实测嵌套循环已可用，无需额外接口）——均在 README 与汇报中如实说明。
+
+验证：8199 真机 `_verify_loop_p0p1p2.py` 覆盖老工作流零改动、List 模式、首末轮、terminations、错误场景；静态 `_check_qg_for_loop.py` 全过；V3 契约、汉化、js_check 见交付汇报。备份 `backup/*-before-loop-p0p1p2-20261222.*`。
+
+## 图像对比补齐 AusBoss 的四项能力（2026-12-22）
+
+`QG_ImageCompare` 原本是从 ComfyUI-AusBoss（MIT）移植的简化版。本次按用户要求把截图里缺的四项补回，仍保留 QG 的 V3 节点 ID、中文文案、结构化错误码与既有缓存失效版本串策略（本轮统一 bump 到 `202612221300`）。
+
+- **Diff 模式**：模式条从 4 个按钮变 5 个（Slide / A / B / Erase / Diff）。`web/shared/compare.mjs` 新增 `diffPixels` / `diffLabel` / `diffOverlay`，阈值 10、增益 4、青色 `[69,214,203]` 与 AusBoss 同口径；`index.js` 把两张图按 A 的尺寸读到 2048 边长上限内的 canvas，变化像素亮青色，说明行写变化占比（中文走 `diffLabel(changed, true)`）。`COMPARE_MODES` 与 `compareSwitchValue` 同步收 `diff`，老存档里的旧模式值仍由 `normalizeCompareMode` 兜底。
+- **擦除 Diff 叠加**：`compare_erase_stage.mjs` 新增 `qg_compare_erase_diff` 属性与 off/on 滑条；一对图只算一次叠加层（`picturesVersion` 失效），画过的地方用遮罩 `destination-out` 抠掉，所以擦到哪亮到哪。叠加层只在屏幕 canvas 上，保存 / 复制都不带。
+- **多图翻页**：`findComparePairs()` 取一次运行里的全部 `a_images/b_images`，`findCompareImages()` 退化为取第一对；底部 `‹ 2 / 5 ›` 步进器只有多对时才显示。节点宽度下限改为随步进器 + 模式条实测宽度变化，箭头出现时把节点撑到够宽；对齐后的 B 写回 `state.pairs[state.index]`，擦除保存的也是当前那一对。后端不用改：列表输入仍由 ComfyUI 逐项执行，每次各自写 temp 预览与 pair 键。
+- **右键结果侧**：`qg_compare_rest` 属性随工作流保存，`getExtraMenuOptions` 里切换「指针离开后停在 A / B」。老工作流没有该属性时继续按连线推断，不在打开时写回；`onConfigure` / `onConnectionsChange` 都清推断缓存。**保留 QG 原有的推断默认（无连线信息时 A）**，不把 AusBoss 的 B 默认搬过来，避免改变老工作流观感。
+
+验证：`_check_image_compare_pure.cjs` 扩到 21 项新断言（模式、多对、停留侧、差异像素/文案）；`_check_image_compare_ui.cjs` 加五按钮与 Diff 双语检查；新 `_probe_image_compare_new_features.cjs` 在 8199 真点 Diff / 擦除 Diff / 翻页箭头全过，并已登记进 `live_harness.cjs`；`_check_image_compare_live.py` 51/0、`_check_image_compare.py` 140/0、`_check_image_compare_pixels.py` 40/0、`_probe_image_compare_empty.cjs` 与 `_probe_image_compare_pointer.cjs` 全过，`js_check.py` 98/0。README 中「输出只有 A」的旧说法已改成两路原样透传。
+
+## 图像对比改为完全自写（2026-12-22）
+
+按用户要求，把图像对比从搬运版改成完全自写：只借 AusBoss 的 A/B 对比用法，代码整体重写。节点 ID `QG_ImageCompare`、V3 schema、两路透传、属性名（`qg_compare_*`）、两条路由（`/qg/compare/save`、`/qg/compare/align`）、错误码 `code+params`、中英文案、五种模式、擦除/差异/翻页/右键结果侧的对外行为全部保持不变，老工作流与既有测试无需改动。
+
+- 后端：`nodes/qg_image_compare.py` 与 `nodes/_qg_compare_helpers.py` 用自写结构重写（常量分组、阶段函数、别名层保持对外名）；底层画笔数字 / PSD / 对齐测量仍复用全包通用 helper，它们不属于本节点。
+- 前端：`web/image_compare/index.js`、`web/shared/compare.mjs`、`web/shared/compare_erase.mjs`、`web/shared/compare_erase_stage.mjs` 全部重写；`compare_erase.mjs` 的 `fitRect` 等几何导出保留给遮罩编辑器共用。
+- 文档：README 中英文、THIRD-PARTY-NOTICES 的来源标注从「搬运 / ported」改为「原创 / original（只借用法）」，致谢表把图像对比移到「只借思路算原创」一行；`ORIGINS.json` 同步改为 `origin: original`（`reference.relation = idea`，counts 102 原创 / 4 搬运），由 `sync_origin.py --apply` 与 `gen_third_party_notices.py --apply` 重生成 README 徽标、`NODE-ORIGINS.md` 与 `THIRD-PARTY-NOTICES.md`，`verify_origin.py` 全过。
+
+备份：`.backup/image-compare-rewrite-20261222-1334/`（6 个核心文件，重写前）。复查修正：`_qg_compare_helpers.py` 补回 `_with_alpha` / `_load_picture` 旧名别名（`tools/_check_transparency.py` 按旧名取内部助手，重写后曾 `AttributeError`），修后 29/0。验证：静态 140/0、像素 40/0、笔画 47/0、透明度 29/0、纯逻辑 / UI 双语 / 真机 51/0 / 新功能 / 指针 / 空态探针全过，V3 契约 106 节点一致，js_check 98/0，`verify_origin.py` 106/106 徽标正确。
+
+## 种子改为完全自写（2026-12-22）
+
+按用户要求，把 `QG_Seed` 从搬运版改成完全自写：只借 AusBoss 的卡片交互与 rgthree 的种子取值/哨兵思路，前后端代码整体重写。节点 ID `QG_Seed`、V3 schema（`seed` 输入 / `SEED` 输出 / `control_after_generate` / MAX_SEED）、description / tooltip / 搜索别名、存档键、`ui.seed` 回包、卡片 DOM 类名与 `node.__qgSeedPanel`、历史属性 `qg_seed_history`（上限 8）、随机值 / 固定 / Step 三档、哨兵 `-1 / -2 / -3` 迁移、字典形 `widgets_values` 兼容、小数种子严格拒绝等对外行为全部保持不变。
+
+- 后端：`nodes/qg_seed.py` 重写为常量分区 + 纯净 schema/execute 实现，默认值与文案逐字段与基线一致。
+- 前端：`web/seed/index.js` 与 `web/shared/seed_history.mjs` 重写（状态绘制 `paint`、菜单 / 剪贴板 / 存档迁移拆分，共享 helper 与 CSS 类名保持不变）；前端模块版本串统一 bump 到 `202612221515`。
+- 文档：`ORIGINS.json` 改为 `origin: original`（`reference.relation = idea`，counts 103 原创 / 3 搬运），重生成 README 徽标、`NODE-ORIGINS.md`、`THIRD-PARTY-NOTICES.md`；中英文 README 的来源说明与计数同步，致谢表把种子移到「只借思路算原创」一行。
+- 备份：`.backup/seed-rewrite-20261222-1505/`（`nodes/qg_seed.py`、`web/seed/index.js`、`web/shared/seed_history.mjs` 与改前 `ORIGINS.json`）。
+
+## 释放显存改为完全自写（2026-12-22）
+
+按用户要求，把 `QG_FreeMemory` 从搬运版改成完全自写：只借 AusBoss「Free Memory 🆎」的四步释放思路，代码整体重写。节点 ID、V3 schema（通配输入 `value` 带 `forceInput` / 单路通配输出 `value`）、description / tooltip / 搜索别名、`free_gpu_memory()` 名称与返回步骤名列表、`WILDCARD` 指向全包唯一 `_qg_any_type.ANY`、`ui` 无额外输出、控制台日志前缀 `[QG-tools] Free Memory:` 全部保持不变。
+
+- 后端：`nodes/qg_free_memory.py` 重写为「释放计划表 `_RELEASE_PLAN` + 四个单步函数 + `_attempt` fail-soft 兜底」，步骤顺序与成功条件不变（卸模型 / 清模型缓存 / gc / 清 CUDA 缓存；没有 CUDA 时不计入）；模块顶层仍只导入 `__future__`、`comfy_api.latest.io` 与包内 `_qg_any_type`。
+- 文档：`ORIGINS.json` 改为 `origin: original`（`reference.relation = idea`，counts 104 原创 / 2 搬运），重生成 README 徽标、`NODE-ORIGINS.md`、`THIRD-PARTY-NOTICES.md`；中英文 README 的来源说明、来源统计与致谢表同步（释放显存移到「只借思路算原创」）。
+- 备份：`.backup/free-memory-rewrite-20261222-1518/`（改前的 `nodes/qg_free_memory.py`、`ORIGINS.json`、中英文 README）。
+
+## 工作流开关改为完全自写（2026-12-22）
+
+按用户要求，把 `QG_WorkflowSwitches` 从搬运版改成完全自写：只借 AusBoss「Workflow Switches 🆎」的用法，代码整体重写。节点 ID `QG_WorkflowSwitches`、V3 schema（零输入零输出）、显示名 / 分类 / description / 搜索别名、`execute()` 返回空 `io.NodeOutput()` 保持不变；前端与数据层保留全部对外契约：存档键 `qg_workflow_switches` 及字段（`nodes` / `groups` / `nodes_off` / `groups_off` / `on` / `off` / `hidden` / `switches` 与快照格式）、窗口状态 `__qgWorkflowSwitches`、DOM 类名 `qgtools-ws*` / `qgtools-card-*`、`zh()` 文案键集、设置区 `SETTING_SPECS` 六项、粘贴重指向（`repointSwitches` + `shared/paste_remap.mjs`）、LoRA 堆行归属与强度恢复（`stackRowOwners` / `releaseStackRow` / `saveValues`）、Vue 与经典渲染下的卡片高度与节点宽度行为。
+
+- 后端：`nodes/qg_workflow_switches.py`（88 行注册壳）改为自写文件头与中文注释，仅保留注册所需的最小结构。
+- 数据层：`web/shared/workflow_switches.mjs` 整体重写（归一化、几何、行/分组/开关读数、点击计划、成员编辑、快照保存、粘贴重指向、行归属等），与原实现做 300 轮随机差分，每个导出函数逐项 `JSON.stringify` 结果一致。
+- 前端：`web/workflow_switches/index.js` 整体重写（卡片骨架、行渲染、菜单、设置区、汉化、尺寸保持、paste 监听），函数名 / `zh()` 键 / `qgtools-*` 类名集合与旧版逐一比对无增删；共享 helper 未改，模块版本串不变。
+- 文档：`ORIGINS.json` 改为 `origin: original`（`reference.relation = idea`，counts 105 原创 / 1 搬运），经 `sync_origin.py --apply` 与 `gen_third_party_notices.py --apply` 重生成 README 徽标、`NODE-ORIGINS.md`、`THIRD-PARTY-NOTICES.md`；中英文 README 的来源说明、来源统计与致谢表同步（工作流开关移到「只借思路算原创」一行）。
+- 备份：`.backup/workflow-switches-rewrite-202612221530/`（改前的 `nodes/qg_workflow_switches.py`、`web/workflow_switches/index.js`、`web/shared/workflow_switches.mjs`、`ORIGINS.json`、中英文 README）。
+
+## LoRA 加载器改为完全自写（2026-12-22）
+
+按用户要求，把 `QG_LoraLoader` 最后一块搬运前端（`web/lora_loader/index.js`）整体重写，至此该节点前后端全部为自写（后端 `nodes/qg_lora_loader.py` 与 `nodes/_qg_lora_helpers.py` 10-30 已重写，数据层 `web/shared/lora_stack.mjs` 10-31 已重写）。只借 AusBoss「LoRA Loader 🆎」的用法，保留全部对外契约：
+
+- 节点 ID `QG_LoraLoader`、显示名 / 分类 / description / 搜索别名、V3 schema（`model` / `loras` / `clip` / `trigger_separator` / `on_missing` 与 24 个 `strength_N` 行强度外控槽）、三路输出（`model` / `clip` / `triggers`）、`execute` / `validate_inputs` / `fingerprint_inputs` 语义不变（本轮仅把文件头 docstring 改为自写说明，代码主体零改动）。
+- 串行化栈格式与存档键 `loras`、`strength_N` 只覆盖第 N 行 model 强度而 `strength_clip` 保持行自身值、`qgLoraLinked`（模型 / CLIP 强度分开的存档属性，缺省 `true`）、`__qgLoraState` / `__qgLoraCards` 窗口状态、盒子卡片与子图行提升（`qg_lora_rows`）。
+- 前端模块路径与导入版本串（`?v=202612221515`）、19 条 import 与旧版逐字相同；106 个顶层函数名一一保留，仅新增两个内部小助手（`summaryNode`、`pointAt`）；`qgtools-lora-*` 类名集合、`zh()` / `zhPair()` / `zhCount()` 文案键集合（55 / 39 / 5 条）与旧版完全一致；内嵌 CSS（`qgtools-lora-styles`，17848 字符）与旧版逐字节相同。
+- 重写覆盖：行渲染 / 选择器 / 模板 / 齿轮与设置菜单 / 标题栏三按钮 / 键盘与行菜单 / 高度结算（`fitNode` / `settleHeight` / `fillNodeHeight`）/ 行强度外控槽（`ensureStrengthAnchors` / `externalStrengthValue` / `remapStrengthLinks`）/ 吸收链（`runImportChain` / `absorbChain`）/ 盒子卡片（`hookBox` / `watchBox` / `syncBoxCards` / `showRowsOnBox`）。
+- 文档：`ORIGINS.json` 改为 `origin: original`（`upstream: null`，`reference.relation = idea`，counts 106 原创 / 0 搬运），经 `sync_origin.py --apply` 与 `gen_third_party_notices.py --apply` 重生成 README 徽标、`NODE-ORIGINS.md` 与 `THIRD-PARTY-NOTICES.md`；中英文 README 用词、来源统计（106 原创：61 思路重写 / 23 自有插件 / 22 从零）与致谢表同步（LoRA 加载器移到「只借思路算原创」一行）。
+- 备份：`.backup/lora-loader-rewrite-202612221640/`（改前的 `nodes/qg_lora_loader.py`、`web/lora_loader/index.js`、`ORIGINS.json`、README 两版、PORTED.json、NODE-ORIGINS.md、THIRD-PARTY-NOTICES.md）。
+
+验证（8199 真机）：`_check_lora_loader_ui`、`_check_lora_menu`、`_check_lora_picker`、`_check_lora_rows`、`_check_lora_templates`、`_check_lora_loader_info`、`_check_lora_box_live`、`_probe_lora_head_buttons`、`_probe_lora_row_slots`、`_probe_ws_lora_loader_rows`、`_check_workflow_switches_live` 全过；`_probe_lora_box_watch`、`_probe_lora_loader_heights`、`_probe_lora_loader_restore_rows`、`_probe_accent_scheme` 全过。旧有的三条滞后脚本（`_check_lora_import` D/E 段、`_check_civitai_toast` B 段静态检查、`_probe_lora_loader_strength_follow`）已用旧前端回放确认失败集合逐行一致，不是本次回归。静态：`_check_lora_shared` 32/0、`_check_lora_loader` 162/0、`_check_lora_switch_stack` 260/0、`_check_lora_rowlink` 17/0、`_check_lora_presets` 28/0、`_check_lora_stack.mjs` 270/0、`_check_review_fixes.mjs` 35/0、`_check_lora_shared_flow.mjs` 22/0、`_check_lora_box.mjs` 48/51（3 项旧有正则失败，重写前即如此）、`js_check` 98/0、`scan_violations` 6 规则 0 命中、`verify_v3_contract` 106 节点一致、`_check_audit_2` 117/0、`_check_declarations` 一致、`verify_origin` 106/106 徽标正确。
+
+## Layout Box 合并进 QG-tools（2026-12-22）
+
+独立插件 `ComfyUI-QG-LayoutBox`（单节点 `QGLayoutBox`，四输出 preview / bboxes / mask / h3_prompt）按移交报告合入主包，版本 v0.10.12 → **v0.11.0**，节点 106 → **107**。
+
+- 来源：作者自有旧插件（`origin: original`、`reference.relation = own`，不抄第三方代码）。旧工作流需在 workflow JSON 里把类名 `QGLayoutBox` 替换成 `QG_LayoutBox`。
+- 后端：算法原样拆到子包 `nodes/qg_layout_box_core/`（`layout_core.py` / `boxes.py` / `model_formats.py`，相对 import）；入口 `nodes/qg_layout_box.py` 改成 V3（`io.ComfyNode` + `define_schema`，`CATEGORY = QG-tools/Image`，`is_output_node = True`，`bboxes` 为 `MultiType[BoundingBox, Array, String]` 可选输入，`model` 为 Combo 四选项、默认 MiniMax H3 Image，`execute` 返回 `NodeOutput(preview, bboxes, mask, h3_prompt, ui={qg_layout_boxes: [note]})`）。`_qg_combo_legacy.py` 登记中文选项三腿（模型 4 项）。
+- 前端：`web/js/qg_layout_board.js` → `web/qg_layout_box/index.js`，改为 ESM（`/scripts/app.js` 绝对路径 import、`sizeFor` 读 `node_width.mjs` 的 420 宽/最小宽，去掉 `getApp()` 动态加载；延时回调改为闭包保存 this，不用 bind）；`node_width.mjs` 登记 `QG_LayoutBox: { w: 420, minW: 420, own: true }`。
+- 文档与词条：`locales/zh/nodeDefs.json`、汉化字典、`node_aliases.mjs`（22 个别名）、`combo_zh.mjs`、`zh_node_defs.mjs`、`ORIGINS.json`（counts 107 原创 / 0 搬运，61 思路 / 24 自有旧插件 / 22 从零）、中英文 README（新增 Layout Box 节，旧工作流改名提示）、`NODE-ORIGINS.md`、`THIRD-PARTY-NOTICES.md`、`DEVELOPMENT.md` 示例、`pyproject.toml`。模块版本串 bump 为 `202612221745`（250 处）。
+- 测试：`tools/_check_layout_box.py`（契约 190/190，含 V3 schema / 四输出 / 四模型 / 前端 import 断言）与 `tools/_check_layout_box_js.cjs`（前端行为 166/166）登记进 `regress.py`（探针另登记 `SERVER_NEEDED`）与 `verify_i18n.py`。
+- 真机验收时修的两处前端交互：①画板聚焦后 Delete/Backspace 删框、方向键移框改挂 `window` 捕获阶段并 `stopImmediatePropagation`（原先挂在冒泡阶段会被 ComfyUI 全局快捷键吞掉）；②滚轮缩放改挂 `window` 捕获且只接管 `e.target` 为本画板的事件，同时保留画布自身监听（Nodes 2.0 会把画板上的滚轮改道给图画布，导致滚轮缩放失效且误缩放整图）。
+- 备份：`.backup/layoutbox-merge-20261222/`。
+
+## 导出图像增加右侧直通输出（2026-12-22）
+
+按用户要求，`QG_ExportImage` 右侧增加一路 `IMAGE` 输出（槽名 `images`，中文显示「图像」），把输入的那批图原样直通送出，不重新编码，方便夹在流程中间：存图的同时继续把原图传给下游。
+
+- 后端 `nodes/qg_export_image.py`：`define_schema` 的 `outputs` 由空改为 `io.Image.Output("images", tooltip=...)`，`execute` 返回 `io.NodeOutput(images, ui={...})`；仍是 `is_output_node=True`、`fingerprint_inputs` 每次都写盘。description 同步补上直通说明。
+- 词条：`locales/zh/nodeDefs.json` 与汉化字典 `ComfyUI-QG-tools.json` 补输出名「图像」与 tooltip（字典按槽名 `images` 作键），`zh_node_defs.mjs` 重新生成；中英文 README 的输出表与功能条目同步。
+- 顺序：`reports/qg_object_info.json` 重新抓取，`reports/qg_object_info.v3-baseline.json` 因这是有意的契约变更而重建（旧基准备份在 `.backup/export-passthrough-20261222/`）。
+- 测试：新增 `tools/_check_export_passthrough.py`（14 项，契约 + 张量/列表原样透传 + ui 回执）登记进 `regress.py`。
+- 真机验证（8199）：`LoadImage/EmptyImage → QG_ExportImage → SaveImage` 跑通，下游取回的图与导出图同为 64×48 红图、逐像素一致；经典画布与 Vue 模式下右侧输出槽标签均为「图像」且能正常连线，无 JS 错误。
+
+## 全节点审计（2026-12-22）
+
+对照 ComfyUI 官方 V3 迁移指南 / 自定义节点属性文档与本机 `execution.py`、`comfy_api/latest/_io.py`，对 107 个节点做静态合规、模式扫描、边界/极值、输出契约与 8199 真机五层复查，报告见工作区 `reports/full-audit-20261222.md`（原始发现 `reports/full-audit-20261222-raw.json`）。
+
+- 修复 1：`nodes/qg_image_mask_preview.py` 的 `validate_inputs(cls, index_scale=None)` 去掉 `**kwargs`；`nodes/qg_mask_order_filter.py` 的 `validate_inputs(cls, priority=None, direction=None)` 去掉 `**kwargs`。原因：`execution.py` 检测到 `validate_inputs` 带 `**kwargs` 会跳过该节点**所有**输入的 min/max 与列表校验，原写法本意只放行中文遗留下拉值，实际把 `index_ratio`/`index_opacity` 与 `start_index`/`count`/`group_threshold`/`overlap` 的边界校验一并关掉。8199 `/prompt` 实测：修复前 `index_ratio=99`、`overlap=9`、`start_index=-5` 均 HTTP 200 入队，修复后均 HTTP 400 `prompt_outputs_failed_validation`；合法值与老存档中文值（`跟随遮罩缩放`/`面积大小`/`正序`）仍 HTTP 200。
+- 修复 2：`web/qg_layout_box/index.js` 改为 `zhPair(en, cn)` 双语（引入 `../shared/zh.mjs?v=202612221745`），输入/输出槽名表改为 `[英文, 中文]` 对，按钮/提示/设置面板/弹窗/状态栏等可见文案全部走 `zhPair`；`TEXT_PLACEHOLDER`、`GRID_SIZES` 等存档/数据值保持不译。`scan_frontend_zh.py` 由「新增 13 处」回到存量 0；8199 英文界面探针全英文、无 JS 报错；`_check_layout_box.py` 191/191、`_check_layout_box_js.cjs` 166/166。
+- 工具链：`_probe_v3_migrated.cjs` 节点清单 102→107（补 `QG_BackgroundRemove`、`QG_ColorMatchExact`、`QG_IdeogramMagicPrompt`、`QG_ResizeImageMask`、`QG_LayoutBox`），输出槽比对归一化 `COMFY_MATCHTYPE_V3` → `*`（与核心 `ResizeImageMaskNode` 前端显示一致），真机 107/107；`_check_audit_4.py` 更新种子前端重命名后的断言（`savedModeOf`），50/50；`_check_stitch_inpaint.py` 登记上游 `Stitch Inpaint.seamless_edges`（未搬入，默认 False）与 `Crop For Inpaint.target_megapixels` 默认值漂移（上游 1.0，本包保留 0.0 以兼容既有工作流），均带过期自检，71/71。`reports/qg_object_info.json` 重抓（107 节点）。
+- 未跟随上游：`Stitch Inpaint` 新增可选 `seamless_edges`；`Crop For Inpaint.target_megapixels` 默认值 0.0→1.0。两者不影响既有行为，待后续决定是否同步。
+- 结论：未发现会导致节点崩溃的功能缺陷；静态审查 H=0 / M=13（`execute(**kw)` 8、hidden 误报 1、64 位种子 2、空模型下拉 2，均经核对非缺陷）/ L=111（风格提示）。`regress.py --fast` 153 项中 120 通过，33 项失败均为环境缺口（32 项依赖已清理的 `backup/v3-migration-*`、`backup/v3-pilot-20261111` 旧快照；1 项 `_check_match_colour.py` 缺测试图），非节点回归。
+
+## 画板预览清晰度与缩放字号修复（2026-12-22）
+
+按用户反馈修 `web/qg_layout_box/index.js` 三处显示问题（后端与契约不变）：
+
+- 放大/缩小后标签文字大小反向变化：`draw()` 与 `_hit()` 里 `u = 1 / viewZoom` 是旧假设（以为画布被整体缩放），实际滚轮缩放只改内容坐标、画布本身不缩放，导致放大后字号缩成 5.5px、缩小后涨到 20px。改为常量 `u = 1`，标签/手柄/垃圾桶/旋转点在任意缩放比例下保持同一屏幕尺寸，命中区也一致。
+- 预览图发虚：ComfyUI 主画布缩放（经典与 Vue 节点都会被整体 CSS 放大）时，画布位图仍只按 `devicePixelRatio` 建，浏览器拉伸后整块发糊。新增 `_graphScale()` / `_renderScale()` / `_syncGraphScale()`：位图缓冲按 `dpr × max(1, 图缩放)` 建（长边封顶 4096），绘制变换、`_canvasPoint()`、DOM widget 高度换算统一用 `_rs`；通过包装 `app.canvas.ds.onChanged`（保留前端原回调，只挂一次）在 Vibe/经典模式都能随图缩放重建缓冲，`onDrawForeground` 也补一次兜底；缓冲像素尺寸未变时不重建，避免连续缩放每帧重算背景缓存。图缩放 2 倍实测：buffer 788→1576、显示 788 CSS、effectiveUpscale=1，画板内拖框坐标仍精确。
+- 回归：`_check_layout_box_js.cjs` 补 3 条（三种 viewZoom 下 `fillText` 字号不变；图缩放 2 倍/还原后缓冲同步，169/169）；`_check_layout_box.py` 更新绘制缩放断言并新增 2 条静态守卫（193/193）；8199 真机 `_probe_layout_box.cjs` 全过、`js_check` 99/0、`scan_frontend_zh` 0、`scan_violations` 0。
+
+## 同步 AusBoss 上游两处变更（2026-12-22）
+
+按用户指示（「同步」），把上一轮审计中「未跟随上游」的两处 AusBoss 变更搬入本包（仍按「参考用法、代码自写、纯 torch、无额外包」处理）：
+
+- `QG_StitchInpaint` 新增可选输入 `seamless_edges`（BOOLEAN，`optional=True`，默认 `False`），对应中文名「边缘无缝」。`execute` 增加同名形参并透传给 `apply_stitch(..., seamless=seamless_edges is True)`。
+- `QG_CropForInpaint` 的 `target_megapixels` schema 默认值改为 `1.0`（范围/步长不变），tooltip 同步上游语义「1 适合大多数模型；0 按裁剪原尺寸」；`execute` 的 Python 形参默认仍保留 `0.0`。理由与上游一致：ComfyUI 不会在 prompt 省略 V3 可选输入时注入 schema 默认值，而由 Python 形参默认兜底 —— 新建节点按前端 `/object_info` 的 `default` 初始化为 1.0（1 MP），API prompt 省略该字段与老存档（保存着 0.0）都保持原来的原尺寸行为。
+- 无缝算法（`nodes/_qg_inpaint_crop_helpers.py` 新增 `seamless_colors` / `seamless_patch`，纯 torch）：对 classic 贴回，在 `alpha > 0` 区域把「原图 − 补丁」的色差场在补丁内部用拉普拉斯方程平滑（盒式 4 邻域，边界色差固定为贴回沿处的 `target - source`、外框自由），再叠加回补丁 RGB；内部用共轭梯度 + 对角预条件（`diag = 邻居数 + 1e-6`），`min(H,W) <= 24` 直接 `4*(H+W)` 步，否则先在半数尺寸求解再双线性插值当猜测、全尺寸 100 步，残差阈值 `1e-5 * max|rhs|`；只求解 `inside` 的外接框（外扩 1px），`inside` 全空/全满原样返回；fp16/bf16 在 float32 下算，每帧独立（多帧广播）；RGBA 只改前 3 通道。`apply_stitch` 在经典贴回羽化混合之前调用 `seamless_patch`，零权重像素与 `混合遮罩` 语义保持「与原始画面逐位相同」；`seam` 为 `blend in` 时该开关不生效（与原代码路径一致）。
+- 词条：`locales/zh/nodeDefs.json` 更新 `QG_CropForInpaint.inputs.target_megapixels.tooltip`，并给 `QG_StitchInpaint` 增加 `seamless_edges` 的 name/tooltip；`gen_zh_node_defs.py --apply` 重生成 `web/shared/zh_node_defs.mjs`（107 节点）；`ORIGINS.json` 两节点 note 追加本轮同步说明，`sync_origin.py --apply` 重生成 `NODE-ORIGINS.md` 与 README 徽标；中英文 README 的「重绘裁剪 / 重绘缝合」章节同步说明。
+- 测试：`tools/_check_stitch_inpaint.py` 删除 `known_upstream_extra` 与 `known_default_drift` 豁免表，改为严格逐项比对；接口断言新增 `seamless_edges`（BOOLEAN 默认 False）；新增 F 组 `compare_seamless_edges()` 11 条（整图偏移源 → 遮罩内残差 < 0.03、bbox 外保持原样；硬边画布节点默认/显式关与旧行为逐位相同、开时与 `apply_stitch(..., seamless=True)` 逐位相同且确实改变结果；零权重像素逐位等于原图；接缝色阶 0.3000 → 0.0000；多帧广播、RGBA 4 通道保留；与 AusBoss `apply_stitch` 互通可读）。结果 81/81 通过。
+- 快照与基线：8199 启动后重新抓取 `reports/qg_object_info.json`（107 节点），以 `verify_v3_contract.py --make-baseline` 重建 `reports/qg_object_info.v3-baseline.json`（旧版备份 `.backup/sync-inpaint-20261222/qg_object_info.v3-baseline.json` 与 `reports/qg_object_info.v3-baseline.pre-20261222-inpaint-sync.bak.json`），复跑一致。
+- 验证：`_audit_nodes_spec.py` 0 BUG / 0 WARN / 0 INFO；`_check_node_contract.py`、`verify_i18n.py`、`_check_zh_node_defs.py`、`_audit_zh_pack.py`、`scan_frontend_zh.py`、`scan_violations.py`、`js_check.py`、`verify_v3_contract.py`、`_check_declarations.py` 全部通过；`_check_stitch_inpaint.py` 81/0；`_probe_inpaint_e2e.py --port 8199` 5/5（裁→缝往返、未改裁剪贴回逐位相同、2560×3413）；8199 `/object_info` 核对 `QG_CropForInpaint.optional.target_megapixels.default == 1.0` 与 `QG_StitchInpaint.optional.seamless_edges == ['BOOLEAN', {'default': False, ...}]`，并用真实 prompt（`LoadImage → CropForInpaint(省略 target_megapixels) → StitchInpaint(seamless_edges=True) → SaveImage`）执行成功。
+- 备份：`.backup/sync-inpaint-20261222/`（改前的两节点、helpers、nodeDefs、zh_node_defs、实现笔记、ORIGINS 相关、`_check_stitch_inpaint.py`、v3 基线）。
+- 未改动：未提交、未发版、未触碰 8188 主实例（验证只在 8199 独立实例，收尾已停）；`ComfyUI/user/default/comfy.settings.json` 仍为 `Comfy.Locale=zh`、`Comfy.VueNodes.Enabled=false`。
+
+## 画布右键「QG 检查布局」（2026-12-22）
+
+按用户要求，参考 AusBoss「Check layout」的用法写一套自己的画布布局体检（不含上游代码），表格右侧菜单多出「QG 检查布局」：
+
+- 新文件：`web/shared/layout_check.mjs`（纯逻辑，不碰 DOM、不 import ComfyUI，可在 node 下断言）与 `web/layout_check/index.js`（扩展入口：读画布、画只读面板、点条目跳转）。不新增节点，后端 / `nodeDefs` / `object_info` 均无改动。
+- 检查九类问题（`ISSUE_ORDER` 顺序）：节点重叠（含标题栏，标题栏单碰也算）、分组交叉（分组套分组不算）、预览 / 保存类节点（`PreviewImage` / `SaveImage` / `SaveAnimatedWEBP` / `SaveAnimatedPNG` / `SaveWEBM` / `SaveVideo` / `PreviewAny` / `PreviewAudio`）下方不足 300 像素、连线被无关节点挡住（同对节点的多根线合并并计数）、连线绕到起点左边（默认 slack 10）、有节点但没分组（只报一条）、有分组时节点散落在所有分组外（说明卡与说明卡同列的 Callout 豁免）、顶层画布缩放 < 0.60、顶层缺填好的工作流说明卡（有说明卡但标题或正文为空时选中它并提示）。顶层图和子图（递归 `subgraphs`）都查，子图问题附带路径。
+- 判定参数：节点外框 = `[x, y - titleH, x+w, y+h]`（`titleH` 默认 30，`NO_TITLE` 时为 0，折叠节点按 `_collapsed_width` 宽、高 0）；连线按 `spline` / `linear` / `straight` 采样（`sampleWire`，spline 为水平切线三次贝塞尔，默认 16 步/段），中线点落入无关节点内缩 2px 内即算挡住；被挡节点不在端点里挑。
+- 读画布兼容：新版前端的 `node.pos` / `node.size` / `group._bounding` 是 `Float64Array`（并且在这台环境里 `ArrayBuffer.isView` 对它返回 false，`Array.isArray` 也是 false），统一用「有数字 `length` 且带 `slice`」的序列判定 + `pairOf` / `quadOf` 读取，否则位置和尺寸全被读成 0；`graph.links` 用 `values()` 读（`LinkMap` 不保证 `instanceof Map`）；连线折点沿 `graph.reroutes` / `_reroutes` 的 `parentId` 回溯，最多 64 层；`links_render_mode === LiteGraph.HIDDEN_LINK` 时跳过连线检查；`links_render_mode` 0/1/2 对应 straight / linear / spline。
+- 面板：固定在画布右侧（348px 宽，`z-index: 10040`），标题 + 计数（「N 处可以看一下 / Nothing to fix」）+ ↻ 再查一次 + ✕；按类别分组列条目，主行 + 小字补充（被谁挡、间隔多少像素、有几根线、在哪个子图、说明卡未填等）；节点名 / 分组名 / 子图名带 `data-no-i18n` 与 `translate="no"` 不翻译，界面文案全部走 `zhPair(英文, 中文)`；点条目用 `canvas.selectItems([...])` 选中相关节点 / 分组（回退到逐个 `canvas.select`），`canvas.animateToBounds(bounds, { zoom: 0.8, viewport })` 把视野移到目标并把右侧面板让开（`freeViewport` 计算左侧剩余宽度，不足 320 时退回整块画布）；改图后点 ↻ 重查并清掉选中态；`Esc`（输入框除外）/ ✕ / `afterConfigureGraph` 关闭面板。面板自身 `pointerdown` / `wheel` 阻止冒泡，不在画布上起拖拽或缩放。
+- 注册：`app.registerExtension({ name: "QG.LayoutCheck", commands: [{ id: "QG.CheckLayout", ... }], getCanvasMenuItems(), afterConfigureGraph() })`；测试钩子 `window.__qgLayoutCheck = { open, close, inspect, menuItems, analyze }`。
+- 测试：新增 `tools/_check_layout_check.mjs`（70 项：几何工具、样条采样、九类问题判定与边界、合并计数、排序 / 分组 / 多图路径、跳转视口、vm 里验证扩展注册与中英文右键菜单 / 命令 / 钩子）与 `tools/_probe_layout_check.cjs`（8199 真机：造重叠 + 分组 + 增长节点 + 空说明卡 + 0.5 缩放的图，真实右键菜单点开面板、计数 / 类别 / 位置断言、点条目选中两节点并跳转、改图后「再查一次」、Esc / ✕ 关闭、无 JS 报错）；两条都登记进 `regress.py`（探针进 `SERVER_NEEDED`）。真机验证时发现 1.55 前端的画布右键菜单已换成 Reka Vue 菜单（`[data-part="menu-item"]`，不再有 `.litecontextmenu`），探针同时认两种 DOM。
+- 文档：中英文 README 的「画布对齐与排列」下新增「检查布局 / Check layout」小节；备份 `.backup/layout-check-20261222/`（被改的 README 两版、实现笔记、`regress.py`）。既有模块与版本串未动（新文件直接 import 现有 `zh.mjs?v=202612221745`）。
+
+## QG 配色应用到其他节点（2026-12-22）
+
+用户问「能不能让 QG 主题颜色也支持其他节点」。做法是在外观设置里加一个开关，默认关（保持原有行为不变）：
+
+- 设置项 `QG.Appearance.AllNodes`（name「QG color on all nodes」，中文名「QG 配色应用到其他节点」），注册在 `QG.Appearance.NodeColor` 之后（面板倒序列，紧挨在它上方），归在「QG-tools → Appearance」分类；默认 `false`。
+- 关着时：逻辑与之前完全一致，只有 `QG_` 节点参与自动上色与右键「QG 配色」菜单。
+- 打开时（`isColorTarget(node)` = 所有节点）：
+  - `nodeCreated` 给未上色的非 QG 节点按当前方案上色（自带颜色/手动色的节点照旧保留；说 `wearsLegacyScheme` 的旧旗舰色照旧升级）；QG 节点的 `?` 徽章与悬停提示补丁仍只装在 QG 节点上。
+  - 换方案 / 改自定义色时的 `repaintAll` 用 `shouldRecolor` 同一套「跟随中才重画」规则，手动挑过色的非 QG 节点不被覆盖。
+  - `getNodeMenuItems` 对所有节点返回「QG 配色」子菜单（非 QG 节点没有「关于此节点」项）；子菜单最后一项在开关打开时改为「把所有节点重刷为当前配色」（`repaintEveryNode`，含 QG 节点与手动色节点，用于一键统一），关着时仍是「把所有 QG 节点重刷为当前配色」（`repaintEveryQgNode`）。
+  - 打开开关瞬间对当前图扫一遍（`colorOtherNodes`）：未上色节点与正穿着当前方案色的节点上色，自带颜色节点跳过（保守）。
+  - 关掉开关时 `clearOtherNodes` 把正穿着当前方案色的非 QG 节点恢复主题默认（`applyScheme(node, null)`），QG 节点与手动色节点不动；开关关闭后非 QG 节点不再出现 QG 配色菜单。
+- 标题栏自适应墨色（包装 `LGraphNode.prototype.drawTitleText`）判据从「是 QG 节点且颜色是方案色」改为「颜色是任一方案色或自定义色」——非 QG 节点被上色后标题同样可读，即使之后关掉开关但工作流里还留着方案色也不受影响。
+- 中英文词条：`locales/zh/settings.json` 新增 `QG_Appearance_AllNodes`（name / tooltip）；本地汉化插件的 `zh-CN/Menus/ComfyUI-QG-tools.json` 同步补了英文名与 tooltip 的译文（与源码拼串逐字一致）。新增运行时文案「把所有节点重刷为当前配色」用 `zhPair()`（不依赖词典）。
+- 文档：README.md / README_EN.md 的「QG 节点的外观 / QG node appearance」各补一条。
+- 测试：新增真机探针 `tools/_probe_appearance_all_nodes.cjs`（21 项：设置默认值/false 与中文名、关着时非 QG 节点无菜单不上色、打开后补色且不覆盖自带色、换方案跟随、开关期间新建节点自动上色、非 QG 节点单独挑方案且换方案不被覆盖、重刷所有节点、关掉回主题默认且保留手动色/菜单复原），并登记进 `regress.py` 的 `SERVER_NEEDED` 与 `CHECKS`；既有 `_probe_i18n_settings.cjs`、`_probe_appearance_defaults_off.cjs`、`verify_appearance.py` 复跑通过；`js_check`（101 文件 0 失败）、`scan_violations`（0 命中）、`scan_frontend_zh`（无新增）通过。
+- 备份：`.backup/appearance-all-nodes-20261222/`。
+- 未触碰后端节点 / nodeDefs / object_info / 版本号；未提交、未发版；8188 未动。
+
+## 布局框画板固定视口：图片长边适应画板（2026-12-22）
+
+按用户要求「让显示图长边适应画板，而不是画板适应图片」，改 `web/qg_layout_box/index.js`（后端、契约、节点尺寸表不变）：
+
+- 问题：接背景图后 `_dims()` 直接取图片真实尺寸，`_scale()` 把长边缩到节点宽度，画板 canvas 就成了图片比例的扁条（如 780×320 → 394×162），节点高度 / 空白随图片长宽比变化。
+- 新模型：画板视口 `_frame()` 由 `width`/`height` 控件比例（默认 1024×1024 → 方形）缩到节点宽度（`_boardMax()` = 节点宽 - 26）；逻辑画布（有图为图片真实尺寸，无图为宽高控件）按长边缩放到画板内并居中：`_fitScale() = min(f.w/d.w, f.h/d.h)`，`_contentRect()` 返回居中矩形 `{x, y, w, h, s}`；滚轮缩放以画板中心为锚点只缩放内容矩形。没有背景图且使用宽高控件时内容正好铺满画板，行为与改前一致。
+- 绘制与交互统一走 `_contentRect()`：背景图按内容矩形绘制并缓存（`_bgLayer` 按放大后物理分辨率），画板底色 `#1a1f20` 铺满留边区；网格用离屏点阵层只画可见交集（`_gridLayer` 改为按可见区域尺寸 + 原点偏移 + 步距缓存，原点对齐逻辑画布左上角）；框几何 `_boxGeom`、指针反算 `_toLogic`、拖拽建框临时框、缩放时逻辑坐标都计入居中偏移；`refresh()`/`_syncGraphScale()` 的 canvas 逻辑尺寸改用 `_frame()`；`_sizeKey` 改为 `宽x高x画板宽x画板高`（控件比例变化也会重排）。`_scale()` 由 `_fitScale()` 取代。
+- 测试：`_check_layout_box_js.cjs` 新增 8 项（画板 4:3 视口 394×295.5；接 780×320 宽图画板与 canvas 尺寸不变、内容 394×162 垂直居中、背景按内容矩形绘制；框几何/指针反算计入偏移；接 320×780 竖图画板不变、内容贴高并水平居中；并修正缩放画框测试按内容矩形换算），177/177；`_check_layout_box.py` 更新静态断言并新增「画板视口固定、图片长边适应并居中」1 项，194/194；`_probe_layout_box.cjs` 真机探针补 2 项（接图后画板视口不变；图片长边适应画板、居中、比例不拉伸），8199 全部通过。
+- 文档：中英文 README 的 Layout Box 段落补「画板固定、图片长边适应居中留边」说明；备份 `.backup/layout-box-fit-20261222/`。
+- 未改后端 / nodeDefs / object_info / 版本号；未提交、未发版；8188 未动，8199 验证后已停。
+
+## 布局框编辑弹窗对齐参考面板（2026-12-22）
+
+按用户要求把双击框弹出的编辑弹窗（`web/qg_layout_box/index.js` 的 `_buildControls` 编辑卡 / `_buildEditDialog`）对齐参考布局框编辑面板的布局与视觉，按用户补充要求**保留原弹窗标题与工具按钮样式**：
+
+- 弹窗：宽 330→400px，底色 `#0f1617`、边框 `#223637`、内边距 8/10；**保留标题栏**「框 N · 文字/物体」（`editDialogTitle`，`_setDialogTitle` 继续写原格式）+「完成」按钮，标题始终跟随选中框（含类型切换、删框后自动关窗）。
+- 编辑卡（高 157px，`position:relative`）：`框 N 是` + 物体/文字分段按钮（外框深色圆角底、选中青色填充、未选透明）+ 右侧 4 个工具按钮**保持原样**（`⧉` 复制 / `↑` 上移 / `↓` 下移 / 粉色垃圾桶 SVG 删除，24×24，关闭位置禁用逻辑，不再换 SVG 图标或 ×）；顺序与键名 `copy,up,down,del` 不变。
+- 字段：`文字`（仅文字框显示，高 36px）移到 `说明` 上方，两者都改为「标签嵌在输入框左上」样式（9px 灰标签 `#5f7674`，textarea 内边距 14px 8px 3px，深底 `#0b0f10`、圆角 6、聚焦可读）；文字占位「要写进图里的字，例如：营业中 24 小时」/ 英文 "Words to write, e.g. OPEN 24 HOURS"；说明占位按类型切换（文字框「文字看起来什么样，例如粉色霓虹字」/ "How the words look, e.g. pink neon letters"；物体框仍是「框里是什么，例如一辆红色自行车」）。说明框 `flex:1` 占满剩余高度。
+- 底行合并为 `颜色`（52px 标签 + 已选色块，未选时隐藏 + 虚线 `+` 按钮，调色板浮层绝对定位不再占行高）与靠右的 `旋转`（`旋转` 标签 + 深色输入框含数字/`°`/上下微调箭头 + `0°` 复位按钮；无角度时显示 0，0° 按钮无角度时淡化禁用，点它 `_setAngle(0)` 归零）；新增 `_setAngle(angle)` 统一写回+刷新+重绘。
+- 测试：`_check_layout_box_js.cjs` 更新弹窗相关断言（标题仍为「框 N · 类型」、工具按钮仍为原 4 个且删除是垃圾桶 SVG、未选透明、说明占位随类型、旋转输入 0/30 与 0° 复位、弹窗无独立 chip 顶部标签），179/179；`_check_layout_box.py` 静态断言更新为对齐后结构 + 工具按钮保留原样，196/196；`_probe_layout_box.cjs` 补「约 400 宽 / 编辑卡约 157 高 / 标题保留『框 2 · 文字』」检查，8199 真机全部通过并截图目检（标题、分段、原样工具按钮、嵌标签字段、颜色+旋转同一行）。
+- 文档备份 `.backup/layout-box-fit-20261222/`（本轮沿用）；未改后端/契约；未提交、未发版；8188 未动，8199 验证后已停。
+
+## 布局框默认宽高对齐「加载图像」（2026-12-22）
+
+用户要求「节点默认宽度高度对齐加载图像的宽度高度」。此前新建 `QG_LayoutBox` 为 420×627（表 `w: 420`、不填 `h`，高度由 `_fitNodeHeight` 按 `computeSize` 自算），而 `QG_LoadImage` 与 `QG_OutpaintBoard` 都是 430×645。
+
+- `web/shared/node_width.mjs`：`QG_LayoutBox` 改为 `{ w: 430, minW: 420, h: 645, own: true }` —— 默认宽高与「加载图像」逐值一致；`minW: 420` 保留画板自身的最小绘制宽度。
+- `web/qg_layout_box/index.js`：`NODE_MIN_W` 从 `SIZE_ENTRY.w` 改为 `SIZE_ENTRY.minW || 420`，避免默认宽升到 430 后把最小宽也抬高；`CONTROL_H` 275→283，使 430 宽下 `_fitNodeHeight` 的 `computeSize()` 正好等于 645（与表里 `h` 一致，钉宽/钉高与内容自算不再打架）。
+- 测试：`tools/_check_layout_box.py` 新增「默认宽高与加载图像一致（430×645）」静态断言（197/197）；`tools/_check_layout_box_js.cjs` 同步 `sizeFor` mock 与控件区高度断言（179/179）；`tools/_probe_layout_box.cjs` 改为断言新建 430×645 且尺寸表与 `QG_LoadImage` 同宽高（8199 真机全部通过）；`_probe_verify_sizes.cjs` 中 `QG_LayoutBox` 与表一致（其余 9 项为存量差异，与本轮无关）。
+- 文档：中英文 README 的 Layout Box 段落补默认尺寸说明；备份 `.backup/layout-box-default-size-20261222/`。
+- 未改后端 / `object_info` / 节点契约 / 版本号；未提交、未发版；8188 未动，8199 验证后已停。
+
+## 数值节点「正常 / 大型」风格切换（2026-12-22）
+
+按用户要求，参考 AusBoss「浮点数」节点的做法给 `QG_Number` 加上大小字体样式切换（自写，未搬用上游代码）：
+
+- 齿轮菜单（`web/number/index.js`）在「类型」下增加「风格」选择：`normal`（正常，默认）/ `big`（大型），显示名与提示全部走 `zhPair`（英文 Normal / Large，中文 正常 / 大型），`persist: false` —— 是每张节点自己的外观，不是新节点默认值。
+- 外观存在节点 `properties.qg_number_look`（仅大型时写 `"big"`，切回正常即删除该属性，与从未改过的节点存档一致）；不动 `widgets_values`、不改后端 schema / `object_info` / API 契约。
+- `applyLook(node, restoring)`：切换卡片上的 `look-big` 类并把行高从默认 26 改到 56（或改回），刷新 `state.refresh()` 让 `widget.computeSize` / 节点高度 / `--qgtools-card-corner`（大型时齿轮让位 0px）同步；手动切换设 `card.byHand = true` 保留用户拖出来的额外高度，读档恢复设 `card.restoring = true` 保持存档高度，避免读档时重复加高 30px。`onConfigure` 的 microtask 里补一次 `applyLook(this, true)`（properties 在 configure 后才恢复）。
+- 专用 CSS（`qgtools-number-look-css`）：大型档隐藏「值」标签、数字框占满整行、30px 大号居中数字（颜色固定 `#6fe0d6` 青色 + `text-shadow:0 0 .35em rgba(0,180,170,.55)`，与参考浮点节点的大数字一致；初版跟随 `var(--qg-accent)`，后按用户要求改为固定青色）、左右 30px 圆形步进按钮（`display:contents` + `order: 3 / 0` 把上下箭头摆成 `< 数字 >`），齿轮浮在右上角透明显示；沿用原有 scrub 拖动/单击输入/Shift 细调与步进逻辑。
+- 测试：新增 `tools/_probe_number_look.cjs`（11 项：默认正常档、中英文菜单、切大型属性/行高 56/字号 30/步进顺序/高度 +30、大型下步进与切浮点输入、存图重载恢复、切回正常删属性并复原高度、英文界面无汉字、无 JS 异常），登记进 `regress.py`；`_probe_card_text_i18n.cjs` 同步更新为「类型 / 风格」四项断言；`js_check`（101 文件 0 失败）、`scan_violations`、`scan_frontend_zh` 通过。
+- 文档：中英文 README 的「数值」章节补充大型风格说明并顺手修正齿轮位置描述（卡片右上角，非标题栏）；备份 `.backup/number-look-20261222/`。
+- 未改后端 / `object_info` / 节点契约 / 版本号；未提交、未发版；8188 未动，8199 验证后已停。

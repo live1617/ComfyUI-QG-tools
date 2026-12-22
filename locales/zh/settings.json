@@ -3,6 +3,10 @@
     "name": "QG 节点配色",
     "tooltip": "应用于每个 QG 节点标题栏与主体的配色方案。改动后当前工作流立刻换色；你手动挑过颜色的节点保持原样。选「自定义」时使用「QG 自定义节点配色」里挑的颜色。"
   },
+  "QG_Appearance_AllNodes": {
+    "name": "QG 配色应用到其他节点",
+    "tooltip": "让上面的「QG 节点配色」也给非 QG 节点上色：新建节点自动跟随，换方案时一起换，右键任意节点也会出现 QG 配色菜单。自带颜色的节点保持原样。关掉：只给 QG 节点上色。"
+  },
   "QG_Appearance_CustomColor": {
     "name": "QG 自定义节点配色",
     "tooltip": "「QG 节点配色」选为自定义时使用的标题栏颜色；主体色会自动朝深色画布压暗推导。自定义生效时修改它，会立刻给当前工作流重新上色。"
@@ -50,5 +54,25 @@
   "QG_ImageCompare_RestOnResult": {
     "name": "停在结果上",
     "tooltip": "指针不在图上时，图像对比显示结果：每次运行之后，以及每次指针离开画面。关掉：就停在指针离开时最近的那张，新的一次运行也不改变它。"
+  },
+  "QG_SetGet_naming": {
+    "name": "设置点默认名称",
+    "tooltip": "设置点首次连接到插槽时自动填入的初始名称。"
+  },
+  "QG_SetGet_showLinks": {
+    "name": "显示虚拟连线",
+    "tooltip": "何时在设置点与获取点之间画出虚拟连线。"
+  },
+  "QG_SetGet_autoColor": {
+    "name": "自动给节点上色",
+    "tooltip": "按连线携带的数据类型给设置点 / 获取点节点上色。"
+  },
+  "QG_SetGet_disablePrefix": {
+    "name": "禁用 Set_/Get_ 前缀",
+    "tooltip": "不给节点标题加上 Set_ / Get_ 前缀。"
+  },
+  "QG_SetGet_shiftMiddle": {
+    "name": "Shift+中键创建 设置/获取",
+    "tooltip": "在插槽上 Shift+中键单击时，创建相连的设置点（输出）或获取点（输入），而不是重路由。装了 KJNodes 的 Set/Get 节点时会交给它处理，因为两边改的是同一个事件。"
   }
 }

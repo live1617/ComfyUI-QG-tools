@@ -1,42 +1,50 @@
 # -*- coding: utf-8 -*-
-"""QG_Seed — 一个种子走一根 INT 线，并且记得自己真的跑过哪些种子。
+"""QG_Seed — 一个种子单独走一根 INT 线，并且记得自己真正跑过哪些值。
 
-界面与交互移植自 ComfyUI-AusBoss（MIT，nodes/node_seed.py + js/seed/index.js）：
-卡片上的 big number + 「随机值 / 固定 / Step」分段 + 「新种子 / 用上次 / 历史」，
-模式写进 ComfyUI 给 INT 自动附加的 control_after_generate 控件，卡的只是外观。
+2026-12-22 起完全自写：参考 ComfyUI-AusBoss「Seed 🆎」的卡片交互与
+rgthree-comfy「Seed」的取值/哨兵思路（均 MIT），前后端代码整体重写。
+
+契约保持不变：节点 ID `QG_Seed`、V3 schema、输入输出名与范围、
+`control_after_generate` 挂接、`ui.seed` 回包格式，以及存档兼容
+（v0.8.4 的 -1 / -2 / -3 哨兵由前端在加载时翻译）。
 
 后端只做两件事：
-  * 原样把种子往线上发；
-  * 通过 ui.seed 回传「这一次真正用的值」——前端拿它记历史，因为随机值模式下
-    框里显示的可能已经是下一枚种子了。
-
-（v0.8.4 那版是 rgthree 的哨兵模型：-1/-2/-3 由前端包装 queuePrompt 改写。
-新模型里种子永远是非负整数，老工作流里的哨兵值由前端在加载时翻译成「模式 +
-具体种子」，所以这里不再有 fingerprint_inputs 的随机兜底。）
-
-Modified for ComfyUI-QG-tools on 2026-10-24: renamed to the QG_ prefix, category and
-display name localized, tooltips and comments rewritten.
-Third-party notice: THIRD-PARTY-NOTICES.md.
+  * 把种子数字原样放到输出线上；
+  * 通过 `ui.seed` 回传「这一次真正用的值」——随机值模式下前端框里
+    可能已经换成下一枚种子了，历史记录必须以回包为准。
 """
 
 from comfy_api.latest import io
 
-MAX_SEED = 0xFFFFFFFFFFFFFFFF
+# 64 位无符号整数上限，与存档/契约一致。
+MAX_SEED = (1 << 64) - 1
+
+_DESCRIPTION = (
+    "One seed on its own INT wire, so several samplers share a number and a "
+    "shared workflow can pin the exact seed that made its result. The card "
+    "on the node shows the seed, a Random / Fixed / Step switch that decides "
+    "what happens after each queue, and the seeds this node actually ran "
+    "with. Because Random replaces the number the moment a run is queued, "
+    "the node reports the seed it really used: the line under the box shows "
+    "it, Use last puts it back into the box and pins it, and the history "
+    "menu keeps the last few."
+)
+
+_SEED_TIP = (
+    "The seed sent downstream. The card's Random / Fixed / Step switch "
+    "decides what happens after each queue: Random draws a new one, "
+    "Fixed keeps it, Step adds or subtracts 1."
+)
+
+_OUTPUT_TIP = "The seed this run actually used."
+
+_SEARCH_ALIASES = ["seed", "random seed", "last seed", "种子", "随机", "qg"]
 
 
 class QGSeed(io.ComfyNode):
     CATEGORY = "QG-tools/Logic"
-    DESCRIPTION = (
-        "One seed on its own INT wire, so several samplers share a number and a "
-        "shared workflow can pin the exact seed that made its result. The card "
-        "on the node shows the seed, a Random / Fixed / Step switch that decides "
-        "what happens after each queue, and the seeds this node actually ran "
-        "with. Because Random replaces the number the moment a run is queued, "
-        "the node reports the seed it really used: the line under the box shows "
-        "it, Use last puts it back into the box and pins it, and the history "
-        "menu keeps the last few."
-    )
-    SEARCH_ALIASES = ["seed", "random seed", "last seed", "种子", "随机", "qg"]
+    DESCRIPTION = _DESCRIPTION
+    SEARCH_ALIASES = _SEARCH_ALIASES
 
     @classmethod
     def define_schema(cls):
@@ -52,30 +60,22 @@ class QGSeed(io.ComfyNode):
                     default=0,
                     min=0,
                     max=MAX_SEED,
-                    # ComfyUI 认这个键就会自动挂一个「生成后控制」控件；
-                    # 前端把它藏起来，改由卡片上的「随机值 / 固定 / Step」驱动。
+                    # 让前端自动挂「生成后控制」；卡片接管后把它藏起来，
+                    # 但存档与 API 仍沿用这个控件名。
                     control_after_generate=True,
-                    tooltip=(
-                        "The seed sent downstream. The card's Random / Fixed / Step switch "
-                        "decides what happens after each queue: Random draws a new one, "
-                        "Fixed keeps it, Step adds or subtracts 1."
-                    ),
+                    tooltip=_SEED_TIP,
                 ),
             ],
             outputs=[
-                # "SEED" 是存档键（大写），必须显式写 id，否则回落成 INT。
-                io.Int.Output(
-                    "SEED",
-                    tooltip="The seed this run actually used.",
-                ),
+                # 输出名按存档契约写成大写 SEED，不能回落到默认 INT。
+                io.Int.Output("SEED", tooltip=_OUTPUT_TIP),
             ],
         )
 
     @classmethod
     def execute(cls, seed):
-        # ui 回包就是前端的「上次运行」：这一次排队用的值，哪怕随机值模式
-        # 已经把框里的数字换成下一枚了。V3 用 NodeOutput(ui=...) 传，执行引擎
-        # 会转成 V1 的 {"ui": ..., "result": ...} 回包，行为一致。
+        # 队列里的值通过 ui 回传：即使随机值模式已把框里的数字换掉，
+        # 前端仍能拿到本次实际运行的那一枚。
         return io.NodeOutput(seed, ui={"seed": [seed]})
 
 

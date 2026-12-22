@@ -17,7 +17,7 @@
 // 2048 长边足够；不压的话 4000 × 3000 的图每笔都要在 1200 万像素上做模糊。
 
 import { api } from "/scripts/api.js";
-import { BRAND, notifyQgChange, showToast } from "./index.mjs?v=202612211205";
+import { BRAND, notifyQgChange, showToast } from "./index.mjs?v=202612221745";
 import {
   brushAdjusts,
   brushCore,
@@ -32,10 +32,10 @@ import {
   steppedSoft,
   startAdjust,
   moveAdjust,
-} from "./brush.mjs?v=202612211205";
-import { fitRect } from "./compare_erase.mjs?v=202612211205";
-import { encodeRgbaPng } from "./png_encode.mjs?v=202612211205";
-import { zh, zhPair } from "./zh.mjs?v=202612211205";
+} from "./brush.mjs?v=202612221745";
+import { fitRect } from "./compare_erase.mjs?v=202612221745";
+import { encodeRgbaPng } from "./png_encode.mjs?v=202612221745";
+import { zh, zhPair } from "./zh.mjs?v=202612221745";
 
 const CSS_ID = "qgtools-mask-editor-css";
 

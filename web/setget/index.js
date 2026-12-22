@@ -48,9 +48,9 @@
  * 工作流 JSON 里保存的只有节点 type / 位置 / 名称（serialize_widgets）。
  */
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202612211205";
-import { pinCategory } from "../shared/category_zh.mjs?v=202612211205";
-import { showToast } from "../shared/index.mjs?v=202612211205";
+import { zhPair } from "../shared/zh.mjs?v=202612221745";
+import { pinCategory } from "../shared/category_zh.mjs?v=202612221745";
+import { showToast } from "../shared/index.mjs?v=202612221745";
 
 const SET_TYPE = "QG_SetPoint";
 const GET_TYPE = "QG_GetPoint";
@@ -1675,18 +1675,24 @@ const extension = {
     settings: [
         {
             id: SETTINGS.naming,
-            name: "Default Set Point name",
+            name: zhPair("Default Set Point name", "设置点默认名称"),
             category: ["QG-tools", "Set & Get", "Default Set Point name"],
-            tooltip: "Initial name filled in when a Set Point is first connected to a slot.",
+            tooltip: zhPair(
+                "Initial name filled in when a Set Point is first connected to a slot.",
+                "设置点首次连接到插槽时自动填入的初始名称。"
+            ),
             type: "combo",
             options: ["empty", "slot name", "slot name (lowercase)", "slot name (UPPERCASE)"],
             defaultValue: "empty",
         },
         {
             id: SETTINGS.showLinks,
-            name: "Show virtual links",
+            name: zhPair("Show virtual links", "显示虚拟连线"),
             category: ["QG-tools", "Set & Get", "Show virtual links"],
-            tooltip: "When to draw the virtual link between Set and Get points.",
+            tooltip: zhPair(
+                "When to draw the virtual link between Set and Get points.",
+                "何时在设置点与获取点之间画出虚拟连线。"
+            ),
             type: "combo",
             options: ["never", "selected", "always"],
             defaultValue: "never",
@@ -1694,9 +1700,12 @@ const extension = {
         },
         {
             id: SETTINGS.autoColor,
-            name: "Auto-color nodes",
+            name: zhPair("Auto-color nodes", "自动给节点上色"),
             category: ["QG-tools", "Set & Get", "Auto-color nodes"],
-            tooltip: "Colour Set/Get nodes by the type of the wire they carry.",
+            tooltip: zhPair(
+                "Colour Set/Get nodes by the type of the wire they carry.",
+                "按连线携带的数据类型给设置点 / 获取点节点上色。"
+            ),
             type: "boolean",
             defaultValue: true,
             onChange: () => {
@@ -1712,9 +1721,12 @@ const extension = {
         },
         {
             id: SETTINGS.disablePrefix,
-            name: "Disable Set_/Get_ prefix",
+            name: zhPair("Disable Set_/Get_ prefix", "禁用 Set_/Get_ 前缀"),
             category: ["QG-tools", "Set & Get", "Disable Set_/Get_ prefix"],
-            tooltip: "Do not add the Set_ / Get_ prefix to node titles.",
+            tooltip: zhPair(
+                "Do not add the Set_ / Get_ prefix to node titles.",
+                "不给节点标题加上 Set_ / Get_ 前缀。"
+            ),
             type: "boolean",
             defaultValue: false,
             onChange: () => {
@@ -1731,9 +1743,12 @@ const extension = {
         },
         {
             id: SETTINGS.shiftMiddle,
-            name: "Shift+middle-click creates Set/Get",
+            name: zhPair("Shift+middle-click creates Set/Get", "Shift+中键创建 设置/获取"),
             category: ["QG-tools", "Set & Get", "Shift+middle-click creates Set/Get"],
-            tooltip: "Shift+middle-click on a slot creates a connected Set (output) or Get (input) instead of a reroute. Handed over to KJNodes when its Set/Get nodes are installed, because both patch the same handler.",
+            tooltip: zhPair(
+                "Shift+middle-click on a slot creates a connected Set (output) or Get (input) instead of a reroute. Handed over to KJNodes when its Set/Get nodes are installed, because both patch the same handler.",
+                "在插槽上 Shift+中键单击时，创建相连的设置点（输出）或获取点（输入），而不是重路由。装了 KJNodes 的 Set/Get 节点时会交给它处理，因为两边改的是同一个事件。"
+            ),
             type: "boolean",
             defaultValue: true,
         },

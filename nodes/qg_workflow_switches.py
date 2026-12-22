@@ -1,28 +1,22 @@
-"""Workflow Switches — switch parts of a workflow off and on from one card.
+# -*- coding: utf-8 -*-
+"""QG_WorkflowSwitches — 一张小卡片，把工作流拆成几段，随时整段关掉或打开。
 
-Ported from ComfyUI-AusBoss (nodes/node_workflow_switches.py + the matching
-frontend), MIT licensed. Renamed to the QG_ prefix,
-category moved under ``QG-tools/工作流``, UI text translated to Chinese.
+2026-12-22 起完全自写：参考 ComfyUI-AusBoss「Workflow Switches 🆎」的用法
+（MIT），代码整体重写。对外契约保持不变：节点 ID `QG_WorkflowSwitches`、
+显示名、分类、description / 搜索别名、V3 schema（零输入零输出）以及
+`execute()` 返回空 `io.NodeOutput()`。
 
-The whole node is a frontend panel: one row per switch, each with an
-off | on pill. A switch holds the nodes that were picked for it (a box and
-its Save, say), and every group can have a row of its own. Off bypasses those
-nodes (or mutes them), on runs them again. A switch can also change settings
-instead: it remembers what chosen nodes hold for on and for off. The truth
-lives in the nodes' own modes and values; this node stores only which nodes
-each switch holds, the values it remembers and its settings, in its
-properties.
+后端只是一个注册壳：真正的面板、规则与存档全在前端（web/workflow_switches/
+index.js 与 web/shared/workflow_switches.mjs）。前端把本节点标成 virtual，
+它永远不会进入 prompt；即便某个 API prompt 还是点了它，也因为没有输入、
+没有输出、不是输出节点而不会被执行。这里保留一个字面量映射键，是为了让
+注册表扫描器和「安装缺失自定义节点」能凭使用它的工作流找到本包。
 
-It is registered here, with a literal mapping key, so registry scanners and
-"install missing custom nodes" can find the pack from a workflow that uses
-it. The frontend marks it virtual, so it never enters a prompt. Should an API
-prompt name it anyway, it is harmless: it has no inputs and no outputs, it is
-not an output node and nothing can depend on it, so ComfyUI accepts the
-prompt and never runs it.
-
-Modified for ComfyUI-QG-tools on 2026-10-24: renamed to the QG_ prefix, category and
-display name localized, tooltips and comments rewritten.
-Third-party notice: THIRD-PARTY-NOTICES.md.
+卡片里每个开关管一组节点（比如一个框和它的 Save），每个分组也可以有自己
+的一行。关＝绕过管理的节点（或静音，可设置），开＝重新运行。开关还能
+只改参数而不动节点：记住所选节点在「开」和「关」两侧各存的值，点一下就
+把 Steps 改成 8、把一行 LoRA 打开。真值始终在节点自己的 mode 与控件值里，
+这里只在节点 properties 里记下每个开关管哪些节点、记住的值和设置。
 """
 
 from __future__ import annotations
@@ -77,8 +71,7 @@ class QGWorkflowSwitches(io.ComfyNode):
 
     @classmethod
     def execute(cls):
-        # Never reached: the frontend keeps the node out of the prompt, and
-        # with no outputs nothing could ask for it.
+        # 永远走不到：前端不让它进 prompt，且没有输出，没有任何节点能要求它执行。
         return io.NodeOutput()
 
 

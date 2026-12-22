@@ -1,34 +1,41 @@
-// 种子节点的「上次运行」记忆。纯逻辑：不碰 DOM，也不 import ComfyUI。
+// 种子节点的运行记忆（纯逻辑，不碰 DOM / ComfyUI）。
 //
-// 移植自 ComfyUI-AusBoss（MIT，js/shared/seed_history.mjs）。
-// 后端每次运行都把实际用过的种子塞进 ui.seed 回传，前端靠它记录历史，
-// 所以「随机值」模式下框里已经是下一枚种子时，这里记的仍是刚才真跑的那一个。
+// 2026-12-22 重写：参考 ComfyUI-AusBoss「Seed 🆎」的历史记录思路（MIT）。
+// 后端每次运行通过 ui.seed 回传实际使用的种子，「随机值」模式把框里的
+// 数字换成下一枚之后，这里记录的仍是刚才真正跑过的那一个。
 
 export const SEED_HISTORY_LIMIT = 8;
 
-// 🔴 必须是整数。上游只判了 `Number.isFinite(value) && value >= 0`，于是 1.5 这种
-// 值能一路走到「历史菜单 → 点一下 → setSeed → widget.value = 1.5」，
-// 后端的 INT 校验（`isinstance(value, int)`）当场拒绝排队，报的还是一句看不出
-// 源头的类型错误。框里显示 "1.5" 同样没法再提交（输入框只收纯数字）。
-function isSeed(value) {
+// 种子必须是非负整数：后端的 INT 输入只收整数，小数（如 1.5）如果混进
+// 历史再被点选回填，会让整次排队在类型校验处失败，报错还指不到源头。
+function wholeSeed(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
-// 从 onExecuted 的 ui 回包里取种子：可能是数字、字符串数字，也可能包在数组里。
+// 从 onExecuted 拿到的 ui 回包里取种子：数字、纯数字字符串、
+// 或者包在单元素数组里都认。
 export function seedFromExecuted(message) {
-  const value = message?.seed;
-  const first = Array.isArray(value) ? value[0] : value;
-  if (typeof first === "string" && /^\d+$/.test(first)) return Number(first);
-  return isSeed(first) ? first : null;
+  const payload = message && typeof message === "object" ? message.seed : undefined;
+  const raw = Array.isArray(payload) ? payload[0] : payload;
+  if (typeof raw === "string") return /^\d+$/.test(raw) ? Number(raw) : null;
+  return wholeSeed(raw) ? raw : null;
 }
 
-// 最近的排最前，且不留重复（重跑同一个种子时把它挪到最前）。
+// 最新一条放最前；重复的种子只保留这次的位置；最多保留 limit 条。
+// 返回新数组，不修改传入的历史。
 export function pushSeed(history, seed, limit = SEED_HISTORY_LIMIT) {
-  const kept = Array.isArray(history) ? history.filter((item) => isSeed(item) && item !== seed) : [];
-  if (!isSeed(seed)) return kept.slice(0, limit);
-  return [seed, ...kept].slice(0, limit);
+  const older = [];
+  if (Array.isArray(history)) {
+    for (const item of history) {
+      if (item === seed || !wholeSeed(item)) continue;
+      if (older.length >= limit) break;
+      older.push(item);
+    }
+  }
+  if (!wholeSeed(seed)) return older;
+  return [seed, ...older].slice(0, limit);
 }
 
 export function formatSeed(seed) {
-  return isSeed(seed) ? String(seed) : "—";
+  return wholeSeed(seed) ? String(seed) : "—";
 }
