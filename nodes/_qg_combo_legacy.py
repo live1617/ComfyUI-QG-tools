@@ -218,17 +218,6 @@ LEGACY = {
             "percent": "百分比",
         },
     },
-    "QG_LayoutBox": {
-        # 合并自作者自有插件 ComfyUI-QG-LayoutBox（2026-12-22）。选项值本来就是
-        # 英文 key（H3 / FLUX3 / MOSS / Ideogram），登记在这里让中文界面与汉化
-        # 字典有中文显示名，老存档的中文值也能经 coerce 换回英文。
-        "model": {
-            "MiniMax H3 Image": "MiniMax H3 图像",
-            "FLUX3 Image": "FLUX3 图像",
-            "MOSS Image": "MOSS 图像",
-            "Ideogram 4.6": "Ideogram 4.6",
-        },
-    },
     "QG_RatioResolution": {
         # 1:1 搬自自有插件 QG-Multipack，源包两个下拉的值全是中文，按本包约定
         # 换成英文 key。11 个 "1:1" / "16:9" 这类中英同形的值不登记 —— 没有

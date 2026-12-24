@@ -9,8 +9,8 @@
 // round-trip to the same frames. No DOM, no ComfyUI imports: tested in
 // tests/timeline_math.test.mjs.
 
-import { snapFrameCount } from "../load_video/trim_preview.mjs?v=202612221745";
-import { clamp } from "./math_utils.mjs?v=202612221745";
+import { snapFrameCount } from "../load_video/trim_preview.mjs?v=202612241340";
+import { clamp } from "./math_utils.mjs?v=202612241340";
 
 // nodes/_video_load_helpers._TIME_EPSILON
 export const TRIM_EPSILON = 1e-4;

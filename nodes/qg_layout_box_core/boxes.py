@@ -97,8 +97,30 @@ def _grid(v):
     return max(0, min(GRID, int(round(v))))
 
 
+def _valid_grid_bbox(value):
+    """自写：校验上游 elements 的 0-1000 [y0,x0,y1,x1]；非法或零面积返回 None。"""
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        return None
+    try:
+        nums = [float(v) for v in value]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(v) for v in nums):
+        return None
+    y0, x0, y1, x1 = nums
+    if y1 <= y0 or x1 <= x0:
+        return None
+    # 上游 elements 的网格 bbox 是整数；整数值的 float 归一回 int，
+    # 保证 JSON 序列化后与官方 FLUX 3 Image Layout Prompt 逐字一致。
+    return [int(v) if v.is_integer() else v for v in (y0, x0, y1, x1)]
+
+
 def to_normalized_frame(boxes):
-    """自写：把 (x,y,w,h) 转成 elements 用的 0-1000 [y0,x0,y1,x1]，并过滤零面积框。"""
+    """自写：把 (x,y,w,h) 转成 elements 用的 0-1000 [y0,x0,y1,x1]，并过滤零面积框。
+
+    带 grid_bbox 的框来自上游 elements，直接透传其原始网格坐标，
+    与官方 FLUX 3 Image Layout Prompt 的输出逐位一致。
+    """
     frame = []
     for box in boxes:
         x, y, w, h = box["raw"]
@@ -106,7 +128,8 @@ def to_normalized_frame(boxes):
         y0, y1 = _grid(y), _grid(y + h)
         if x1 <= x0 or y1 <= y0:
             continue
-        frame.append({**box, "bbox": [y0, x0, y1, x1]})
+        grid = _valid_grid_bbox(box.get("grid_bbox")) if isinstance(box, dict) else None
+        frame.append({**box, "bbox": grid if grid is not None else [y0, x0, y1, x1]})
     return frame
 
 

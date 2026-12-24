@@ -585,3 +585,210 @@ QG_MaskCrop / QG_CropRestore 的裁剪与贴回链路按孤海口径对齐过；
 - 测试：新增 `tools/_probe_number_look.cjs`（11 项：默认正常档、中英文菜单、切大型属性/行高 56/字号 30/步进顺序/高度 +30、大型下步进与切浮点输入、存图重载恢复、切回正常删属性并复原高度、英文界面无汉字、无 JS 异常），登记进 `regress.py`；`_probe_card_text_i18n.cjs` 同步更新为「类型 / 风格」四项断言；`js_check`（101 文件 0 失败）、`scan_violations`、`scan_frontend_zh` 通过。
 - 文档：中英文 README 的「数值」章节补充大型风格说明并顺手修正齿轮位置描述（卡片右上角，非标题栏）；备份 `.backup/number-look-20261222/`。
 - 未改后端 / `object_info` / 节点契约 / 版本号；未提交、未发版；8188 未动，8199 验证后已停。
+
+## 种子卡片外圈边距收窄（2026-12-23）
+
+用户截图红框标出种子节点卡片左右与底部与节点边缘之间的空隙，要求「把边框改窄」：
+
+- `web/seed/index.js`：`.qgtools-seed` 的 `padding:0 6px 6px` 改为 `0 2px 2px`，卡片向节点边缘贴近 4px，布局、高度常量与其余样式不变。
+- 测试：`tools/_probe_seed_accent.cjs` 新增「卡片外圈边距收窄为 2px」断言（8199 真机通过）；`_probe_seed_accent.cjs`、`_probe_seed_bilingual.cjs`、`_check_seed_history.mjs`（48/48）、`js_check`、`scan_violations`、`scan_frontend_zh` 通过。备份 `.backup/seed-border-20261223/`。
+- 仅前端样式改动；未改动后端 / 契约 / 版本号；未提交。
+
+## 布局框改为「元素」输入输出、移除提示词输出与模型选择（2026-12-23）
+
+用户对比工作流 `flux3_klein_distilled_image_edit测试.json` 时指出：官方 Create Bounding Boxes → FLUX 3 Image Layout Prompt 与 QG_LayoutBox 输出不一致，要求给布局框加入元素接口；随后要求移除提示词输出接口与节点设置里的模型选择，并确认第 4 个输出改为「元素」。
+
+- 后端 `nodes/qg_layout_box.py`：输入收敛为 `background` / `bboxes` / `elements` / `width` / `height` / `layout`（移除 `model`、`prompt`、`character_boxes`、`background_desc`、`aesthetics`、`lighting`、`medium`）；输出仍为四项，但第 4 项由 `h3_prompt`（STRING）改为 `elements`（ARRAY，0-1000 网格，兼容官方 Create Bounding Boxes / FLUX 3 Image Layout Prompt）。`elements` 输入排在 `bboxes` 之后并优先于 `bboxes` 与画板 `layout`；`ui.qg_layout_boxes` 回执 `incoming` 记录生效来源的指纹与框列表。旧工作流的 `widgets_values` 前三项（width/height/layout）位置不变，向后兼容。
+- `nodes/qg_layout_box_core/layout_core.py`：新增 `elements_from_input`（兼容 JSON 文本与双层帧）、`regions_from_elements`（0-1000 网格 → 比例框，图上文字原样保留，并在区域上保存 `grid_bbox` 原值）；`prompt_elements` 对带 `grid_bbox` 的区域原样透传网格坐标，避免像素往返 ±1 漂移。
+- `nodes/qg_layout_box_core/boxes.py`：`to_normalized_frame` 识别 `grid_bbox` 并原样透传（整数值归一回 int，过滤零面积/非法框）；`model_formats.py` 保留为内部库但不再被节点使用。
+- 前端 `web/qg_layout_box/index.js`：删除模型选择、总提示词与 MOSS/Ideogram 专属输入框及 ⚙ 面板里的模型按钮与提示词说明，⚙ 面板只留网格尺寸；`INPUT_LABELS` / `OUTPUT_LABELS` 收敛并将第 4 输出标注为「元素」。
+- 中文：`locales/zh/nodeDefs.json` 更新描述、输入/输出译名与 tooltip；`gen_zh_node_defs.py --apply` 刷新 `web/shared/zh_node_defs.mjs`。
+- 文档：中英文 README 同步更新布局框特性与输入输出表。
+- 测试：`tools/_check_layout_box.py`（168/168）、`tools/_check_layout_box_js.cjs`（167/167）、`tools/_probe_layout_box.cjs` 同步新契约；新增用例含与官方 `CreateBoundingBoxes.build_elements` 逐项对照、小画布不漂移、优先级、像素框/遮罩/回执。
+- 未提交；8188 未动。
+
+## 布局框主画布图缩放对齐 AusBoss（2026-12-23）
+
+用户要求「布局框节点缩放逻辑对齐 AusBoss 的同类节点」，确认范围为**仅节点图缩放**（保留 QG 现有的固定画板视口、内容长边适应与滚轮视图缩放，不改 AusBoss 的 `fitFrame` 画板适配）。
+
+- `web/qg_layout_box/index.js` 对齐 `AUSBOSS_NODES_LayoutBoxes` 的 `syncZoom` / `watchZoom` / `ResizeObserver` 机制：
+  - 新增 `_graphZoom()`：用 `canvasWrap.getBoundingClientRect().width / offsetWidth` 实测节点的屏幕缩放（经典 DOM widget 与 Nodes 2.0 图层都走 CSS transform），首帧未布局回落到 `ds.scale`；`_u() = 1 / graphZoom` 对应 AusBoss 的 `--lb-u`。
+  - `draw()` 与 `_hit()` 的标记单位 `u` 由固定 `1` 改为 `this._u()`：框线、编号标签、手柄、旋转旋钮、垃圾桶在任意图缩放下保持屏幕像素恒定且命中区一致；滚轮 `viewZoom` 仍只改内容坐标，不重复计入 `u`。
+  - 网格阈值由 `gx >= 4` 改为 `gx * graphZoom >= 5`（对齐 AusBoss `paintGrid` 的 5px 屏幕间距下限），避免节点缩小时网格糊成灰底。
+  - `watchGraphZoom(scale)`：`ds.scale` 变化时排程 rAF + 160ms settle 后对所有活画板调用 `syncGraphZoom()`（阈值 0.001）；触发点同时在 `onDrawForeground` 与 `hookGraphScale` 的 `ds.onChanged`（覆盖 Vue 节点模式）。`ResizeObserver` 监听容器尺寸变化，`destroy()` 时断开并移出 `liveBoards`。
+- 文档：中英文 README 同步补充「主画布缩放节点时标记保持屏幕像素恒定」说明。
+- 测试：`tools/_check_layout_box.py` 更新静态断言并新增 2 项、170/170；`tools/_check_layout_box_js.cjs` 新增 12 项图缩放行为断言（2× 实测 / u / 框线宽 / 字号 / 手柄命中 / 网格阈值 / rAF+160ms settle），179/179。
+- 备份 `.backup/layout-box-graph-zoom-20261223/index.js`（HEAD 基线）。
+- 仅前端缩放同步改动；未改后端 / 契约 / 版本号；未提交、未发版；8188 未动。
+
+## 布局框画板跟随节点缩放 + DOM 自绘框 + 背景蒙层（2026-12-23）
+
+用户对照参考布局框节点截图，连续要求「对齐行为、去除缩放」「画布跟随节点缩放」「改成和参考节点一样的自绘框」「和参考节点一样也蒙上一层颜色」。
+
+- 去除画板视图缩放：删除 `zoomBtn`、`viewZoom`、`qg_zoom`、滚轮缩放监听（含 window 捕获监听）、rAF 节流、`setViewZoom` / `_applyPendingZoom` / `_syncZoomUi`；滚轮交还 ComfyUI 主画布。保留上一轮的主画布图缩放同步（`_graphZoom` / `_u` / `watchGraphZoom`）。
+- 画板跟随节点缩放：`canvasWidget` 只声明 `STAGE_MIN_H` 下限与 `computeLayoutSize`，不再用 `getHeight/getMaxHeight` 锁死节点高度；`_fitNodeHeight()` 只校正宽度与最小高度、不收紧已拖高的节点；新建节点默认 430×645 对齐「加载图像」，之后可自由拖拽改大小。新增 `_stageSize()` 量 DOM `clientWidth/clientHeight`（无布局时由节点尺寸推算），`_frame()` 按参考 `fitFrame` 用 `min(roomW/d.w, roomH/d.h)` 等比适配并居中；`ResizeObserver` 与 `onDrawForeground` 在 stage 尺寸变化时触发 `refresh()`。
+- DOM 自绘框：`ensureCss()` 注入 `.qg-lb-*` 样式（`--qg-u = 1/主画布图缩放`）；`canvasWrap > .qg-lb-frame > canvas（背景/网格）+ .qg-lb-boxes（DOM 框层）`。新增 `_paintDomBoxes()`，把框体、编号标签、说明文字、8 个拖拽手柄、旋转圆点/短柄、色板与悬停垃圾桶全部改为 DOM div/CSS 自绘；原有 `_hit` / 拖拽 / 编辑弹窗 / 序列化逻辑与坐标换算保持不变（DOM 层 `pointer-events:none`）。
+- 背景蒙层：`draw()` 有背景图时先铺 `#161c1d` 深色底，再以 `ctx.globalAlpha = 0.55` 叠图（等效参考节点 `<img opacity:.55>`），白底变灰、框线与文字更清晰，随后复位 `globalAlpha = 1`。
+- 文档：中英文 README 同步更新画板适配、DOM 自绘框、蒙层与缩放说明。
+- 测试：`tools/_check_layout_box.py`（172/172）、`tools/_check_layout_box_js.cjs`（161/161）、`tools/_probe_layout_box.cjs` 同步更新；备份 `.backup/layout-box-remove-view-zoom-20261223/index.js`。
+- 未提交；8188 未动。
+
+## 布局框全屏编辑按钮（2026-12-23）
+
+用户要求在网格右侧增加 ↙↗ 全屏按钮，点击后像官方边界框控件一样全屏编辑；随后提供官方「边界框」全屏对话框截图，要求对齐其布局与逐框卡片列表。
+
+- `web/qg_layout_box/index.js`：
+  - 工具条 `gridBtn` 右侧新增 `fsBtn`（`FULLSCREEN_SVG` 为官方同款 ↙↗ 双向角箭头，`styleIconBtn` 与工具条同色系）；中英文 tooltip 走 `zhPair`。
+  - `enterFullscreen()` 创建 `.qg-lb-fs` 全屏层（fixed inset:0，z-index 9500），对齐官方全屏对话框：
+    - 顶部工具条：标题「▦ 边界框」+ 网格 / ↶ 撤销 / ↷ 重做 / 🗑 全部清除 / 关闭 ✕（Ctrl+Z / Ctrl+Y）。
+    - 左侧画板：把 `canvasWrap` 搬入 `.qg-lb-fs-body` 占满剩余空间，按视口等比居中，`--qg-u` 归 1、`_graphScale()` 归 1；`h-full` 类由 CSS 覆盖，避免工具栏撑高挤掉画板。
+    - 右侧栏：每个框一张独立编辑卡（框号 + 删除、对象/文字分段、图上文字、描述、调色板 + 色板浮层、旋转），选中框高亮边框；空画板显示「在画布上拖动以添加区域。」；底部为网格大小分段按钮，与设置面板共用 `gridSize`。
+    - 卡片只在框数/类型签名变化时重建，输入时仅更新字段值，避免丢焦点；所有编辑直接写回同一个 `layout` 控件，退出时画板放回原 DOM widget 宿主。
+  - 撤销/重做：`_hist` 保存 `boxes` 快照（上限 60），文本输入合并为一步；`_undo` / `_redo` / `_syncHistoryBtns` 与顶部按钮及快捷键联动。DOM 框标签与卡片统一用「对象 / 文字」。
+  - 关闭方式：顶部「关闭 ✕」、Esc（捕获阶段截断全局快捷键）、点遮罩空白处、再次点全屏按钮；`destroy()` 先退出全屏并清理覆盖层与监听。
+- 文档：中英文 README 同步补充全屏编辑说明（并修正元素契约的旧「主提示词」描述）。
+- 测试：`tools/_check_layout_box_js.cjs`（198/198，含顶部工具条、逐框卡片编辑、撤销/重做与快捷键）、`tools/_probe_layout_box.cjs`（8199 真机全通过）；备份 `.backup/layout-box-fullscreen-20261223/index.js`。
+- 未提交；8188 未动。
+
+## 布局框深色背景画板框（2026-12-23）
+
+用户提供官方「边界框」节点截图，要求画板区也用这种深色背景框：深色圆角底 + 青灰细边，图片按长边等比居中放在框内，两侧露出深色底。
+
+- `web/qg_layout_box/index.js`：
+  - `ensureCss()` 新增 `.qg-lb-stage{box-sizing:border-box;background:#0b0f10;border:1px solid rgba(0,180,170,.22);border-radius:8px}`，`canvasWrap` 挂 `qg-lb-stage`；`.qg-lb-frame` 去掉亮灰边框和浅底，统一 `#0b0f10`。
+  - `draw()` 深色底统一 `#0b0f10`（与 stage 同色），55% 叠图蒙暗保持不变。
+  - `_frame()` 仍按逻辑画布长边等比适配 stage 可用空间并居中，图片四周（尤其竖图两侧）自然露出深色底。
+- 文档：中英文 README 同步更新。
+- 测试：`tools/_check_layout_box_js.cjs`（199/199）、`tools/_probe_layout_box.cjs` 增加 stage 深色底/圆角/边框断言；备份 `.backup/layout-box-dark-stage-20261223/index.js`。
+- 未提交；8188 未动。
+
+## 布局框移除元素输入、常显宽高输入（2026-12-24）
+
+用户截图红框标出左侧 `元素` 输入，要求移除元素输入、增加宽度高度输入。
+
+- `nodes/qg_layout_box.py`：输入契约收敛为 `background` / `bboxes` / `width` / `height` / `layout`（移除 `elements` 输入）；`execute` 去掉 `elements` 参数与优先级分支，只从 `bboxes` 接收上游框（MultiType 已兼容 0-1000 网格元素，经像素往返容差 ±1）。四个输出不变，仍含 `elements`（0-1000 网格）。
+- `web/qg_layout_box/index.js`：`INPUT_LABELS` 删除 `elements`；删除 `setWidgetHidden` / `_syncWidgetVisibility` / `_hasImageSource` 动态显隐逻辑，`width` / `height` 控件常显（有背景图时后端仍以图片真实尺寸为逻辑画布）。
+- 文档与汉化：中英文 README 同步更新；`locales/zh/nodeDefs.json` 删除 `elements` 输入并更新描述/tooltip，经 `gen_zh_node_defs.py --apply` 重生成 `web/shared/zh_node_defs.mjs`；汉化插件 `ComfyUI-Global-Translation/zh-CN/Nodes/ComfyUI-QG-tools.json` 的 `QG_LayoutBox` 词条一并从旧契约同步到当前契约。
+- 测试：`tools/_check_layout_box.py`（170/170）、`tools/_check_layout_box_js.cjs`（199/199）、`tools/_probe_layout_box.cjs` 同步新契约；`verify_i18n.py` 与 `audit_zh_pack.py` 全过；备份 `.backup/layout-box-remove-elements-input-20261224/`。
+- 未提交；8188 未动。
+
+## 布局框宽高输入接线驱动画布（2026-12-24）
+
+用户要求：`width` / `height` 输入接口接线时隐藏对应控件，隐藏后不改变节点高度，只改变画布尺寸。
+
+- 实测 ComfyUI 1.53 前端原生行为：widget 与 input socket 共存，连线到 `width`/`height` 槽会自动把对应 widget 设为 `hidden=true` 且不改变 `node.size`；断线自动恢复。因此不额外写显隐逻辑，也不在接线回调里调用 `_fitNodeHeight()`。
+- `web/qg_layout_box/index.js`：
+  - 新增 `_dimLink(name)`（兼容 `getInputLink` 与旧 `inputs[i].link`，并捕获 `onNodeCreated` 尚未挂入 graph 时的 `NullGraphError`）、`_linkedDimValue(name)`（从上游数值控件节点即时读尺寸，如 `PrimitiveNode`）、`_syncDimLinks()`（接线签名变化时只 `refresh()` 画布，不碰节点高度）。
+  - `_dims()` 在背景图尺寸判定之后，对宽高分别取「接线即时上游值 > 接线时的后端执行回执 `note.size` > 自身控件值」，未接线维度互不干扰；背景图尺寸仍优先，与后端 `picture.width/height` 覆盖一致。
+  - `onConnectionsChange` / `onConfigure` / `onExecuted` 同步调用 `_syncDimLinks()`。
+- 文档：中英文 README 同步更新。
+- 测试：`tools/_check_layout_box_js.cjs`（209/209，新增 10 项接线断言）、`tools/_probe_layout_box.cjs`（8199 真机 3 项接线断言全过：单路 768×1024、双路 768×640、断线回落，节点高度始终 645）；备份 `.backup/layout-box-linked-dims-20261224/index.js`。
+- 未提交；8188 未动。
+
+## 布局框左侧独立宽高输入口与控件隐藏（2026-12-24）
+
+用户要求：像参考布局框一样，左侧除「背景图」「参考框」外再增加「宽度」「高度」两个独立输入口；不要改节点内「画布宽 / 画布高」控件对应的输入槽；只要有背景图输入或宽高输入接线，就隐藏这两个控件，隐藏后不改变节点高度、只改变画布。
+
+- `web/qg_layout_box/index.js`：
+  - 新增 `SLOT_LABELS`（`width` → Width/宽度，`height` → Height/高度）；`localizeNames` 中 slot 优先用 `SLOT_LABELS`，widget 仍用 `INPUT_LABELS`（画布宽/画布高），于是左侧输入口与节点内控件显示名互不干扰。
+  - `_liftDimSlots()` 解除 `width` / `height` 两个 input slot 的 `slot.widget` 绑定（同时清 `_widget` / `pos`），使它们由「控件兼输入槽」提升为左侧独立圆点，与背景图/参考框并列；`node.widgets` 中的同名控件原样保留。在 `onNodeCreated` / `onConnectionsChange` / `onConfigure` / `onDrawForeground` 调用以防前端重建绑定。
+  - `_syncDimWidgets()` 在「有背景图输入（连线、实时图片或执行回执 picture）」或「宽度/高度任一输入接线」时，同时隐藏「画布宽 / 画布高」两个控件；全断开时恢复。只在显隐状态变化时写 `hidden` 与 `options.hidden` 并触发画布重绘，绝不调用 `_fitNodeHeight()`，节点高度保持不变。
+  - `_syncDimLinks()` 纳入 `background` 连线签名，调用 `_syncDimWidgets()` 后仅 `refresh()` 重算画布；`_syncLiveBg()` / `_syncNote()` 同步调用 `_syncDimWidgets()`。
+  - `_dims()` 继续使用「背景图尺寸 > 接线即时上游值/执行回执 > 控件值」优先级，宽高两路独立判断。
+- 汉化：`locales/zh/nodeDefs.json` 与 `web/shared/zh_node_defs.mjs`、汉化插件 `ComfyUI-QG-tools.json` 的 `inputs.width/height` 改为「宽度/高度」，`widgets.width/height` 保持「画布宽/画布高」。
+- 文档：中英文 README 同步更新；后端契约注释同步。
+- 测试：`tools/_check_layout_box_js.cjs`（210/210）、`tools/_check_layout_box.py`（170/170）、`tools/_probe_layout_box.cjs`（8199 真机全过：左侧 4 个独立输入口、接背景图与接宽度均隐藏两个控件且节点高度 645 不变、断线恢复）；备份 `.backup/layout-box-visible-dim-slots-20261224/`。
+- 未提交；8188 未动。
+
+## 画布上方 W/H 输入条与宽高范围提示（2026-12-24）
+
+用户反馈：输入宽高时看不到范围，参考布局框在画布上方有「画布 W × H」数值输入条。
+
+- `web/qg_layout_box/index.js`：新增 `qg_board_sizebar` DOM widget（高度 `SIZEBAR_H=30`，位于 canvas 之前），渲染「画布 W [input] × H [input]」；两个 `input[type=number]` 带 `min=64 / max=16384 / step=16`（与后端 `DIM_MIN/DIM_MAX/DIM_STEP` 一致），悬停 title 写明范围；⚙ 设置面板增加一行范围说明。
+- `_buildSizeBar()` / `_setDimWidget()` / `_syncSizeBar()`：输入条改值夹取后写回同名 `width`/`height` 控件并触发其 callback；在 `refresh()` 中同步显示当前生效尺寸，有背景图或宽高接线时对应维度只读并显示来源，避免与接线值冲突。
+- 高度核算：`_fitNodeHeight()` 与 `_stageSize()` fallback 额外扣除 `SIZEBAR_H`；`_controlsHeight()` 保持 83，节点尺寸 430×645 不变。底部说明仍恒定单行。
+- 后端 `nodes/qg_layout_box.py`：`width`/`height` 的 tooltip 补上 `(64-16384, step 16)`。
+- 测试：`tools/_check_layout_box.py`（172/172）、`tools/_check_layout_box_js.cjs`（216/216，含范围、写回、夹取、接线只读断言）、8199 真机探针（顶部输入条顺序/高度/范围/编辑联动全过，节点 430×645 不变，截图 `tmp/sizebar_node.png`）；备份 `.backup/layout-box-sizebar-20261224/`。
+- 未提交；8188 未动。
+
+## 画布本体突出显示与默认开网格（2026-12-24）
+
+用户截图对比参考布局框，要求画布区域也突出显示。
+
+- `web/qg_layout_box/index.js`：
+  - `.qg-lb-stage` 边框提亮至 `rgba(0,180,170,.38)`；`.qg-lb-frame` 增加 `outline:1px solid rgba(0,180,170,.55);outline-offset:-1px` 与外阴影（不占布局、不影响 canvas 坐标），让画布本体从两侧深色边带中清晰分层。
+  - 网格点由 `rgba(205,225,225,.32)` / 1.4px 提至 `rgba(205,225,225,.5)` / 1.6px。
+  - 新增 `defaultGridOn(board)`：空白画布默认开启网格点阵、接入背景图时默认关闭；用户手动切换后以 `properties.qg_grid` 为准。
+  - 保留深色底 `#0b0f10` 与背景图 55% 蒙暗逻辑。
+- 测试：`tools/_check_layout_box.py`（173/173）、`tools/_check_layout_box_js.cjs`（217/217）、8199 真机截图确认画布亮边与点阵；备份 `.backup/layout-box-canvas-highlight-20261224/index.js`。
+- 未提交；8188 未动。
+
+## 画布灰底边界、移除原生宽高控件槽、自绘 W/H 条对齐参考（2026-12-24）
+
+用户连续反馈「边界还是分辨不出来」「参考节点有明显能看出来的灰色」「移除原生的宽高输入槽」「把自绘的宽高那一行高度加高一点」「这个分割加大一点」「自绘的宽高对齐这个，然后画布改成画布尺寸」。
+
+- `web/qg_layout_box/index.js`：
+  - 画布本体底色改为 `#161c1d`（比 stage `#0b0f10` 亮一档），边框 `box-shadow:0 0 0 1px #2e3a3c`；stage 边框回到 `rgba(0,180,170,.22)`；`draw()` 底色同步 `#161c1d`，背景图仍 55% 蒙暗。画布轮廓与外围深色边带清晰分层。
+  - 原生 `width`/`height` widget 常隐藏（`hideWidget`，仅保留 widget 对象存值供 `graphToPrompt` 序列化），左侧独立「宽度/高度」输入口与画布上方 W/H 输入条成为唯一宽高入口；`_syncDimWidgets()` 不再按接线显隐，节点高度恒定 430×645。
+  - 自绘 W/H 输入条对齐参考显示条：`SIZEBAR_H=38`、`SIZEBAR_GAP=8`（输入条与画布之间 8px 分割），左标签改为「画布尺寸」（英文 `Canvas size`），左侧留白 + 右侧 70% 的 `W [灰底居中数字框] × H [灰底居中数字框]`；输入框 `#2d3134` 底、`#3a3f42` 边、高 28px、字号 12px 居中。
+  - `_fitNodeHeight()` 与 `_stageSize()` fallback 扣除 `SIZEBAR_H + SIZEBAR_GAP`。
+- 测试：`tools/_check_layout_box.py`（174/174）、`tools/_check_layout_box_js.cjs`（217/217）、8199 真机探针（输入条高 38px、分割 8px、标签「画布尺寸」、原生宽高控件 `hidden:true`、独立圆点保留、改值联动、节点 430×645、pageerrors 0，截图 `tmp/sizebar_node.png`）；全量静态与合规校验全过。
+- 备份：`.backup/layout-box-canvas-border-20261224/`、`.backup/layout-box-remove-native-dim-widgets-20261224/`、`.backup/layout-box-sizebar-height-20261224/`、`.backup/layout-box-sizebar-gap-20261224/`。
+- 未提交；8188 未动。
+
+## 输入框贴合加减箭头高度与底部两行下移（2026-12-24）
+
+用户反馈「输入框缩小到比加减箭头大一点」（后澄清是调高度、不是宽度）、「上面的箭头被隐藏了一部分」「这两行整体往下移，尽量给上面控件腾空间」。
+
+- `web/qg_layout_box/index.js`：
+  - W/H 输入框宽度恢复自适应（`flex:1 1 0`，W/H 组占 70%）；高度调至 22px、圆角 4px、字号 11px。实测 18px 会裁掉原生 spinner 上箭头，22px 上下两个三角均完整显示且紧贴箭头（悬停验证截图 `tmp/sizebar_closeup.png`）。
+  - 底部控件区 `_controlsHeight()` 由 83 收紧至 72（`CONTROL_H - ... - 11`，下限 72），`this.controls` 加 `justify-content:flex-end` 贴底；两行整体下移 11px，画布向下扩展 11px，节点仍 430×645。注意不能降到 56，否则 LiteGraph 实际只给 controls 36px 导致内容溢出。
+- 测试：`tools/_check_layout_box.py`（174/174）、`tools/_check_layout_box_js.cjs`（217/217）、8199 真机（悬停箭头完整、布局 38px/8px/72px、无报错）；备份 `.backup/layout-box-sizebar-compact-input-20261224/`、`.backup/layout-box-footer-lower-20261224/`。
+- 未提交；8188 未动。
+
+## 自绘 W/H 加减箭头替代原生 spinner（2026-12-24）
+
+用户反馈刷新后上箭头仍被隐藏一部分。对照复现确认：这是 Chromium 原生 `<input type=number>` spinner 在紧凑高度下的固有渲染缺陷——上箭头尖顶被裁成梯形，实测 18/20/22/24/26/28/30/32px 及 DPR 1/1.25/1.5 下均如此，单纯增高输入框无法兼顾「紧凑 + 箭头完整」。此前 22px 判定「完整」属误判。
+
+- `web/qg_layout_box/index.js`：
+  - `ensureCss()` 注入 `-webkit-appearance:none` 隐藏原生 inner/outer spin button，新增 `.qg-lb-sizebar-inp` 相对定位容器与 `.qg-lb-spin` 自绘上下箭头（两个 CSS 三角，默认 `#b8c2c4`、hover 按钮 `#454b4f` + 三角 `#eef2f3`）；输入框仍 22px，箭头组 20px（上下各多 1px）。
+  - 按钮支持单击与长按连续步进（`±DIM_STEP`，`pointerdown` 起 `setInterval(120ms)`，`pointerleave`/`pointercancel`/window `pointerup` 停止），同步触发 `change` 写回控件、刷新画布；`_syncSizeBar()` 在只读时同步禁用按钮。
+- 测试：`tools/_check_layout_box.py`（175/175）、`tools/_check_layout_box_js.cjs`（219/219，含只读禁用、点击 +16 联动）、8199 真机悬停放大特写确认两个完整三角、点击 640→656 联动正常、pageerrors 0（`tmp/spinner_custom_zoom.png`）；全量静态与合规校验全过。备份 `.backup/layout-box-custom-spinner-20261224/`。
+- 未提交；8188 未动。
+
+## 画板向下补偿 LiteGraph widget 间隙（2026-12-24）
+
+用户红框标出画布底边与底部工具行之间约 18px 空隙，要求「画布再往下扩一点」。
+
+- 根因：LiteGraph 在 `qg_board_canvas` 与 `qg_board_controls` 两个 DOM widget 之间固定保留约 18px 间隔；收紧 `_controlsHeight()` 只会缩小控件区自身高度、让两行贴底上移，不会让画布增高。
+- `web/qg_layout_box/index.js`：新增 `Board.prototype._expandStage()`，在 `refresh()` 开头测量 `controls.top - canvasWrap.bottom` 的间隙并累加到 `this._stageGapComp`，把 `canvasWrap.style.height` 设为 `calc(100% + <comp>px)`；补偿过度时自动回退，上限 60px。底部两行位置与节点 430×645 均不变。
+- 测试：`tools/_check_layout_box.py`（176/176）、`tools/_check_layout_box_js.cjs`（219/219）、8199 真机（画布 238–679 高 441、控件区 679–731 无缝贴合、工具行 683–707、说明行 712–727、pageerrors 0，截图 `tmp/sizebar_node.png`）；全量静态与合规校验全过。备份 `.backup/layout-box-stage-expand-20261224/`。
+- 未提交；8188 未动。
+
+## 冗余代码与缺陷审计修复（2026-12-24）
+
+- 真机复现三处缺陷并修复：
+  1. `_editorMeasured` 在打开编辑弹窗后被设为 157，`_controlsHeight()` 从 72 跳到 115；一旦 LiteGraph 重排（如全屏切换），画布底边与工具行之间出现 47px 空隙。改为固定 `CONTROLS_H = 72`，删除 `_editorMeasured` / `EDITOR_FALLBACK_H` / `CONTROL_H` 伪扣减逻辑，弹窗开关不再改变节点布局。
+  2. `_hit()` 只检测框顶上方旋钮，而 `_paintDomBoxes()` 在框靠近画布顶部时把旋钮移到框下方（`knob-below`）或框内（`knob-in`），导致可见旋钮无法拖动、不可见位置反而误命中。改为按同一条件计算 `knobY`。
+  3. `_expandStage()` 全屏时误用节点内控件位置计算补偿，且未换算主画布图缩放。改为全屏直接返回、进入/退出全屏时重置补偿，并把屏幕像素 gap 除以 `_graphZoom()`。
+- 清理死代码：删除未调用的 `showWidget` / `writeWidget` / `_wrapText`；修正 `nodes/qg_layout_box.py` 中「宽高控件按接线隐藏」的过时文档说明（现为常隐藏）。
+- 测试：`tools/_check_layout_box.py`（178/178）、`tools/_check_layout_box_js.cjs`（220/220，新增 `knob-below` 命中断言）、8199 真机全场景（弹窗开关/全屏切换/顶部框旋钮均正常，画布 238–679 与控件区 679–731 恒定，pageerrors 0）、全量静态与合规校验全过。备份 `.backup/layout-box-audit-fix-20261224/`。
+- 未提交；8188 未动。
+
+## 清理布局框无生产调用的提示词死代码（2026-12-24）
+
+移除提示词输出与 `elements` 输入后，后端仍留有一批无生产调用的旧算法与提示词拼装代码；用户确认清理。
+
+- `nodes/qg_layout_box_core/layout_core.py`：删除 `elements_from_input`、`regions_from_elements`、`_grid_bbox_value`、placement 文字节（`_percent_box` / `placement_words` / `placement_prompt`）与 H3 提示词节（`_SHARE_BANDS` / `share_words` / `across_words` / `high_or_low` / `size_words` / `h3_prompt` 等共 15 个函数），`prompt_elements` 简化为直接用 `_grid_box`；同步更新模块 docstring（六项产物 → 四项）与 `__all__`。净减约 250 行。
+- `nodes/qg_layout_box_core/model_formats.py`：该文件是 `h3_prompt` / `placement_prompt` 的唯一调用方，且自身已无生产调用（2026-12-23 记录即注明「不再被节点使用」）；一并删除以免留下引用已删函数的坏模块，并同步 `__init__.py` 模块说明。`boxes.py` 保留（契约测试仍用其 `build_elements` 与官方输出对照）。
+- `tools/_check_layout_box.py`：删除 7 项仅针对已删函数的断言；保留 `bboxes` 接收元素 → 官方元素的兼容测试与全部其余断言。
+- 测试：`tools/_check_layout_box.py`（171/171）、`tools/_check_layout_box_js.cjs`（220/220）、`js_check` 101/0、全量静态与合规校验全过。备份 `.backup/layout-core-deadcode-20261224/`（工作区）。
+- 未提交；8188 未动。
+
+## 发版 v0.11.1（2026-12-24，107 节点）
+
+- 汇总 12-24 全部改动：布局框画板视觉与宽高输入收口、滚轮转发主画布、高缩放删除图标补偿、死代码清理与官方中文语言包同步。
+- 版本号 0.11.0 → 0.11.1（7 处文本 / 5 文件）；因改动 `web/shared/combo_zh.mjs` 与 `web/shared/zh_node_defs.mjs`，模块串全站 bump `202612221745` → `202612241340`（253 处）。
+- 基线 `reports/qg_object_info.v3-baseline.json` 精确更新 `QG_LayoutBox` 条目以匹配 v0.11.0 契约变更，其余 106 节点不变；`verify_v3_contract.py` 107/107 一致。
+- 门禁全绿：`_check_layout_box.py` 171/171、`_check_layout_box_js.cjs` 220/220、`js_check.py` 101/0、三 `--check`、`_check_lora_shared` 32/32、`_check_zh_node_defs`、`verify_i18n` / `verify_bilingual` / `verify_display_names` / `verify_categories` / `verify_origin` / `_check_declarations` / `_check_note` / `_check_load_image` / `_check_obp_upstream_crop` / `_check_load_image_drag` / `scan_violations` / `scan_frontend_zh`；`git diff --check` 干净。
+- 发布说明 `dist/release-notes-v0.11.1.md`；zip `dist/ComfyUI-QG-tools-v0.11.1.zip`。

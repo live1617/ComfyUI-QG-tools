@@ -6,7 +6,7 @@
 // Resolves true when the user chose to discard, false to keep editing.
 // "Keep editing" is the focused default, so a stray Enter or Escape is safe.
 
-import { BRAND } from "./index.mjs?v=202612221745";
+import { BRAND } from "./index.mjs?v=202612241340";
 
 const STYLE_ID = "qgtools-discard-prompt-style";
 

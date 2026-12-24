@@ -2,8 +2,7 @@
 
 对外约定（改名/改结构会破坏下游，故保持稳定）：
   - 隐藏控件 layout 保存 {"v":1,"boxes":[...],"from_input":"..."}；框坐标是画布比例。
-  - 六项产物：BOUNDING_BOX 像素框、0-1000 网格 elements、1xHxW 遮罩、
-    H3 文字提示、位置描述文字、以及画板预览图。
+  - 四项产物：BOUNDING_BOX 像素框、0-1000 网格 elements、1xHxW 遮罩、画板预览图。
 
 实现说明：本模块独立编写。公开符号名与文案模板属于数据契约（下游按此解析），
 予以保留；内部的数据表示、计算步骤与组织方式均为自行设计，与任何参考实现
@@ -341,7 +340,7 @@ def bounding_boxes(regions, width, height, shape=None):
 
 
 # ======================================================================
-# 4) elements 与位置措辞
+# 4) elements 输出
 # ======================================================================
 
 def _grid(value):
@@ -448,222 +447,7 @@ def turned_mask_rows(regions, width, height):
 
 
 # ======================================================================
-# 6) placement 文字
-# ======================================================================
-
-def _percent_box(region, shape):
-    if angle_of(region):
-        extent = _turned_extent(region, shape)
-    else:
-        extent = _extent_of(region)
-    return tuple(round(min(1.0, max(0.0, v)) * 100) for v in extent)
-
-
-def placement_words(left, top, right, bottom):
-    vertical = "top" if bottom < 40 else "bottom" if top > 60 else "middle"
-    horizontal = "left" if right < 55 else "right" if left > 45 else "center"
-    where = "center" if (vertical, horizontal) == ("middle", "center") else f"{vertical} {horizontal}"
-    return f"{where}, from {left}% to {right}% across and {top}% to {bottom}% down"
-
-
-def placement_prompt(regions, shape=None):
-    """STRING 输出：每个框一句位置描述。"""
-    basis = shape if shape else (1.0, 1.0)
-    lines = []
-    for region in regions:
-        if not isinstance(region, dict):
-            continue
-        words = ""
-        if region.get("type") == "text":
-            raw = region.get("text", "")
-            words = raw.strip() if isinstance(raw, str) else ""
-        desc = element_desc(region)
-        desc = desc.strip().rstrip(".,;:").rstrip() if isinstance(desc, str) else ""
-        where = placement_words(*_percent_box(region, basis))
-        if words:
-            sentence = (f'The words "{words}" in {desc}, placed {where}.' if desc
-                        else f'The words "{words}", placed {where}.')
-        elif desc:
-            sentence = f"{desc[:1].upper()}{desc[1:]}, placed {where}."
-        else:
-            continue
-        palette = element_colors(region.get("palette", []))[:MAX_COLORS]
-        if palette:
-            sentence += f" Colors: {', '.join(palette)}."
-        lines.append(sentence)
-    return " ".join(lines)
-
-
-# ======================================================================
-# 7) H3 文字提示
-# ======================================================================
-
-# 措辞阈值表：属于文案契约，按区间从小到大排列。
-_SHARE_BANDS = (
-    (0.15, "a tenth"), (0.29, "a quarter"), (0.42, "a third"),
-    (0.58, "half"), (0.71, "two thirds"), (0.88, "three quarters"),
-)
-_NAME_WORD_COUNT = 8
-
-
-def _fraction_phrase(part):
-    for ceiling, phrase in _SHARE_BANDS:
-        if part < ceiling:
-            return phrase
-    return "all"
-
-
-def _horizontal_phrase(centre):
-    if centre < 0.2:
-        return "at the far left of the frame"
-    if centre < 0.4:
-        return "on the left of the frame"
-    if centre <= 0.6:
-        return "in the middle of the frame"
-    if centre <= 0.8:
-        return "on the right of the frame"
-    return "at the far right of the frame"
-
-
-def _vertical_phrase(top, bottom):
-    if bottom - top >= 0.6:
-        return ""
-    centre = (top + bottom) / 2
-    if centre < 0.34:
-        return "high "
-    if centre > 0.66:
-        return "low "
-    return ""
-
-
-def share_words(part):
-    return _fraction_phrase(part)
-
-
-def across_words(middle):
-    return _horizontal_phrase(middle)
-
-
-def high_or_low(top, bottom):
-    return _vertical_phrase(top, bottom)
-
-
-def size_words(left, top, right, bottom):
-    tall = _fraction_phrase(bottom - top)
-    wide = _fraction_phrase(right - left)
-    height_part = "the frame's full height" if tall == "all" else f"{tall} of the frame's height"
-    width_part = "all of its width" if wide == "all" else f"{wide} of its width"
-    return f"taking up about {height_part} and {width_part}"
-
-
-def _brief_name(desc):
-    head = desc.strip().split(",")[0].split(".")[0].strip()
-    tokens = head.split()
-    if not tokens:
-        return ""
-    short = " ".join(tokens[:_NAME_WORD_COUNT])
-    return short if short[:2].isupper() else short[:1].lower() + short[1:]
-
-
-def _side_phrase(gap, name, in_front):
-    if gap < 0:
-        return f"partly {'in front of' if in_front else 'behind'} {name}"
-    if gap < 0.05:
-        return f"right beside {name}, on its right"
-    if gap < 0.15:
-        return f"a little to the right of {name}"
-    return f"well to the right of {name}"
-
-
-def _rows_touch(one, other):
-    return one["box"][1] < other["box"][3] and other["box"][1] < one["box"][3]
-
-
-def _compose_subjects(regions, shape, first_picture):
-    subjects = []
-    next_picture = first_picture
-    for index, region in enumerate(regions):
-        if not isinstance(region, dict):
-            continue
-        caption = element_desc(region).strip()
-        kind = "text" if region.get("type") == "text" else "obj"
-        extent = _extent_of(region) if not angle_of(region) else _turned_extent(region, shape)
-        extent = tuple(min(1.0, max(0.0, v)) for v in extent)
-        entry = {"index": index, "kind": kind, "caption": caption,
-                 "box": extent, "picture": 0, "name": ""}
-        if kind == "text":
-            label = region.get("text", "")
-            label = str(label or "").strip()
-            if not label and not caption:
-                continue
-            entry["label"] = label
-            entry["name"] = f'the words "{label}"' if label else _brief_name(caption)
-        elif caption:
-            entry["name"] = _brief_name(caption)
-        else:
-            entry["picture"] = next_picture
-            entry["name"] = f"the person from <Picture {next_picture}>"
-            next_picture += 1
-        subjects.append(entry)
-    return subjects
-
-
-def _position_clause(entry, side):
-    left, top, right, bottom = entry["box"]
-    parts = [_vertical_phrase(top, bottom) + _horizontal_phrase((left + right) / 2)]
-    if side:
-        parts.append(side)
-    parts.append(size_words(left, top, right, bottom))
-    return ", ".join(parts)
-
-
-def _subject_sentence(entry, side):
-    where = _position_clause(entry, side)
-    if entry["kind"] == "text":
-        lead = (f'The words "{entry["label"]}" are written' if entry["label"] else "Writing is")
-        detail = f" The lettering: {entry['caption'].rstrip('.')}." if entry["caption"] else ""
-        return f"{lead} {where}.{detail}"
-    if entry["picture"]:
-        number = entry["picture"]
-        return (f"The person from <Picture {number}>, with the same face, hair and clothes as in <Picture {number}>. "
-                f"Placed {where}.")
-    caption = entry["caption"].rstrip(".")
-    return f"{caption[:1].upper()}{caption[1:]}. Placed {where}."
-
-
-def h3_prompt(regions, shape=None, scene=False):
-    """STRING 输出：把整幅构图写成 H3 图像提示词。"""
-    basis = shape if shape else (1.0, 1.0)
-    subjects = _compose_subjects(regions, basis, 2 if scene else 1)
-    if not subjects:
-        return ""
-
-    side_notes = {}
-    objects = [entry for entry in subjects if entry["kind"] == "obj"]
-    ordered = sorted(objects, key=lambda entry: sum(entry["box"][::2]) / 2)
-    for earlier, later in zip(ordered, ordered[1:]):
-        if not _rows_touch(earlier, later):
-            continue
-        gap = later["box"][0] - earlier["box"][2]
-        side_notes[later["index"]] = _side_phrase(
-            gap, earlier["name"], later["index"] > earlier["index"]
-        )
-
-    if scene:
-        lead = ("One photograph of the scene in <Picture 1>, kept as it is: the same place, the same "
-                "background and the same light, seen from the same camera.")
-    else:
-        lead = "One photograph, seen from one camera, in one light."
-    lead += " Everything below is together in this one picture, not in separate pictures side by side."
-
-    body = [_subject_sentence(entry, side_notes.get(entry["index"], "")) for entry in subjects]
-    closing = ("Everyone and everything in the picture shares the same ground and the same light, with "
-               "matching shadows. It is a plain photograph: only the scene, what is in it, and the light.")
-    return "\n\n".join([lead, "\n".join(body), closing])
-
-
-# ======================================================================
-# 8) 预览渲染
+# 6) 预览渲染
 # ======================================================================
 
 def hex_color(value):
@@ -813,9 +597,8 @@ def render_preview(regions, width, height, background=None, shape=None):
 __all__ = [
     "DEFAULT_SIZE", "DIM_MIN", "DIM_MAX", "DIM_STEP", "EMPTY_LAYOUT",
     "LayoutError", "angle_of", "bounding_boxes", "box_color", "box_corners",
-    "boxes_from_input", "canvas_boxes", "element_colors", "element_desc", "h3_prompt",
+    "boxes_from_input", "canvas_boxes", "element_colors", "element_desc",
     "hex_color", "input_fingerprint", "mask_rects", "parse_layout",
-    "placement_prompt", "placement_words", "prompt_elements", "read_angle",
-    "regions_from_pixel_boxes", "render_preview", "tilt_phrase", "turned_mask_rows",
-    "share_words", "across_words", "high_or_low", "size_words",
+    "prompt_elements", "read_angle", "regions_from_pixel_boxes",
+    "render_preview", "tilt_phrase", "turned_mask_rows",
 ]

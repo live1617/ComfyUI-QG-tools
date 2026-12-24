@@ -11,20 +11,20 @@
 
 import { api } from "/scripts/api.js";
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612221745";
+import { sizeFor } from "../shared/node_width.mjs?v=202612241340";
 import {
   BRAND,
   chainCallback,
   keepDomWidgetWidthAuto,
   notifyQgChange,
-} from "../shared/index.mjs?v=202612221745";
-import { isForeignRun, outputKey } from "../shared/prompt_scope.mjs?v=202612221745";
-import { WIDGET_FRAME, fillNodeHeight } from "../shared/panel_layout.mjs?v=202612221745";
-import { mediaViewQuery, responsivePreviewHeight } from "../shared/video_preview.mjs?v=202612221745";
-import { makeSlideSwitch } from "../shared/slide_switch.mjs?v=202612221745";
-import { zhPair } from "../shared/zh.mjs?v=202612221745";
-import { savedLinks } from "../shared/compare_erase.mjs?v=202612221745";
-import { ERASE_CSS, makeEraser } from "../shared/compare_erase_stage.mjs?v=202612221745";
+} from "../shared/index.mjs?v=202612241340";
+import { isForeignRun, outputKey } from "../shared/prompt_scope.mjs?v=202612241340";
+import { WIDGET_FRAME, fillNodeHeight } from "../shared/panel_layout.mjs?v=202612241340";
+import { mediaViewQuery, responsivePreviewHeight } from "../shared/video_preview.mjs?v=202612241340";
+import { makeSlideSwitch } from "../shared/slide_switch.mjs?v=202612241340";
+import { zhPair } from "../shared/zh.mjs?v=202612241340";
+import { savedLinks } from "../shared/compare_erase.mjs?v=202612241340";
+import { ERASE_CSS, makeEraser } from "../shared/compare_erase_stage.mjs?v=202612241340";
 import {
   compareBadges,
   compareClip,
@@ -41,7 +41,7 @@ import {
   savedRestSide,
   slideFraction,
   stepCompareIndex,
-} from "../shared/compare.mjs?v=202612221745";
+} from "../shared/compare.mjs?v=202612241340";
 
 const NODE_NAME = "QG_ImageCompare";
 const PANEL_WIDGET = "qgtools_compare_panel";

@@ -48,9 +48,9 @@
  * 工作流 JSON 里保存的只有节点 type / 位置 / 名称（serialize_widgets）。
  */
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202612221745";
-import { pinCategory } from "../shared/category_zh.mjs?v=202612221745";
-import { showToast } from "../shared/index.mjs?v=202612221745";
+import { zhPair } from "../shared/zh.mjs?v=202612241340";
+import { pinCategory } from "../shared/category_zh.mjs?v=202612241340";
+import { showToast } from "../shared/index.mjs?v=202612241340";
 
 const SET_TYPE = "QG_SetPoint";
 const GET_TYPE = "QG_GetPoint";

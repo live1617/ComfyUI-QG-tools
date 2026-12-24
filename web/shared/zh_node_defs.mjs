@@ -5003,7 +5003,7 @@ export const ZH_NODE_DEFS =   {
     },
     "QG_LayoutBox": {
       "display_name": "布局框（画板）",
-      "description": "在画板或背景图上拖拽画框，并给每个框写说明或图上文字。一次输出四项：预览图、像素框、遮罩、主提示词。四种目标模型格式内置（MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6），整体描述自动从框描述合成；经典前端与 Nodes 2.0 均可使用。",
+      "description": "在画板或背景图上拖拽画框，并给每个框写说明或图上文字。一次输出四项：预览图、像素框、遮罩、元素（0-1000 网格，可直接接官方 FLUX 3 图像布局提示词）；参考框输入也兼容 0-1000 网格元素。经典前端与 Nodes 2.0 均可使用。",
       "inputs": {
         "background": {
           "name": "背景图",
@@ -5011,53 +5011,19 @@ export const ZH_NODE_DEFS =   {
         },
         "bboxes": {
           "name": "参考框",
-          "tooltip": "可选：已有的框（像素框 / 布局元素 / JSON 文本），自动铺到画板。"
+          "tooltip": "可选：已有的框（像素框 / 0-1000 网格元素 / JSON 文本），自动铺到画板并优先于画板内容。"
         },
         "width": {
-          "name": "画布宽",
-          "tooltip": "画布宽度（像素）；接入背景图时由图片尺寸决定。"
+          "name": "宽度",
+          "tooltip": "画布宽度（像素）；接入背景图时由图片尺寸决定。接线后隐藏「画布宽」控件。"
         },
         "height": {
-          "name": "画布高",
-          "tooltip": "画布高度（像素）；接入背景图时由图片尺寸决定。"
+          "name": "高度",
+          "tooltip": "画布高度（像素）；接入背景图时由图片尺寸决定。接线后隐藏「画布高」控件。"
         },
         "layout": {
           "name": "布局数据",
           "tooltip": "画板序列化的框数据，由画板自动写入，无需手动编辑。"
-        },
-        "model": {
-          "name": "目标模型",
-          "tooltip": "主提示词按所选模型输出对应格式。",
-          "options": {
-            "MiniMax H3 Image": "MiniMax H3 图像",
-            "FLUX3 Image": "FLUX3 图像",
-            "MOSS Image": "MOSS 图像",
-            "Ideogram 4.6": "Ideogram 4.6"
-          }
-        },
-        "prompt": {
-          "name": "总提示词",
-          "tooltip": "兼容旧工作流；留空时从框描述自动合成整体描述。"
-        },
-        "character_boxes": {
-          "name": "角色框",
-          "tooltip": "MOSS 专用：标为角色 character 的框编号，如 1, 3；留空全部按物体。"
-        },
-        "background_desc": {
-          "name": "背景描述",
-          "tooltip": "Ideogram 专用：画面背景/环境描述。"
-        },
-        "aesthetics": {
-          "name": "美学",
-          "tooltip": "Ideogram 专用：美学关键词。"
-        },
-        "lighting": {
-          "name": "光照",
-          "tooltip": "Ideogram 专用：光照描述。"
-        },
-        "medium": {
-          "name": "媒介",
-          "tooltip": "Ideogram 专用：媒介类型。"
         }
       },
       "outputs": {
@@ -5074,8 +5040,8 @@ export const ZH_NODE_DEFS =   {
           "tooltip": "框内为白的遮罩，可做局部重绘。"
         },
         "3": {
-          "name": "主提示词",
-          "tooltip": "按所选模型输出的完整主提示词。"
+          "name": "元素",
+          "tooltip": "0-1000 网格的布局元素，可直接接官方 FLUX 3 图像布局提示词。"
         }
       }
     }

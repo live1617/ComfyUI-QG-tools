@@ -9,17 +9,19 @@ node is an ordinary V3 ``io.ComfyNode`` wrapper around the geometry package in
 
 External contract that must not drift:
 
-  * node id ``QG_LayoutBox``; inputs ``background`` / ``bboxes`` / ``width`` /
-    ``height`` / ``layout`` / ``model`` / ``prompt`` / ``character_boxes`` /
-    ``background_desc`` / ``aesthetics`` / ``lighting`` / ``medium``;
+  * node id ``QG_LayoutBox``; inputs ``background`` / ``bboxes`` /
+    ``width`` / ``height`` / ``layout``; ``width`` / ``height`` appear as
+    dedicated input sockets in the front end while their native widgets stay
+    hidden (the board provides its own W/H size bar), and the canvas follows
+    the background picture size when one is connected;
   * four outputs in this order: ``preview`` (IMAGE), ``bboxes``
-    (BOUNDING_BOX, double frame), ``mask`` (MASK), ``h3_prompt`` (STRING);
+    (BOUNDING_BOX, double frame), ``mask`` (MASK), ``elements`` (ARRAY,
+    0-1000 grid prompt elements compatible with the official FLUX 3 Image
+    Layout Prompt); ``bboxes`` also accepts pixel boxes or 0-1000 grid
+    elements for backward compatibility;
   * ``ui`` channel key ``qg_layout_boxes``; the hidden widget is ``layout``;
   * serialised layout JSON ``{"v":1,"boxes":[{x,y,w,h,type,text,desc,palette,angle}]}``
-    with x/y/w/h as 0-1 canvas ratios and ``angle`` clockwise in degrees;
-  * the four model choices (MiniMax H3 Image / FLUX3 Image / MOSS Image /
-    Ideogram 4.6) are stored by their English keys; the Chinese display names
-    live in ``_qg_combo_legacy.LEGACY`` and ``web/shared/combo_zh.mjs``.
+    with x/y/w/h as 0-1 canvas ratios and ``angle`` clockwise in degrees.
 """
 
 from __future__ import annotations
@@ -29,9 +31,7 @@ import torch
 
 from comfy_api.latest import io
 
-from ._qg_combo_legacy import coerce
 from .qg_layout_box_core import layout_core as C
-from .qg_layout_box_core import model_formats as M
 
 try:
     import folder_paths
@@ -116,22 +116,16 @@ class QGLayoutBox(io.ComfyNode):
     DESCRIPTION = (
         "Draw boxes on a canvas board or a background picture and write a "
         "description or on-image text for each one. Four outputs at once: a "
-        "preview, pixel boxes, a mask, and the main prompt. Four target model "
-        "formats are built in (MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6); the "
-        "overall description is assembled from the frame descriptions "
-        "automatically. Works in the classic front end and Nodes 2.0."
+        "preview, pixel boxes, a mask, and prompt elements (0-1000 grid) that "
+        "plug straight into the official FLUX 3 Image Layout Prompt. The "
+        "bboxes input also accepts 0-1000 grid elements. Works in the classic "
+        "front end and Nodes 2.0."
     )
     SEARCH_ALIASES = [
         "layout box", "layoutbox", "bounding box", "bounding boxes", "layout",
         "canvas", "draw boxes", "frame", "region", "mask", "prompt layout",
         "布局框", "布局框画板", "画框", "画板", "布局", "框选布局", "画布",
     ]
-
-    @classmethod
-    def validate_inputs(cls, model=None):
-        # The model combo may still carry an old Chinese value (see LEGACY);
-        # skip the "value must be in list" check and coerce in execute().
-        return True
 
     @classmethod
     def define_schema(cls):
@@ -146,30 +140,15 @@ class QGLayoutBox(io.ComfyNode):
                 io.Image.Input("background", optional=True,
                     tooltip="Optional: picture drawn under the boxes; its size decides the canvas size."),
                 io.MultiType.Input("bboxes", [io.BoundingBox, io.Array, io.String], optional=True,
-                    tooltip="Optional: existing boxes (pixel boxes / prompt elements / JSON text) laid out on the board automatically."),
+                    tooltip="Optional: existing boxes (pixel boxes / 0-1000 grid elements / JSON text) laid out on the board automatically."),
                 io.Int.Input("width", default=C.DEFAULT_SIZE, min=C.DIM_MIN, max=C.DIM_MAX, step=C.DIM_STEP,
                     optional=True,
-                    tooltip="Canvas width in pixels; taken from the background picture when one is connected."),
+                    tooltip="Canvas width in pixels (64-16384, step 16); taken from the background picture when one is connected."),
                 io.Int.Input("height", default=C.DEFAULT_SIZE, min=C.DIM_MIN, max=C.DIM_MAX, step=C.DIM_STEP,
                     optional=True,
-                    tooltip="Canvas height in pixels; taken from the background picture when one is connected."),
+                    tooltip="Canvas height in pixels (64-16384, step 16); taken from the background picture when one is connected."),
                 io.String.Input("layout", default=C.EMPTY_LAYOUT, multiline=False, optional=True,
                     tooltip="Serialised box data written by the board automatically; no need to edit by hand."),
-                io.Combo.Input("model", options=list(M.MODEL_CHOICES), default=M.DEFAULT_MODEL,
-                    optional=True,
-                    tooltip="Target model: the main prompt is formatted for this model."),
-                io.String.Input("prompt", default="", multiline=True, optional=True,
-                    tooltip="Compatibility prompt for old workflows; when empty, the overall description is assembled from the frame descriptions."),
-                io.String.Input("character_boxes", default="", optional=True,
-                    tooltip="MOSS only: 1-based box numbers to mark as characters, e.g. 1, 3; empty means everything is an object."),
-                io.String.Input("background_desc", default="", multiline=True, optional=True,
-                    tooltip="Ideogram only: background / environment description."),
-                io.String.Input("aesthetics", default="", optional=True,
-                    tooltip="Ideogram only: aesthetics keywords."),
-                io.String.Input("lighting", default="", optional=True,
-                    tooltip="Ideogram only: lighting description."),
-                io.String.Input("medium", default="", optional=True,
-                    tooltip="Ideogram only: medium type."),
             ],
             outputs=[
                 io.Image.Output("preview",
@@ -178,17 +157,14 @@ class QGLayoutBox(io.ComfyNode):
                     tooltip="Boxes in canvas pixels (x, y, width, height)."),
                 io.Mask.Output("mask",
                     tooltip="Mask that is white inside every box, ready for inpainting."),
-                io.String.Output("h3_prompt",
-                    tooltip="Full main prompt formatted for the selected model."),
+                io.Array.Output("elements",
+                    tooltip="Prompt elements on the 0-1000 grid, ready for FLUX 3 Image Layout Prompt and MOSS-Image Layout Prompt."),
             ],
         )
 
     @classmethod
     def execute(cls, background=None, bboxes=None, width=C.DEFAULT_SIZE,
-                height=C.DEFAULT_SIZE, layout=C.EMPTY_LAYOUT,
-                model=M.DEFAULT_MODEL, prompt="", character_boxes="",
-                background_desc="", aesthetics="", lighting="", medium=""):
-        model = coerce(NODE_ID, "model", model)
+                height=C.DEFAULT_SIZE, layout=C.EMPTY_LAYOUT):
         picture = _first_picture(background)
         # With a background picture the canvas follows the real image size, so
         # preview, pixel boxes, mask and the front-end board all agree.
@@ -197,15 +173,15 @@ class QGLayoutBox(io.ComfyNode):
         width, height = int(width), int(height)
         shape = (width, height)
         incoming = C.boxes_from_input(bboxes, width, height)
-        drawn, applied = C.parse_layout(layout, width, height)
+        from_wire = C.regions_from_pixel_boxes(incoming, width, height) if incoming else []
         fingerprint = C.input_fingerprint(bboxes) if incoming else ""
+        drawn, applied = C.parse_layout(layout, width, height)
         # New boxes on the wire take over the board; afterwards board edits stick
         # until a different set of boxes arrives on the wire.
-        from_wire = C.regions_from_pixel_boxes(incoming, width, height) if incoming else []
-        regions = from_wire if incoming and fingerprint != applied else drawn
+        regions = from_wire if from_wire and fingerprint != applied else drawn
 
-        note = {"size": [width, height], "count": len(regions), "model": model}
-        if incoming:
+        note = {"size": [width, height], "count": len(regions)}
+        if from_wire:
             note["incoming"] = {"fingerprint": fingerprint, "boxes": C.canvas_boxes(from_wire)}
         if picture is not None:
             note["picture"] = [picture.width, picture.height]
@@ -214,16 +190,11 @@ class QGLayoutBox(io.ComfyNode):
                 note["background"] = saved
 
         preview = C.render_preview(regions, width, height, picture, shape)
-        main_prompt, _ = M.build_model_outputs(
-            model, regions, shape, prompt, scene=picture is not None,
-            character_boxes=character_boxes, background=background_desc,
-            aesthetics=aesthetics, lighting=lighting, medium=medium,
-        )
         return io.NodeOutput(
             _picture_tensor(preview),
             C.bounding_boxes(regions, width, height, shape),
             _boxes_mask(regions, width, height, picture),
-            main_prompt,
+            C.prompt_elements(regions, shape),
             ui={UI_KEY: [note]},
         )
 

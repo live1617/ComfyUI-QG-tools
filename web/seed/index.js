@@ -15,20 +15,20 @@
  */
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612221745";
+import { sizeFor } from "../shared/node_width.mjs?v=202612241340";
 import {
   BRAND,
   chainCallback,
   keepDomWidgetWidthAuto,
   notifyQgChange,
   zhPair,
-} from "../shared/index.mjs?v=202612221745";
-import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612221745";
-import { copyToClipboard } from "../shared/clipboard.mjs?v=202612221745";
-import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612221745";
-import { holdNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612221745";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612221745";
-import { formatSeed, pushSeed, seedFromExecuted } from "../shared/seed_history.mjs?v=202612221745";
+} from "../shared/index.mjs?v=202612241340";
+import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612241340";
+import { copyToClipboard } from "../shared/clipboard.mjs?v=202612241340";
+import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612241340";
+import { holdNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612241340";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612241340";
+import { formatSeed, pushSeed, seedFromExecuted } from "../shared/seed_history.mjs?v=202612241340";
 
 const NODE_ID = "QG_Seed";
 const STYLE_ID = "qgtools-seed-css";
@@ -60,7 +60,7 @@ function ensureStyle() {
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-.qgtools-seed{box-sizing:border-box;width:100%;height:100%;padding:0 6px 6px;pointer-events:none;overflow:hidden;font:12px/1.3 ${SANS};color:#c8dddd;}
+.qgtools-seed{box-sizing:border-box;width:100%;height:100%;padding:0 2px 2px;pointer-events:none;overflow:hidden;font:12px/1.3 ${SANS};color:#c8dddd;}
 .qgtools-seed *{box-sizing:border-box;}
 .qgtools-seed-card{display:flex;flex-direction:column;gap:7px;height:100%;padding:8px;overflow:hidden;border:1px solid var(--qg-accent-fade, rgba(0,180,170,.22));border-radius:8px;background:rgba(0,0,0,.28);}
 .qgtools-seed-field{display:flex;align-items:center;gap:6px;height:38px;padding:0 6px 0 12px;border:1px solid #2a3437;border-radius:7px;background:#0b0f10;pointer-events:auto;}

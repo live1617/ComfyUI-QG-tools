@@ -12,8 +12,8 @@
 //
 // 数据源：nodes/_qg_combo_legacy.py 的 LEGACY 表（Python 侧执行期兜底用的是同一张表）。
 
-import { wantsChinese } from "./zh.mjs?v=202612221745";
-import { chainCallback } from "./index.mjs?v=202612221745";
+import { wantsChinese } from "./zh.mjs?v=202612241340";
+import { chainCallback } from "./index.mjs?v=202612241340";
 
 export const COMBO_ZH = {
     QG_ImageScaleRange: {
@@ -204,14 +204,6 @@ export const COMBO_ZH = {
         unit: {
             "pixels": "像素",
             "percent": "百分比",
-        },
-    },
-    QG_LayoutBox: {
-        model: {
-            "MiniMax H3 Image": "MiniMax H3 图像",
-            "FLUX3 Image": "FLUX3 图像",
-            "MOSS Image": "MOSS 图像",
-            "Ideogram 4.6": "Ideogram 4.6",
         },
     },
     QG_RatioResolution: {

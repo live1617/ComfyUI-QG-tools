@@ -1,6 +1,6 @@
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612221745";
-import { zhPair } from "../shared/zh.mjs?v=202612221745";
+import { sizeFor } from "../shared/node_width.mjs?v=202612241340";
+import { zhPair } from "../shared/zh.mjs?v=202612241340";
 
 /**
  * QG 布局框 —— 自写 canvas 画板前端（经典前端与 Nodes 2.0 通用）。
@@ -12,9 +12,11 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
  * 交互（对齐经典画框板）：
  *   - 空白处拖拽建框；拖框内部移动；拖边/角缩放；拖顶部圆点旋转（Shift 5° 步进）
  *   - 选中框后双击弹窗集中编辑（类型/描述/文字/颜色/旋转/工具）；Delete 删框；方向键微移
- *   - 工具条：网格开关、清除、⚙设置（目标模型 / 网格尺寸）
- *   - 四种模型结构化格式全部内置：选哪个模型，主提示词就输出哪个模型的完整 JSON；
- *     整体描述由后端从框描述自动合成，不再需要手填总提示词。
+ *   - 工具条：网格开关、全屏编辑（↙↗，Esc 关闭）、清除、⚙设置（网格尺寸）
+ *   - 原生「画布宽 / 画布高」控件槽已移除（常隐藏，仅留 widget 对象存值），
+ *     宽高由画布上方 W/H 输入条与左侧独立宽高输入口提供；
+ *     输出 0-1000 网格 elements 供官方 FLUX 3 Image Layout Prompt 使用；
+ *     节点本身不再生成提示词、也不选模型。
  *   - 背景图由后端 ui note 经 /view 显示于画布底下
  *
  * 仅用 ComfyUI 公开机制 registerExtension / addDOMWidget；全部逻辑自写。
@@ -32,15 +34,26 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   var MIN_BOX_PX = 6;
   var HANDLE = 5;
   var KNOB_GAP = 18;
-  // 控件区高度用固定值，不依赖 scrollHeight（首帧 DOM 未布局时会测到 0，
-  // 导致节点高度算错、底部留白）。此值需容纳：工具条+状态行（chips 行已移除）。
-  // 283 让 430 宽下的 computeSize 正好是 645 —— 与「加载图像」默认高度一致。
-  var CONTROL_H = 283;
-  // 底部模型专属输入：单行标签+输入框，22px 输入 + 4px 行距
-  var MODEL_INPUT_ROW_H = 26;
-  // 编辑卡片（说明/颜色/旋转/工具行）的高度。显示时已实测则用实测值；
-  // 隐藏状态下无法实测（offsetHeight 为 0），回退到这个估算值。
-  var EDITOR_FALLBACK_H = 200;
+  // 底部控件区分配高度：只容纳工具条 + 单行说明（约 52px），编辑卡常驻双击弹窗、
+  // 不占节点底部空间。固定值避免首帧 DOM 未布局时测到 0 导致节点高度算错。
+  var CONTROLS_H = 72;
+  // 画板区域（stage）高度下限与内边距：节点高度由用户拖拽决定，画板在剩余空间里等比适配。
+  var STAGE_MIN_H = 180;
+  var STAGE_MARGIN = 8;
+  // 无 DOM 布局信息时（首帧/测试）从节点尺寸推算 stage 高度的 chrome 预留。
+  var CHROME_H = 24;
+  // 主画布图缩放同步：对齐参考插件的同类布局框节点。缩放变化先在下一帧同步，
+  // 停止缩放后再补一次（CSS transform 生效有延迟），阈值 0.001 与 160ms  settle
+  // 均与上游一致。
+  var ZOOM_EPS = 0.001;
+  var ZOOM_SETTLE_MS = 160;
+  // 画布宽高输入条（节点内、画板上方）：与后端 DIM_MIN/DIM_MAX/DIM_STEP 一致。
+  var DIM_MIN = 64;
+  var DIM_MAX = 16384;
+  var DIM_STEP = 16;
+  var DIM_DEFAULT = 1024;
+  var SIZEBAR_H = 38;
+  var SIZEBAR_GAP = 8;
   var PALETTE = ["#5fc9c0", "#e0a030", "#4ea8de", "#e07a6a", "#9b7ede", "#7ac74f"];
   // 历史版本新建文字框时预填过占位值"文字"，它不是用户输入的图上文字。
   // 读取时归一化为空白，避免框内/预览图多显示一行多余的"文字"。
@@ -53,10 +66,13 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     '<path d="M3.4 4.4h9.2M6.2 4.4V2.8h3.6v1.6M4.8 6.1l.8 7.1h4.8l.8-7.1' +
     'M6.7 7.6v3.7M9.3 7.6v3.7"/></svg>';
 
+  // 全屏按钮的 ↙↗ 双向角箭头：对齐官方边界框控件工具栏的展开图标。
+  var FULLSCREEN_SVG =
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block;margin:auto;' +
+    'fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:square;stroke-linejoin:miter;">' +
+    '<path d="M8 8L14 2M9 2h5v5"/><path d="M8 8L2 14M7 14H2V9"/></svg>';
+
   var GRID_SIZES = ["自动", "8", "16", "32", "64"];
-  // 与后端 model_formats.py 的选项一一对应；只用于 ⚙ 设置面板里的分段按钮。
-  var MODEL_CHOICES = ["MiniMax H3 Image", "FLUX3 Image", "MOSS Image", "Ideogram 4.6"];
-  var DEFAULT_MODEL = MODEL_CHOICES[0];
 
   // 只改前端显示名；后端 INPUT_TYPES 键名与 RETURN_NAMES 契约保持不变。
   // 每项 [英文, 中文]，运行时按当前界面语言取一份（本包前端规范：写死中文
@@ -64,14 +80,15 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   var INPUT_LABELS = {
     background: ["Background", "背景图"], bboxes: ["Ref boxes", "参考框"],
     width: ["Canvas width", "画布宽"], height: ["Canvas height", "画布高"],
-    layout: ["Layout data", "布局数据"], model: ["Target model", "目标模型"],
-    prompt: ["Main prompt", "总提示词"], character_boxes: ["Character boxes", "角色框"],
-    background_desc: ["Background", "背景描述"], aesthetics: ["Aesthetics", "美学"],
-    lighting: ["Lighting", "光照"], medium: ["Medium", "媒介"]
+    layout: ["Layout data", "布局数据"]
+  };
+  // 左侧独立输入口的显示名（与控件内的「画布宽 / 画布高」区分，对齐参考节点）
+  var SLOT_LABELS = {
+    width: ["Width", "宽度"], height: ["Height", "高度"]
   };
   var OUTPUT_LABELS = {
     preview: ["Preview", "预览图"], bboxes: ["Pixel boxes", "像素框"],
-    mask: ["Mask", "遮罩"], h3_prompt: ["Main prompt", "主提示词"]
+    mask: ["Mask", "遮罩"], elements: ["Elements", "元素"]
   };
 
   // 前端 graphToPrompt 用 slot.name 作为后端键名，绝不能改 name；
@@ -79,7 +96,8 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   function localizeNames(node) {
     if (!node) return;
     (node.inputs || []).forEach(function (slot) {
-      if (INPUT_LABELS[slot.name]) slot.label = zhPair(INPUT_LABELS[slot.name][0], INPUT_LABELS[slot.name][1]);
+      var pair = SLOT_LABELS[slot.name] || INPUT_LABELS[slot.name];
+      if (pair) slot.label = zhPair(pair[0], pair[1]);
     });
     (node.outputs || []).forEach(function (slot) {
       if (OUTPUT_LABELS[slot.name]) slot.label = zhPair(OUTPUT_LABELS[slot.name][0], OUTPUT_LABELS[slot.name][1]);
@@ -94,6 +112,11 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   // 兼容旧工作流里保存下来的英文字段值。
   function isAutoGrid(v) { return v === "自动" || v === "Auto"; }
+  // 空白画布默认显示网格点阵（画布更醒目），接入背景图时默认关闭；
+  // 用户手动切换后以 properties.qg_grid 为准。
+  function defaultGridOn(board) {
+    return !(board && (board._dimLink("background") || board.liveBg));
+  }
 
   function chainCallback(obj, prop, cb) {
     if (!obj) return;
@@ -117,29 +140,30 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     return null;
   }
 
+  // 隐藏时不改控件值与存档序列化（serializeValue 不受影响）。
   function hideWidget(w) {
-    setWidgetHidden(w, true);
-  }
-
-  // 动态显隐：隐藏时不改控件值与存档序列化（serializeValue 不受影响），
-  // 恢复显示时控件原样回来。width/height 按有无图片输入动态切换。
-  function setWidgetHidden(w, hidden) {
     if (!w) return;
-    w.hidden = !!hidden;
+    w.hidden = true;
     if (!w.options) w.options = {};
-    w.options.hidden = !!hidden;
-  }
-
-  function writeWidget(w, value) {
-    if (!w) return;
-    w.value = value;
-    if (typeof w.callback === "function") w.callback(value);
+    w.options.hidden = true;
   }
 
   function styleBtn(e, text, title, onClick) {
     e.textContent = text;
     e.title = title || "";
     e.style.cssText = "height:24px;padding:0 9px;font:600 10.5px sans-serif;cursor:pointer;" +
+      "white-space:nowrap;background:#0f1516;color:#8ba3a1;border:1px solid #2a3437;border-radius:6px;";
+    e.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
+    e.addEventListener("click", function (ev) { ev.stopPropagation(); onClick(); });
+    return e;
+  }
+
+  // 纯图标工具按钮（全屏 ↙↗）：与 styleBtn 同色系/同高度，仅宽高收紧为正方形。
+  function styleIconBtn(e, html, title, onClick) {
+    e.innerHTML = html;
+    e.title = title || "";
+    if (e.setAttribute) e.setAttribute("aria-label", title || "");
+    e.style.cssText = "width:26px;height:24px;padding:0;display:grid;place-items:center;cursor:pointer;" +
       "white-space:nowrap;background:#0f1516;color:#8ba3a1;border:1px solid #2a3437;border-radius:6px;";
     e.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
     e.addEventListener("click", function (ev) { ev.stopPropagation(); onClick(); });
@@ -169,6 +193,35 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
 
   // ================= Board =================
 
+  // 活着的画板实例：主画布图缩放变化时统一同步各自的屏幕像素系数。
+  var liveBoards = [];
+  var zoomSeen = NaN;
+  var zoomFrame = null;
+  var zoomTimer = null;
+
+  function syncGraphZoomAll() {
+    for (var i = 0; i < liveBoards.length; i++) {
+      var b = liveBoards[i];
+      if (b && typeof b.syncGraphZoom === "function") b.syncGraphZoom();
+    }
+  }
+
+  // 对齐 参考插件的 watchZoom：ds.scale 一变就排程下一帧同步，并在缩放停止后
+  // 再补一次，避免 CSS transform 尚未应用时测到旧缩放。
+  function watchGraphZoom(scale) {
+    if (scale === zoomSeen) return;
+    zoomSeen = scale;
+    if (zoomFrame != null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(zoomFrame);
+    zoomFrame = (typeof requestAnimationFrame === "function")
+      ? requestAnimationFrame(function () { zoomFrame = null; syncGraphZoomAll(); })
+      : null;
+    if (zoomFrame == null) syncGraphZoomAll();
+    if (zoomTimer != null && typeof clearTimeout === "function") clearTimeout(zoomTimer);
+    zoomTimer = (typeof setTimeout === "function")
+      ? setTimeout(function () { zoomTimer = null; syncGraphZoomAll(); }, ZOOM_SETTLE_MS)
+      : null;
+  }
+
   // 主画布缩放/平移回调只允许挂一个，这里包一层（保留前端原有回调），
   // 让所有画板在图缩放变化时重建位图缓冲。Vue 节点模式下 onDrawForeground
   // 不触发，只能靠 ds.onChanged。
@@ -186,43 +239,134 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
           if (b && typeof b._syncGraphScale === "function") b._syncGraphScale();
         }
       } catch (e) { /* 缩放同步失败不影响画板使用 */ }
+      watchGraphZoom(ds.scale);
       return out;
     };
+  }
+
+  // DOM 自绘框样式：每个框是独立 div，边框/标签/文字/手柄/旋钮/垃圾桶用
+  // --qg-u（1/主画布图缩放）换算，任意图缩放下都保持屏幕像素恒定。
+  function ensureCss() {
+    var doc = typeof document !== "undefined" ? document : null;
+    if (!doc || (doc.getElementById && doc.getElementById("qg-layout-box-css"))) return;
+    var style = doc.createElement("style");
+    style.id = "qg-layout-box-css";
+    style.textContent = [
+      // 深色背景画板框（对齐参考边界框节点）：整块 stage 是深色圆角框，
+      // 背景图按长边等比居中放在里面，两侧自然露出深色底。
+      ".qg-lb-stage{box-sizing:border-box;background:#0b0f10;border:1px solid rgba(0,180,170,.22);border-radius:8px}",
+      // 画布本体突出显示：比 stage 亮一档的深色底 + 中性灰细边（对齐参考边界框），
+      // 使画布四周轮廓与外围深色边带清晰分层，且不占用布局、不影响框坐标。
+      ".qg-lb-frame{position:relative;flex:none;overflow:hidden;background:#161c1d;" +
+      "box-shadow:0 0 0 1px #2e3a3c,0 6px 18px rgba(0,0,0,.35)}",
+      ".qg-lb-frame canvas{position:absolute;left:0;top:0;display:block;touch-action:none;cursor:crosshair;outline:none}",
+      ".qg-lb-boxes{position:absolute;inset:0;pointer-events:none;overflow:hidden}",
+      ".qg-lb-box{position:absolute;box-sizing:border-box;box-shadow:inset 0 0 0 calc(1.5px*var(--qg-u,1)) var(--c);background:color-mix(in srgb,var(--c) 13%,transparent)}",
+      ".qg-lb-box.sel{z-index:5;box-shadow:inset 0 0 0 calc(2.5px*var(--qg-u,1)) var(--c),0 0 0 calc(1px*var(--qg-u,1)) rgba(0,0,0,.55);background:color-mix(in srgb,var(--c) 22%,transparent)}",
+      ".qg-lb-frame.pic .qg-lb-box{background:color-mix(in srgb,var(--c) 5%,transparent)}",
+      ".qg-lb-frame.pic .qg-lb-box.sel{background:color-mix(in srgb,var(--c) 9%,transparent)}",
+      ".qg-lb-strip{position:absolute;left:0;right:0;top:0;height:calc(4px*var(--qg-u,1));display:flex;pointer-events:none}",
+      ".qg-lb-strip i{flex:1 1 0}",
+      ".qg-lb-tag{position:absolute;left:0;bottom:100%;z-index:4;height:calc(13px*var(--qg-u,1));padding:0 calc(4px*var(--qg-u,1));border-radius:calc(3px*var(--qg-u,1)) calc(3px*var(--qg-u,1)) 0 0;background:var(--c);color:#04201d;font:600 calc(10px*var(--qg-u,1))/calc(13px*var(--qg-u,1)) ui-monospace,monospace;white-space:nowrap;pointer-events:none}",
+      ".qg-lb-tag b{font-weight:800}",
+      ".qg-lb-box.tag-in>.qg-lb-tag{bottom:auto;top:0;left:0;border-radius:0 0 calc(3px*var(--qg-u,1)) 0}",
+      ".qg-lb-box.tag-r>.qg-lb-tag{left:auto;right:0}",
+      ".qg-lb-box.tag-in.tag-r>.qg-lb-tag{right:0;border-radius:0 0 0 calc(3px*var(--qg-u,1))}",
+      ".qg-lb-words{position:absolute;left:0;right:0;top:calc(3px*var(--qg-u,1));bottom:0;padding:0 calc(4px*var(--qg-u,1));overflow:hidden;color:#f4f8f8;font:500 calc(11px*var(--qg-u,1))/1.3 sans-serif;text-shadow:0 1px 2px #000,0 0 2px #000;white-space:pre-line;word-break:break-word;pointer-events:none}",
+      ".qg-lb-box.tag-in>.qg-lb-words{top:calc(15px*var(--qg-u,1))}",
+      ".qg-lb-handle{position:absolute;width:calc(5px*var(--qg-u,1));height:calc(5px*var(--qg-u,1));margin:calc(-2.5px*var(--qg-u,1)) 0 0 calc(-2.5px*var(--qg-u,1));display:none;z-index:6;background:#f4f8f8;box-shadow:0 0 0 calc(1px*var(--qg-u,1)) #061010}",
+      ".qg-lb-box.sel .qg-lb-handle{display:block}",
+      ".qg-lb-box.sel.no-tb .qg-lb-handle[data-h=\"n\"],.qg-lb-box.sel.no-tb .qg-lb-handle[data-h=\"s\"],.qg-lb-box.sel.no-lr .qg-lb-handle[data-h=\"e\"],.qg-lb-box.sel.no-lr .qg-lb-handle[data-h=\"w\"]{display:none}",
+      ".qg-lb-handle[data-h=\"nw\"]{left:0;top:0;cursor:nwse-resize}",
+      ".qg-lb-handle[data-h=\"n\"]{left:50%;top:0;cursor:ns-resize}",
+      ".qg-lb-handle[data-h=\"ne\"]{left:100%;top:0;cursor:nesw-resize}",
+      ".qg-lb-handle[data-h=\"e\"]{left:100%;top:50%;cursor:ew-resize}",
+      ".qg-lb-handle[data-h=\"se\"]{left:100%;top:100%;cursor:nwse-resize}",
+      ".qg-lb-handle[data-h=\"s\"]{left:50%;top:100%;cursor:ns-resize}",
+      ".qg-lb-handle[data-h=\"sw\"]{left:0;top:100%;cursor:nesw-resize}",
+      ".qg-lb-handle[data-h=\"w\"]{left:0;top:50%;cursor:ew-resize}",
+      ".qg-lb-stem{position:absolute;left:50%;bottom:100%;width:calc(1px*var(--qg-u,1));height:calc(15.5px*var(--qg-u,1));margin-left:calc(-.5px*var(--qg-u,1));display:none;z-index:3;background:#f4f8f8;box-shadow:0 0 0 calc(.75px*var(--qg-u,1)) rgba(6,16,16,.75);pointer-events:none}",
+      ".qg-lb-knob{position:absolute;left:50%;top:0;width:calc(9px*var(--qg-u,1));height:calc(9px*var(--qg-u,1));margin:calc(-4.5px*var(--qg-u,1)) 0 0 calc(-4.5px*var(--qg-u,1));transform:translateY(calc(-18px*var(--qg-u,1)));display:none;z-index:6;border-radius:50%;background:#5fc9c0;box-shadow:0 0 0 calc(1px*var(--qg-u,1)) #061010;cursor:grab}",
+      ".qg-lb-box.sel>.qg-lb-knob,.qg-lb-box.sel>.qg-lb-stem{display:block}",
+      ".qg-lb-box.knob-below>.qg-lb-knob{top:100%;transform:translateY(calc(18px*var(--qg-u,1)))}",
+      ".qg-lb-box.knob-below>.qg-lb-stem{bottom:auto;top:100%}",
+      ".qg-lb-box.knob-in>.qg-lb-knob{transform:translateY(calc(18px*var(--qg-u,1)))}",
+      ".qg-lb-box.knob-in>.qg-lb-stem{bottom:auto;top:0}",
+      ".qg-lb-del{position:absolute;right:calc(3px*var(--qg-u,1));bottom:calc(3px*var(--qg-u,1));width:calc(16px*var(--qg-u,1));height:calc(16px*var(--qg-u,1));display:none;place-items:center;border-radius:50%;background:rgba(26,31,32,.92);box-shadow:0 0 0 calc(1px*var(--qg-u,1)) #ff9d94;pointer-events:none}",
+      // 垃圾桶 SVG 同样按 --qg-u 反向补偿：否则主画布放大时固定尺寸的图标会溢出圆底。
+      ".qg-lb-del svg{width:calc(14px*var(--qg-u,1));height:calc(14px*var(--qg-u,1))}",
+      ".qg-lb-box.hover>.qg-lb-del{display:grid}",
+      // 全屏编辑层：对齐官方「边界框」全屏对话框——顶部工具条 + 左侧画板 + 右侧编辑栏。
+      ".qg-lb-fs{position:fixed;inset:0;z-index:9500;display:flex;flex-direction:column;background:#141414}",
+      ".qg-lb-fs-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;height:36px;padding:0 10px;box-sizing:border-box;background:#141414;border-bottom:1px solid #2c2c2c;color:#e6e6e6;font:600 12px sans-serif}",
+      ".qg-lb-fs-title{display:flex;align-items:center;gap:6px;white-space:nowrap}",
+      ".qg-lb-fs-actions{display:flex;align-items:center;gap:5px;flex-wrap:nowrap}",
+      ".qg-lb-fs-btn{height:24px;padding:0 8px;font:600 11px sans-serif;cursor:pointer;white-space:nowrap;background:#232323;color:#cfcfcf;border:1px solid #3a3a3a;border-radius:4px}",
+      ".qg-lb-fs-btn:hover:not(:disabled){color:#fff;border-color:#666}",
+      ".qg-lb-fs-btn:disabled{opacity:.4;cursor:default}",
+      ".qg-lb-fs-btn.on{background:#22c1b0;color:#04201d;border-color:#22c1b0}",
+      ".qg-lb-fs-body{flex:1;min-height:0;display:flex;flex-direction:row;overflow:hidden}",
+      // ComfyUI 会给 DOM widget 加 h-full（height:100%），全屏下须显式覆盖；
+      // canvasWrap 本身是 flex 容器，直接占满左侧区域并居中显示等比画板。
+      ".qg-lb-fs-body>.qg-lb-fs-stage{flex:1 1 0;min-width:0;min-height:0;height:auto;display:flex;align-items:center;justify-content:center;overflow:hidden}",
+      ".qg-lb-fs-side{flex:none;width:22%;min-width:300px;max-width:380px;box-sizing:border-box;display:flex;flex-direction:column;border-left:1px solid #2c2c2c;background:#141414;overflow-y:auto}",
+      ".qg-lb-fs-guide{padding:10px 12px;color:#8a8a8a;font:11px/1.4 sans-serif}",
+      ".qg-lb-fs-cards{display:flex;flex-direction:column;gap:8px;padding:8px 10px}",
+      ".qg-lb-fs-card{position:relative;display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid #2c2c2c;border-radius:5px;background:#1b1b1b}",
+      ".qg-lb-fs-card.sel{border-color:#22c1b0}",
+      ".qg-lb-fs-card-head{display:flex;align-items:center;justify-content:space-between;color:#e6e6e6;font:600 11px sans-serif}",
+      ".qg-lb-fs-card-del{width:20px;height:20px;padding:0;border:none;background:transparent;color:#9a9a9a;cursor:pointer}",
+      ".qg-lb-fs-card-del:hover{color:#ff9d94}",
+      ".qg-lb-fs-seg{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:2px;border:1px solid #333;border-radius:4px;background:#141414}",
+      ".qg-lb-fs-seg-btn{height:22px;border:none;border-radius:3px;background:transparent;color:#9a9a9a;font:600 11px sans-serif;cursor:pointer}",
+      ".qg-lb-fs-seg-btn.on{background:#2f2f2f;color:#fff}",
+      ".qg-lb-fs-field{display:flex;flex-direction:column;gap:2px}",
+      ".qg-lb-fs-field>span{color:#777;font:9px/1 sans-serif;letter-spacing:.05em}",
+      ".qg-lb-fs-area,.qg-lb-fs-input{width:100%;box-sizing:border-box;padding:6px 7px;border:1px solid #333;border-radius:4px;background:#141414;color:#ddd;font:11px/1.35 sans-serif;outline:none;resize:vertical}",
+      ".qg-lb-fs-area{min-height:44px;max-height:96px}",
+      ".qg-lb-fs-card-foot{display:flex;align-items:center;gap:5px;color:#8a8a8a;font:11px sans-serif;flex-wrap:wrap}",
+      ".qg-lb-fs-color{width:16px;height:16px;padding:0;border:1px solid #444;border-radius:3px;cursor:pointer}",
+      ".qg-lb-fs-card-add{width:20px;height:18px;padding:0;border:1px dashed #444;border-radius:3px;background:transparent;color:#9a9a9a;cursor:pointer;font:600 11px sans-serif}",
+      ".qg-lb-fs-pop{position:absolute;right:8px;bottom:26px;z-index:8;display:none;gap:3px;padding:4px;border:1px solid #444;border-radius:5px;background:#111}",
+      ".qg-lb-fs-gridrow{display:flex;align-items:center;gap:6px;margin-top:auto;padding:8px 10px;border-top:1px solid #2c2c2c;color:#8a8a8a;font:11px sans-serif}",
+      // 宽高输入条：隐藏 Chromium 原生 number spinner（紧凑高度下上箭头尖顶会被裁平），
+      // 改为自绘上下三角按钮，任何 DPI / 缩放下箭头都完整且与输入框高度精确贴合。
+      ".qg-lb-sizebar input[type=number]{-webkit-appearance:none;appearance:none;-moz-appearance:textfield}",
+      ".qg-lb-sizebar input[type=number]::-webkit-inner-spin-button,.qg-lb-sizebar input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;appearance:none;margin:0}",
+      ".qg-lb-sizebar-inp{position:relative;flex:1 1 0;min-width:0}",
+      ".qg-lb-spin{position:absolute;right:1px;top:1px;bottom:1px;width:14px;display:flex;flex-direction:column;overflow:hidden;border-radius:0 3px 3px 0}",
+      ".qg-lb-spin button{flex:1 1 0;display:flex;align-items:center;justify-content:center;padding:0;border:none;background:transparent;cursor:pointer}",
+      ".qg-lb-spin button:hover:not(:disabled){background:#454b4f}",
+      ".qg-lb-spin button:disabled{opacity:.35;cursor:default}",
+      ".qg-lb-spin i.up{display:block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:5px solid #b8c2c4}",
+      ".qg-lb-spin i.down{display:block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid #b8c2c4}",
+      ".qg-lb-spin button:hover:not(:disabled) i.up{border-bottom-color:#eef2f3}",
+      ".qg-lb-spin button:hover:not(:disabled) i.down{border-top-color:#eef2f3}"
+    ].join("\n");
+    (doc.head || doc.body || doc.documentElement).appendChild(style);
   }
 
   function Board(node, app) {
     var self = this;
     this.node = node;
     this.app = app;
+    this.graphZoom = 1;
+    liveBoards.push(this);
     hookGraphScale(app);
     localizeNames(node);
     this.dataWidget = findWidget(node, DATA_WIDGET);
     hideWidget(this.dataWidget);
-    // 画布宽高控件按「有无图片输入」动态显隐：有图时尺寸跟图片走、控件无用，
-    // 隐藏；断图回落控件值时恢复显示。值始终保留，存档不受影响。
+    // 原生「画布宽 / 画布高」控件槽已移除：常隐藏，仅保留 widget 对象承载
+    // 未接线时的宽高值供 graphToPrompt 序列化；宽高编辑走画布上方 W/H 输入条。
     this.widthWidget = findWidget(node, "width");
     this.heightWidget = findWidget(node, "height");
-    this._dimsHidden = false;
-    this._liveHasFile = false;
-    this._editorMeasured = 0;
-    // 模型/总提示词仍作为后端控件存在，但不在节点上显示，统一由 ⚙ 设置面板修改。
-    this.modelWidget = findWidget(node, "model");
-    this.promptWidget = findWidget(node, "prompt");
-    hideWidget(this.modelWidget);
-    hideWidget(this.promptWidget);
-    // MOSS 角色框编号与 Ideogram 风格四项：同样是后端控件 + ⚙ 面板编辑。
-    this.characterWidget = findWidget(node, "character_boxes");
-    this.backgroundDescWidget = findWidget(node, "background_desc");
-    this.aestheticsWidget = findWidget(node, "aesthetics");
-    this.lightingWidget = findWidget(node, "lighting");
-    this.mediumWidget = findWidget(node, "medium");
-    hideWidget(this.characterWidget);
-    hideWidget(this.backgroundDescWidget);
-    hideWidget(this.aestheticsWidget);
-    hideWidget(this.lightingWidget);
-    hideWidget(this.mediumWidget);
-    this._readSettings();
+    hideWidget(this.widthWidget);
+    hideWidget(this.heightWidget);
     this.boxes = this._read();
+    // 撤销/重做栈：只存 boxes 快照（JSON 字符串），全屏与节点内共用。
+    this._hist = [JSON.stringify(this.boxes)];
+    this._histIdx = 0;
+    this._suppressHist = false;
     this.selected = -1;
     this.drag = null;
     // 视图偏好（网格开关/网格大小/缩放）持久化在 node.properties。
@@ -239,35 +383,50 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     this.autoSize = null;   // 实时加载的图片真实尺寸 [w,h]
     this.liveBg = false;    // 当前背景是否来自实时连线
     this._liveSig = "";     // 上游图片签名，避免每帧重复加载
-    // 滚轮缩放的 rAF 节流：同一帧内多次 wheel 只累积目标值、排程一次应用，
-    // 避免每格滚动都触发 refresh() 重建背景降采样缓存与整画布重绘。
-    this._zoomPending = null;  // 待应用的目标缩放值（null 表示无待办）
-    this._zoomRafId = null;    // rAF 句柄；非 null 表示已排程下一帧统一应用
-
+    ensureCss();
+    // stage 容器：占满节点分给画板的剩余空间，画板 frame 在其中等比居中。
+    this.canvasWrap = document.createElement("div");
+    this.canvasWrap.className = "qg-lb-stage";
+    this.canvasWrap.style.cssText =
+      "display:flex;align-items:center;justify-content:center;width:100%;height:100%;" +
+      "flex:1;min-height:0;position:relative;overflow:hidden;";
+    // 画板 frame：里面叠两层——canvas 负责背景与网格，boxLayer 用 DOM 自绘框。
+    this.frame = document.createElement("div");
+    this.frame.className = "qg-lb-frame";
+    this.canvasWrap.appendChild(this.frame);
     this.canvas = document.createElement("canvas");
     this.canvas.tabIndex = 0;
-    this.canvas.style.cssText = "display:block;touch-action:none;cursor:crosshair;outline:none;";
-    // 竖版/窄图时画板宽度小于节点宽度，DOM widget 默认靠左、右侧留大块空白，
-    // 图片看起来偏在一边。包一层 flex 容器让画板在节点内水平居中；
-    // 不同前端版本对 DOM widget 的定位方式不同，单靠 canvas 自身 margin auto 不可靠。
-    this.canvasWrap = document.createElement("div");
-    this.canvasWrap.style.cssText = "display:flex;justify-content:center;width:100%;";
-    this.canvasWrap.appendChild(this.canvas);
+    this.canvas.className = "qg-lb-canvas";
+    this.canvas.style.cssText = "position:absolute;left:0;top:0;display:block;touch-action:none;cursor:crosshair;outline:none;";
+    this.frame.appendChild(this.canvas);
+    this.boxLayer = document.createElement("div");
+    this.boxLayer.className = "qg-lb-boxes";
+    this.frame.appendChild(this.boxLayer);
     this.ctx = this.canvas.getContext("2d");
 
     this.controls = document.createElement("div");
     this.controls.style.cssText =
-      "display:flex;flex-direction:column;gap:5px;width:100%;box-sizing:border-box;" +
+      "display:flex;flex-direction:column;justify-content:flex-end;gap:5px;width:100%;box-sizing:border-box;" +
       "padding:4px 0;font:11px sans-serif;color:#c8dddd;";
 
     this._buildControls();
+    this._buildSizeBar();
 
+    // 画布上方的 W/H 数值条：与左侧独立宽高输入口配套，直接看到范围与当前画布尺寸。
+    this.sizeBarWidget = node.addDOMWidget("qg_board_sizebar", "QGBoardSizeBar", this.sizeBar, {
+      serialize: false, hideOnZoom: false,
+      getHeight: function () { return SIZEBAR_H + SIZEBAR_GAP; },
+      getMinHeight: function () { return SIZEBAR_H + SIZEBAR_GAP; },
+      getMaxHeight: function () { return SIZEBAR_H + SIZEBAR_GAP; }
+    });
+
+    // 只声明下限、不锁定高度：前端把节点剩余高度全分给画板，节点被拖大/拖小时
+    // 画板跟着等比缩放（与参考布局框一致），不再由画板反过来固定节点高度。
     this.canvasWidget = node.addDOMWidget("qg_board_canvas", "QGBoardCanvas", this.canvasWrap, {
       serialize: false, hideOnZoom: false,
-      // canvas.height 是物理缓冲（逻辑*渲染缩放），节点布局高度要按逻辑像素算
-      getHeight: function () { return Math.round(self.canvas.height / (self._rs || self._dpr || 1)) + 8; },
-      getMinHeight: function () { return Math.round(self.canvas.height / (self._rs || self._dpr || 1)) + 8; },
-      getMaxHeight: function () { return Math.round(self.canvas.height / (self._rs || self._dpr || 1)) + 8; }
+      getMinHeight: function () { return STAGE_MIN_H; },
+      getMaxHeight: function () { return undefined; },
+      computeLayoutSize: function () { return { minWidth: 0, minHeight: STAGE_MIN_H }; }
     });
     this.controlsWidget = node.addDOMWidget("qg_board_controls", "QGBoardControls", this.controls, {
       serialize: false, hideOnZoom: false,
@@ -281,13 +440,21 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     this.refresh();
     this._refreshControls();
     this._syncNote();
-    // 加载旧工作流时若已连着图片，初始就要隐藏宽高控件；编辑卡片同理按框数收起。
-    this._syncWidgetVisibility();
+    // 编辑卡片按框数收起。
     // 首帧 DOM 尚未完成布局，等下一帧再按真实内容收紧节点高度。
     var self3 = this;
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(function () { if (self3.node) self3._fitNodeHeight(); });
     }
+    // 节点被拖拽缩放/窗口变化导致 stage 尺寸变化时，重算画板跟随缩放并同步图缩放。
+    if (typeof ResizeObserver === "function" && this.canvasWrap) {
+      this._resizeObserver = new ResizeObserver(function () {
+        self3.syncGraphZoom();
+        self3.refresh();
+      });
+      this._resizeObserver.observe(this.canvasWrap);
+    }
+    this.syncGraphZoom();
   }
 
   // 从 node.properties 读回三项视图偏好。构造函数与工作流恢复（onConfigure）
@@ -297,48 +464,257 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   Board.prototype._readViewPrefs = function () {
     var node = this.node;
     this.gridOn = node.properties && typeof node.properties.qg_grid === "boolean"
-      ? node.properties.qg_grid : false;
+      ? node.properties.qg_grid : defaultGridOn(this);
     var storedGrid = (node.properties && node.properties.qg_grid_size) || "自动";
     this.gridSize = isAutoGrid(storedGrid) ? "自动" : storedGrid;
-    // 视图缩放：滚轮在画板上缩放画板内容（0.5~4 倍），持久化到 properties。
-    // 缩放只作用于画板内的图像和框，节点尺寸恒定——不再撑宽节点，也无需冻结画板基准。
-    this.viewZoom = (node.properties && typeof node.properties.qg_zoom === "number")
-      ? clamp(node.properties.qg_zoom, 0.5, 4) : 1;
   };
 
-  // 控件区高度：底部不再包含编辑卡（它常驻双击弹窗），基础值恒定扣除卡片高度
-  // （弹窗打开过一次后有实测缓存；从未打开过用估算值）。
-  // 底部模型专属输入行按当前模型显隐，可见行高度额外计入，避免切换模型后节点高度不匹配。
+  // 控件区高度恒定：底部工具行 + 单行说明实际约 52px，贴底显示；
+  // 编辑卡常驻双击弹窗，不占节点底部空间，因此任何弹窗开关或节点缩放都不改变此值。
   Board.prototype._controlsHeight = function () {
-    var extra = 0;
-    if (this.model === "Ideogram 4.6") extra = 4 * MODEL_INPUT_ROW_H + 6;
-    else if (this.model === "MOSS Image") extra = MODEL_INPUT_ROW_H + 6;
-    return Math.max(60, CONTROL_H - (this._editorMeasured || EDITOR_FALLBACK_H) + extra);
+    return CONTROLS_H;
   };
 
-  // 收敛式节点尺寸校正：保证画板有足够宽度，并把高度收紧到各 widget 实际所需。
-  // 两步都在同一个函数里、且各带容差，调用多次只会收敛到同一结果，不会来回抖动。
+  // 画板上方 W/H 输入条：可直接输入画布像素尺寸，min/max/step 与后端一致，
+  // 悬停可见范围；有背景图或宽高接线时对应维度只读并展示生效尺寸。
+  Board.prototype._buildSizeBar = function () {
+    var self = this;
+    var bar = document.createElement("div");
+    bar.className = "qg-lb-sizebar";
+    bar.style.cssText =
+      "display:flex;align-items:center;gap:8px;width:100%;height:" + SIZEBAR_H + "px;" +
+      "margin-bottom:" + SIZEBAR_GAP + "px;box-sizing:border-box;padding:0 8px;" +
+      "border:1px solid #2a3437;border-radius:8px;" +
+      "background:#101214;color:#c8dddd;font:11px sans-serif;";
+    var label = document.createElement("span");
+    label.className = "qg-lb-sizebar-label";
+    label.textContent = zhPair("Canvas size", "画布尺寸");
+    label.style.cssText = "flex:none;color:#c8dddd;font-weight:600;white-space:nowrap;";
+    bar.appendChild(label);
+    // 左侧标签与右侧 W/H 组之间留白，W/H 组占 70%（对齐参考显示条）
+    var spacer = document.createElement("span");
+    spacer.style.cssText = "flex:1 1 auto;";
+    bar.appendChild(spacer);
+    var dims = document.createElement("div");
+    dims.className = "qg-lb-sizebar-dims";
+    dims.style.cssText = "flex:0 0 70%;display:flex;align-items:center;gap:8px;min-width:0;";
+    bar.appendChild(dims);
+
+    this.sizeInputs = {};
+    [["width", "W"], ["height", "H"]].forEach(function (def, idx) {
+      if (idx === 1) {
+        var sep = document.createElement("span");
+        sep.textContent = "×";
+        sep.style.cssText = "flex:none;color:#8ba3a1;font:600 12px sans-serif;";
+        dims.appendChild(sep);
+      }
+      var prefix = document.createElement("span");
+      prefix.textContent = def[1];
+      prefix.style.cssText = "flex:none;color:#c8dddd;font:600 12px ui-monospace,monospace;";
+      dims.appendChild(prefix);
+      var wrap = document.createElement("div");
+      wrap.className = "qg-lb-sizebar-inp";
+      wrap.style.cssText = "position:relative;flex:1 1 0;min-width:0;";
+      var inp = document.createElement("input");
+      inp.type = "number";
+      inp.min = String(DIM_MIN);
+      inp.max = String(DIM_MAX);
+      inp.step = String(DIM_STEP);
+      inp.value = String(DIM_DEFAULT);
+      inp.title = zhPair(
+        "Canvas " + (def[0] === "width" ? "width" : "height") + " in pixels (" + DIM_MIN + "-" + DIM_MAX + ", step " + DIM_STEP + ")",
+        "画布" + (def[0] === "width" ? "宽" : "高") + "（像素），范围 " + DIM_MIN + "–" + DIM_MAX + "，步长 " + DIM_STEP);
+      // 输入框 22px，自绘箭头组 20px（上下各多 1px）；隐藏原生 spinner 避免高 DPI 裁切
+      inp.style.cssText = "display:block;width:100%;height:22px;padding:0 4px;box-sizing:border-box;" +
+        "background:#2d3134;color:#eef2f3;border:1px solid #3a3f42;border-radius:4px;" +
+        "font:600 11px ui-monospace,monospace;text-align:center;outline:none;";
+      inp.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      inp.addEventListener("change", function () {
+        var v = clamp(Math.round(num(inp.value, DIM_DEFAULT)), DIM_MIN, DIM_MAX);
+        inp.value = String(v);
+        self._setDimWidget(def[0], v);
+      });
+      wrap.appendChild(inp);
+
+      // 自绘上下箭头：与原生 spinner 外观一致，但两个完整三角形不受高度/DPI 裁切
+      var spin = document.createElement("div");
+      spin.className = "qg-lb-spin";
+      [["up", 1], ["down", -1]].forEach(function (sdef) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute("data-dir", sdef[0]);
+        btn.title = sdef[1] > 0 ? "+" + DIM_STEP : "-" + DIM_STEP;
+        var tri = document.createElement("i");
+        tri.className = sdef[0];
+        btn.appendChild(tri);
+        var timer = null;
+        function stop() { if (timer) { clearInterval(timer); timer = null; } }
+        function stepOnce() {
+          if (inp.readOnly) return;
+          var cur = clamp(Math.round(num(inp.value, DIM_DEFAULT)), DIM_MIN, DIM_MAX);
+          var next = clamp(cur + sdef[1] * DIM_STEP, DIM_MIN, DIM_MAX);
+          if (next === cur) return;
+          inp.value = String(next);
+          inp.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        btn.addEventListener("pointerdown", function (e) {
+          e.stopPropagation();
+          e.preventDefault();
+          stepOnce();
+          stop();
+          timer = setInterval(stepOnce, 120);
+          if (typeof window !== "undefined" && window.addEventListener) {
+            window.addEventListener("pointerup", stop, { once: true });
+          }
+        });
+        btn.addEventListener("pointerleave", stop);
+        btn.addEventListener("pointercancel", stop);
+        spin.appendChild(btn);
+      });
+      wrap.appendChild(spin);
+      dims.appendChild(wrap);
+      self.sizeInputs[def[0]] = inp;
+    });
+    this.sizeBar = bar;
+  };
+
+  // 输入条改值写回同名控件并触发其回调（与左侧输入口、控件共用同一份值）
+  Board.prototype._setDimWidget = function (name, value) {
+    var w = findWidget(this.node, name);
+    if (!w) return;
+    w.value = value;
+    if (typeof w.callback === "function") {
+      try { w.callback.call(w, value); } catch (e) { /* 忽略外部回调异常 */ }
+    } else {
+      this.refresh();
+    }
+    if (this.node.setDirtyCanvas) this.node.setDirtyCanvas(true, true);
+  };
+
+  // 同步输入条显示：接线/背景图/执行回执驱动时只读并显示当前生效尺寸
+  Board.prototype._syncSizeBar = function () {
+    if (!this.sizeInputs) return;
+    var d = this._dims();
+    var note = this.lastNote;
+    var bgLocked = !!(this._dimLink("background") || this.liveBg || this.autoSize ||
+      (note && Array.isArray(note.picture)));
+    [["width", d.w, bgLocked || !!this._dimLink("width")],
+     ["height", d.h, bgLocked || !!this._dimLink("height")]].forEach(function (p) {
+      var inp = this.sizeInputs[p[0]];
+      if (!inp) return;
+      inp.value = String(p[1]);
+      inp.readOnly = !!p[2];
+      inp.style.opacity = p[2] ? "0.55" : "1";
+      var btns = inp.parentNode && inp.parentNode.querySelectorAll
+        ? inp.parentNode.querySelectorAll("button") : null;
+      if (btns) Array.prototype.forEach.call(btns, function (b) { b.disabled = !!p[2]; });
+      inp.title = p[2]
+        ? zhPair("Driven by " + (bgLocked ? "the background picture" : "the " + p[0] + " input") + " (" + p[1] + " px)",
+                 (bgLocked ? "由背景图决定" : "由" + (p[0] === "width" ? "宽度" : "高度") + "输入口决定") + "（" + p[1] + " px）")
+        : zhPair("Canvas " + (p[0] === "width" ? "width" : "height") + " in pixels (" + DIM_MIN + "-" + DIM_MAX + ", step " + DIM_STEP + ")",
+                 "画布" + (p[0] === "width" ? "宽" : "高") + "（像素），范围 " + DIM_MIN + "–" + DIM_MAX + "，步长 " + DIM_STEP);
+    }, this);
+  };
+
+  // 节点尺寸下限校正：只保证画板可用空间，不收紧高度——
+  // 高度由用户拖拽决定，画板在节点剩余空间里等比跟随缩放。
   Board.prototype._fitNodeHeight = function () {
     var n = this.node;
-    if (!n || typeof n.computeSize !== "function" || typeof n.setSize !== "function") return;
+    if (!n || typeof n.setSize !== "function") return;
     try {
       var curW = (n.size && n.size[0]) || 0;
-      var w = curW;
-      // 1) 宽度下限：旧工作流保存的窄尺寸会让画板局促，撑到最小绘制宽度。
-      if (curW < NODE_MIN_W) w = NODE_MIN_W;
-      if (w !== curW) {
-        n.setSize([w, (n.size && n.size[1]) || 0]);
-        // 宽度变了，画板像素尺寸要重算，否则下面的 computeSize 读到旧高度。
+      var curH = (n.size && n.size[1]) || 0;
+      var w = curW < NODE_MIN_W ? NODE_MIN_W : curW;
+      var minH = STAGE_MIN_H + this._controlsHeight() + CHROME_H + SIZEBAR_H + SIZEBAR_GAP;
+      var h = curH < minH ? minH : curH;
+      if (w !== curW || h !== curH) {
+        n.setSize([w, h]);
         this.refresh();
       }
-      // 2) 高度收紧：computeSize 现在读到的是准确宽度下的 canvas 高度 + 固定控件高。
-      var size = n.computeSize();
-      if (!size || !isFinite(size[1])) return;
-      var curH = (n.size && n.size[1]) || 0;
-      if (Math.abs(curH - size[1]) > 2) {
-        n.setSize([(n.size && n.size[0]) || w, size[1]]);
-      }
     } catch (e) { /* 某些前端版本差异，忽略 */ }
+  };
+
+  // 取 width / height 输入槽当前连线（无连线返回 null）。
+  // 兼容 LiteGraph 1.58+ 的 getInputLink 与旧版 inputs[i].link。
+  Board.prototype._dimLink = function (name) {
+    var node = this.node;
+    if (!node || !Array.isArray(node.inputs)) return null;
+    var idx = -1;
+    node.inputs.forEach(function (s, i) { if (s.name === name) idx = i; });
+    if (idx < 0) return null;
+    var link = null;
+    try {
+      link = typeof node.getInputLink === "function"
+        ? node.getInputLink(idx) : node.inputs[idx].link;
+    } catch (e) {
+      // onNodeCreated 时节点尚未挂入 graph，getInputLink 会抛 NullGraphError
+      link = node.inputs[idx].link || null;
+    }
+    return link || null;
+  };
+
+  // 宽度/高度输入槽接线后，从上游数值控件节点即时读取尺寸（如 PrimitiveNode）。
+  // 返回 null 表示上游是动态计算结果，此时由后端执行回执 note.size 提供真实尺寸。
+  Board.prototype._linkedDimValue = function (name) {
+    var link = this._dimLink(name);
+    if (!link || !this.node || !this.node.graph) return null;
+    if (typeof link === "number" || typeof link === "string") {
+      var table = this.node.graph.links;
+      link = table ? table[link] : null;
+    }
+    if (!link) return null;
+    var oid = link.origin_id != null ? link.origin_id : (link._state && link._state.originNodeId);
+    if (oid == null) return null;
+    var src = typeof this.node.graph.getNodeById === "function"
+      ? this.node.graph.getNodeById(oid) : null;
+    if (!src || !Array.isArray(src.widgets)) return null;
+    var ws = src.widgets, i, w = null;
+    for (i = 0; i < ws.length; i++) {
+      if (!ws[i].hidden && ws[i].name === name &&
+          typeof ws[i].value === "number" && isFinite(ws[i].value)) { w = ws[i]; break; }
+    }
+    if (!w) {
+      for (i = 0; i < ws.length; i++) {
+        if (!ws[i].hidden && typeof ws[i].value === "number" && isFinite(ws[i].value) &&
+            !(ws[i].options && ws[i].options.type === "combo")) { w = ws[i]; break; }
+      }
+    }
+    return w ? clamp(Math.round(w.value), DIM_MIN, DIM_MAX) : null;
+  };
+
+  // 把 width / height 的输入槽从「控件兼输入槽」提升为左侧独立输入口：
+  // 解除 slot.widget 绑定后，LiteGraph 会把它们画进左侧 slot 列（与背景图、
+  // 参考框并列常显圆点），node.widgets 中的同名控件仍保留用于无输入时填写。
+  Board.prototype._liftDimSlots = function () {
+    var node = this.node;
+    if (!node || !Array.isArray(node.inputs)) return;
+    for (var i = 0; i < node.inputs.length; i++) {
+      var s = node.inputs[i];
+      if (s && (s.name === "width" || s.name === "height")) {
+        delete s.widget;
+        s._widget = undefined;
+        delete s.pos;
+      }
+    }
+  };
+
+  // 原生「画布宽 / 画布高」控件槽常隐藏（只保留 widget 对象存值），
+  // 无论是否接线都不再显示，也绝不调用 _fitNodeHeight，节点高度保持恒定。
+  Board.prototype._syncDimWidgets = function () {
+    hideWidget(findWidget(this.node, "width"));
+    hideWidget(findWidget(this.node, "height"));
+  };
+
+  // 接线变化只触发画布重算与控件显隐，绝不调用 _fitNodeHeight。
+  Board.prototype._syncDimLinks = function () {
+    var node = this.node;
+    if (!node) return;
+    var sig = (this._dimLink("background") ? "1" : "0") +
+      (this._dimLink("width") ? "1" : "0") + (this._dimLink("height") ? "1" : "0");
+    this._syncDimWidgets();
+    if (sig === this._dimLinkSig) return;
+    this._dimLinkSig = sig;
+    this.refresh();
   };
 
   Board.prototype._dims = function () {
@@ -346,65 +722,86 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     // 接线即显示：运行前先用实时加载到的图片尺寸；运行后 note.size 与之相同。
     if (this.autoSize && this.autoSize.length >= 2) {
       return {
-        w: clamp(Math.round(num(this.autoSize[0], 1024)), 64, 16384),
-        h: clamp(Math.round(num(this.autoSize[1], 1024)), 64, 16384)
+        w: clamp(Math.round(num(this.autoSize[0], 1024)), DIM_MIN, DIM_MAX),
+        h: clamp(Math.round(num(this.autoSize[1], 1024)), DIM_MIN, DIM_MAX)
       };
     }
     var note = this.lastNote;
     if (note && Array.isArray(note.picture) && Array.isArray(note.size) && note.size.length >= 2) {
       return {
-        w: clamp(Math.round(num(note.size[0], 1024)), 64, 16384),
-        h: clamp(Math.round(num(note.size[1], 1024)), 64, 16384)
+        w: clamp(Math.round(num(note.size[0], 1024)), DIM_MIN, DIM_MAX),
+        h: clamp(Math.round(num(note.size[1], 1024)), DIM_MIN, DIM_MAX)
       };
     }
-    var w = findWidget(this.node, "width");
-    var h = findWidget(this.node, "height");
+    // width / height 接线时：优先上游即时数值；上游为动态计算节点时用执行回执尺寸；
+    // 未接线的维度仍用自身控件值，互不干扰。
+    var wWidget = findWidget(this.node, "width");
+    var hWidget = findWidget(this.node, "height");
+    var noteSize = note && Array.isArray(note.size) && note.size.length >= 2 ? note.size : null;
+    var linkedW = this._linkedDimValue("width");
+    var linkedH = this._linkedDimValue("height");
+    var wVal = linkedW !== null ? linkedW
+      : (this._dimLink("width") && noteSize ? num(noteSize[0], num(wWidget && wWidget.value, 1024))
+        : num(wWidget && wWidget.value, 1024));
+    var hVal = linkedH !== null ? linkedH
+      : (this._dimLink("height") && noteSize ? num(noteSize[1], num(hWidget && hWidget.value, 1024))
+        : num(hWidget && hWidget.value, 1024));
     return {
-      w: clamp(Math.round(num(w && w.value, 1024)), 64, 16384),
-      h: clamp(Math.round(num(h && h.value, 1024)), 64, 16384)
+      w: clamp(Math.round(wVal), DIM_MIN, DIM_MAX),
+      h: clamp(Math.round(hVal), DIM_MIN, DIM_MAX)
     };
   };
 
-  // 画板最大绘制边长：跟随节点当前宽度（留出内边距），不设上限——
-  // 节点拉多大画板就多大，内容长边始终缩放到画板内。仅保留 180px 下限，
-  // 防止节点被拖到极窄时画板缩成不可用的一小条。
-  // 缩放只放大画板内容，不改变 canvas 尺寸，因此画板基准始终只由节点宽度决定。
-  Board.prototype._boardMax = function () {
-    var nw = (this.node && this.node.size && this.node.size[0]) || 320;
-    return Math.max(180, nw - 26);
+  // stage 可用尺寸：优先量 DOM（clientWidth/Height 不受主画布图缩放影响），
+  // 首帧或测试环境未完成布局时由节点尺寸扣除控件与边框推算。
+  Board.prototype._stageSize = function () {
+    var wrap = this.canvasWrap;
+    if (wrap) {
+      var cw = wrap.clientWidth, ch = wrap.clientHeight;
+      if (cw > 0 && ch > 0) return { w: cw, h: ch };
+      var r = typeof wrap.getBoundingClientRect === "function" ? wrap.getBoundingClientRect() : null;
+      if (r && r.width > 0 && r.height > 0) return { w: r.width, h: r.height };
+    }
+    var n = this.node || {};
+    var nw = (n.size && n.size[0]) || 430;
+    var nh = (n.size && n.size[1]) || SIZE_ENTRY.h || 645;
+    return {
+      w: Math.max(STAGE_MIN_H, nw - 26),
+      h: Math.max(STAGE_MIN_H, nh - this._controlsHeight() - CHROME_H - SIZEBAR_H - SIZEBAR_GAP)
+    };
   };
 
-  // 画板视口尺寸：由画布宽/高控件的比例决定，缩放到节点宽度内；不再由图片尺寸决定。
-  // 默认 1024×1024 时是边长 = 节点宽-内边距 的正方形；接上 780×320 这类扁图时，
-  // 画板保持自身形状，图片缩进画板里，节点高度不再随图片长宽比伸缩。
+  // 画板尺寸（fitFrame）：逻辑画布（背景图真实尺寸或宽/高控件）按宽高比等比
+  // 适配节点分给画板的空间并居中，节点被拖大/拖小时画板跟随缩放。
+  // 与参考布局框一致：不提供画板视图缩放。
   Board.prototype._frame = function () {
-    var w = findWidget(this.node, "width");
-    var h = findWidget(this.node, "height");
-    var fw = clamp(Math.round(num(w && w.value, 1024)), 64, 16384);
-    var fh = clamp(Math.round(num(h && h.value, 1024)), 64, 16384);
-    var m = this._boardMax();
-    var s = Math.min(m / fw, m / fh);
-    return { w: Math.max(1, fw * s), h: Math.max(1, fh * s), fw: fw, fh: fh };
+    var st = this._stageSize();
+    var d = this._dims();
+    var roomW = Math.max(20, st.w - STAGE_MARGIN * 2);
+    var roomH = Math.max(20, st.h - STAGE_MARGIN * 2);
+    var s = Math.min(roomW / d.w, roomH / d.h);
+    return {
+      w: Math.max(10, d.w * s),
+      h: Math.max(10, d.h * s),
+      fw: d.w, fh: d.h
+    };
   };
 
-  // 逻辑画布（图片真实尺寸，或宽/高控件）缩放到画板内：长边贴住画板、短边按比例，居中。
+  // 逻辑像素 -> 画板像素的比例（画板与逻辑画布同比例，无额外留边或视图缩放）。
   Board.prototype._fitScale = function () {
     var d = this._dims(), f = this._frame();
-    return Math.min(f.w / d.w, f.h / d.h);
+    return f.w / d.w;
   };
 
-  // 视图缩放系数：逻辑像素 -> 画板像素（含滚轮缩放）。框的 0-1 坐标不变，
-  // 缩放只影响显示：放大后同一逻辑位置对应更多画板像素。
   Board.prototype._vs = function () {
-    return this._fitScale() * (this.viewZoom || 1);
+    return this._fitScale();
   };
 
-  // 逻辑画布在画板里的显示矩形（居中）：背景图、框、网格、指针换算共用同一套坐标。
+  // 逻辑画布在画板里的显示矩形：铺满整块画板。背景图、框、网格、指针换算共用。
   Board.prototype._contentRect = function () {
     var d = this._dims(), f = this._frame();
     var s = this._vs();
-    var w = d.w * s, h = d.h * s;
-    return { x: (f.w - w) / 2, y: (f.h - h) / 2, w: w, h: h, s: s, f: f, d: d };
+    return { x: 0, y: 0, w: f.w, h: d.h * s, s: s, f: f, d: d };
   };
 
   Board.prototype._read = function () {
@@ -421,33 +818,71 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     return out;
   };
 
-  Board.prototype._write = function () {
+  Board.prototype._write = function (coalesce) {
     if (!this.dataWidget) return;
     this.dataWidget.value = JSON.stringify({ v: 1, boxes: this.boxes });
     if (typeof this.dataWidget.callback === "function") {
       this.dataWidget.callback(this.dataWidget.value);
     }
     if (this.node.setDirtyCanvas) this.node.setDirtyCanvas(true, true);
+    if (!this._suppressHist) this._pushHistory(!!coalesce);
   };
 
-  // 是否存在图片输入源：实时连线（sig 已抓到上游文件）、实时图已加载、
-  // 或后端执行过一次回传了 picture 尺寸。三者任一成立，画布尺寸都由图片决定。
-  Board.prototype._hasImageSource = function () {
-    if (this._liveHasFile || this.autoSize) return true;
-    var note = this.lastNote;
-    if (note && Array.isArray(note.picture) && note.picture.length >= 2 &&
-        num(note.picture[0], 0) > 0 && num(note.picture[1], 0) > 0) return true;
-    return false;
+  // 撤销/重做：只保存 boxes 快照，连续输入（说明/文字）合并为一步。
+  Board.prototype._pushHistory = function (coalesce) {
+    var snap = JSON.stringify(this.boxes);
+    var arr = this._hist || (this._hist = []);
+    var idx = this._histIdx || 0;
+    if (arr[idx] === snap) return;
+    if (coalesce && this._lastCoalesce && idx === arr.length - 1) {
+      arr[idx] = snap;
+    } else {
+      arr.length = idx + 1;
+      arr.push(snap);
+      if (arr.length > 60) arr.shift();
+      this._histIdx = arr.length - 1;
+    }
+    this._lastCoalesce = !!coalesce;
+    this._syncHistoryBtns();
   };
 
-  // 宽高控件动态显隐：状态变化才切换，切换后立即收紧节点高度。
-  Board.prototype._syncWidgetVisibility = function () {
-    var has = this._hasImageSource();
-    if (has === this._dimsHidden) return;
-    this._dimsHidden = has;
-    setWidgetHidden(this.widthWidget, has);
-    setWidgetHidden(this.heightWidget, has);
-    if (typeof this._fitNodeHeight === "function") this._fitNodeHeight();
+  Board.prototype._applyHistory = function () {
+    var arr = this._hist;
+    if (!arr || this._histIdx < 0 || this._histIdx >= arr.length) return;
+    try { this.boxes = JSON.parse(arr[this._histIdx]); } catch (e) { return; }
+    if (this.selected >= this.boxes.length) this.selected = this.boxes.length - 1;
+    this._suppressHist = true;
+    try { this._write(); } finally { this._suppressHist = false; }
+    this._lastCoalesce = false;
+    this._syncHistoryBtns();
+    this._refreshControls();
+    this.draw();
+  };
+
+  Board.prototype._undo = function () {
+    if (!this._hist || this._histIdx <= 0) return;
+    this._histIdx--;
+    this._applyHistory();
+  };
+
+  Board.prototype._redo = function () {
+    if (!this._hist || this._histIdx >= this._hist.length - 1) return;
+    this._histIdx++;
+    this._applyHistory();
+  };
+
+  Board.prototype._syncHistoryBtns = function () {
+    var canUndo = !!(this._hist && this._histIdx > 0);
+    var canRedo = !!(this._hist && this._histIdx < this._hist.length - 1);
+    if (this.fsUndoBtn) this.fsUndoBtn.disabled = !canUndo;
+    if (this.fsRedoBtn) this.fsRedoBtn.disabled = !canRedo;
+  };
+
+  Board.prototype._clearAll = function () {
+    this.boxes = [];
+    this.selected = -1;
+    this._hoverIdx = -1;
+    this._write(); this._refreshControls(); this.draw();
   };
 
   Board.prototype._hookDims = function () {
@@ -459,23 +894,6 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
         if (self.canvas) self.refresh();
       });
     });
-  };
-
-  // 从隐藏控件读回模型/提示词；工作流恢复时也要重新读一次。
-  Board.prototype._readSettings = function () {
-    var savedModel = this.modelWidget && this.modelWidget.value;
-    this.model = MODEL_CHOICES.indexOf(savedModel) >= 0 ? savedModel : DEFAULT_MODEL;
-    this.promptText = this.promptWidget && typeof this.promptWidget.value === "string"
-      ? this.promptWidget.value : "";
-    var self = this;
-    this.modelInputs = {};
-    [["character_boxes", "characterWidget"], ["background_desc", "backgroundDescWidget"],
-     ["aesthetics", "aestheticsWidget"], ["lighting", "lightingWidget"],
-     ["medium", "mediumWidget"]].forEach(function (pair) {
-      var w = self[pair[1]];
-      self.modelInputs[pair[0]] = (w && typeof w.value === "string") ? w.value : "";
-    });
-    this._syncSettingsPanel();
   };
 
   // ---------- 控件区 ----------
@@ -497,40 +915,35 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
       });
     bar.appendChild(this.gridBtn);
 
+    // 全屏编辑按钮：位于网格右侧，图标与官方边界框工具栏的 ↙↗ 一致。
+    this.fsBtn = styleIconBtn(document.createElement("button"), FULLSCREEN_SVG,
+      zhPair("Fullscreen editor (Esc to close)", "全屏编辑（Esc 关闭）"), function () {
+        self.toggleFullscreen();
+      });
+    bar.appendChild(this.fsBtn);
+
     this.sizeEl = document.createElement("span");
     this.sizeEl.style.cssText = "color:#8ba3a1;font:11px ui-monospace,monospace;text-align:center;flex:1;min-width:60px;";
     bar.appendChild(this.sizeEl);
 
-    // 视图缩放按钮：显示当前百分比，点击复位 100%（滚轮在画板上缩放）
-    this.zoomBtn = styleBtn(document.createElement("button"), "100%",
-      zhPair("Zoom the board view: hover the board and scroll the wheel to zoom, click to reset to 100%",
-        "画板视图缩放：鼠标悬停画板滚动滚轮缩放，点击复位 100%"), function () {
-        self.setViewZoom(1);
-      });
-    bar.appendChild(this.zoomBtn);
-    this._syncZoomUi();
-
     bar.appendChild(styleBtn(document.createElement("button"), zhPair("Clear", "清除"),
       zhPair("Remove all boxes", "清空所有框"), function () {
-        self.boxes = []; self.selected = -1;
-        self._write(); self._refreshControls(); self.draw();
+        self._clearAll();
       }));
 
     this.gearBtn = styleBtn(document.createElement("button"), "⚙",
-      zhPair("Board settings: target model / grid", "画板设置：目标模型 / 网格"), function () {
+      zhPair("Board settings: grid", "画板设置：网格"), function () {
         self._openSettings();
       });
     bar.appendChild(this.gearBtn);
     this.controls.appendChild(bar);
     this._syncGridBtn();
-
-    // 模型专属输入放在节点底部：MOSS 的角色框编号 / Ideogram 的风格四项，
-    // 按当前模型显隐（在 _syncSettingsPanel 中统一处理）。
-    this._buildModelInputs();
+    this._syncFsBtn();
 
     // 集中编辑区（样式对齐参考布局框编辑面板：标签嵌在输入框里、颜色与旋转同一行、
     // × 形删除按钮；弹窗标题栏保留在外层）
     var editor = document.createElement("div");
+    editor.className = "qg-lb-editor";
     editor.style.cssText =
       "position:relative;display:flex;flex-direction:column;gap:5px;width:100%;height:157px;" +
       "box-sizing:border-box;padding:6px 8px;overflow:hidden;border:1px solid rgba(0,180,170,.22);" +
@@ -544,6 +957,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     headRow.appendChild(this.editorLabel);
 
     var typeGroup = document.createElement("div");
+    typeGroup.className = "qg-lb-type-group";
     typeGroup.style.cssText =
       "flex:1 1 auto;min-width:96px;max-width:170px;height:24px;box-sizing:border-box;display:grid;" +
       "grid-auto-flow:column;grid-auto-columns:1fr;padding:2px;border:1px solid #2a3437;border-radius:6px;background:#0f1516;";
@@ -568,6 +982,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     headRow.appendChild(typeGroup);
 
     var headSpacer = document.createElement("span");
+    headSpacer.className = "qg-lb-head-spacer";
     headSpacer.style.cssText = "flex:1;min-width:0;";
     headRow.appendChild(headSpacer);
 
@@ -615,7 +1030,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     this.textInput.addEventListener("input", function () {
       var b = self.boxes[self.selected]; if (!b) return;
       b.text = self.textInput.value;
-      self._write(); self.draw();
+      self._write(true); self.draw();
     });
     this.textRow.appendChild(txLabel); this.textRow.appendChild(this.textInput);
     editor.appendChild(this.textRow);
@@ -633,7 +1048,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     this.descArea.addEventListener("input", function () {
       var b = self.boxes[self.selected]; if (!b) return;
       b.desc = self.descArea.value;
-      self._write(); self.draw();
+      self._write(true); self._refreshControls(); self.draw();
     });
     this.descField.appendChild(descLabel); this.descField.appendChild(this.descArea);
     editor.appendChild(this.descField);
@@ -747,89 +1162,17 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     this.editor = editor;
 
     this.status = document.createElement("div");
-    this.status.style.cssText = "color:#6f8886;font:11px/1.35 sans-serif;min-height:15px;";
+    this.status.className = "qg-lb-status";
+    // 底部说明恒定单行：精简文案 + 省略号兜底，完整操作提示放 title 悬停查看
+    this.status.style.cssText = "color:#6f8886;font:11px/1.35 sans-serif;min-height:15px;" +
+      "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
     this.controls.appendChild(this.status);
 
     this._buildSettingsPanel();
     this._buildEditDialog();
-    this._syncModelInputs();
   };
 
-  // 节点底部的模型专属输入行：值写进隐藏控件随工作流保存，按当前模型显隐。
-  Board.prototype._buildModelInputs = function () {
-    var self = this;
-    var box = document.createElement("div");
-    box.style.cssText =
-      "display:flex;flex-direction:column;gap:4px;width:100%;box-sizing:border-box;" +
-      "border-top:1px solid #2a3437;padding-top:5px;";
-
-    var defs = [
-      ["character_boxes", zhPair("Character boxes", "角色框编号"),
-       zhPair("Mark which boxes are characters; the rest are objects. Use the box numbers on the board, e.g. 1, 3; leave empty to treat all as objects.",
-         "把第几个框标为角色，其余按物体；填画板上的框编号，如 1, 3，留空全部按物体")],
-      ["background_desc", zhPair("Background", "背景描述"),
-       zhPair("Describe the background / environment, e.g. a quiet morning street", "画面背景/环境的描述，如 a quiet morning street")],
-      ["aesthetics", zhPair("Aesthetics", "美学"),
-       zhPair("Aesthetic keywords, e.g. moody, cinematic, desaturated", "美学关键词，如 moody, cinematic, desaturated")],
-      ["lighting", zhPair("Lighting", "光照"),
-       zhPair("Lighting description, e.g. golden hour, rim light", "光照描述，如 golden hour, rim light")],
-      ["medium", zhPair("Medium", "媒介"),
-       zhPair("Medium type, e.g. photograph / illustration / 3d_render", "媒介类型，如 photograph / illustration / 3d_render")]
-    ];
-    var widgets = {
-      character_boxes: "characterWidget", background_desc: "backgroundDescWidget",
-      aesthetics: "aestheticsWidget", lighting: "lightingWidget", medium: "mediumWidget"
-    };
-    this.modelInputRows = {};
-    this.modelInputFields = {};
-    defs.forEach(function (def) {
-      var key = def[0];
-      var row = document.createElement("div");
-      row.style.cssText = "display:none;align-items:center;gap:6px;";
-      row.style.display = "none"; // mock 不解析 cssText，显式设置
-      var label = document.createElement("span");
-      label.textContent = def[1];
-      label.title = def[2];
-      label.style.cssText = "flex:none;width:60px;color:#8ba3a1;";
-      row.appendChild(label);
-      var input = document.createElement("input");
-      input.type = "text";
-      input.title = def[2];
-      input.placeholder = def[2];
-      input.value = self.modelInputs[key] || "";
-      input.style.cssText =
-        "flex:1;min-width:0;height:22px;box-sizing:border-box;background:#0b0f10;" +
-        "color:#d8ecea;border:1px solid #2a3437;border-radius:6px;font:12px sans-serif;padding:0 6px;";
-      input.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
-      input.addEventListener("input", function () {
-        writeWidget(self[widgets[key]], input.value);
-      });
-      row.appendChild(input);
-      box.appendChild(row);
-      self.modelInputRows[key] = row;
-      self.modelInputFields[key] = input;
-    });
-    this.modelInputsBox = box;
-    this.controls.appendChild(box);
-  };
-
-  // 按当前模型显隐底部输入行；显示时用 saved 值回填（工作流恢复后一致）。
-  Board.prototype._syncModelInputs = function () {
-    var self = this;
-    var rows = this.modelInputRows || {};
-    Object.keys(rows).forEach(function (key) {
-      var show = (key === "character_boxes" && self.model === "MOSS Image") ||
-        (key !== "character_boxes" && self.model === "Ideogram 4.6");
-      rows[key].style.display = show ? "flex" : "none";
-      if (show && self.modelInputFields[key] &&
-          self.modelInputs[key] !== undefined &&
-          self.modelInputFields[key].value !== self.modelInputs[key]) {
-        self.modelInputFields[key].value = self.modelInputs[key];
-      }
-    });
-  };
-
-  // ⚙ 弹出的设置面板：模型/网格在这里改，节点上不再显示下拉框。
+  // ⚙ 弹出的设置面板：网格在这里改，节点上不再显示下拉框。
   Board.prototype._buildSettingsPanel = function () {
     var self = this;
     var panel = document.createElement("div");
@@ -852,29 +1195,6 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
       self._closeSettings();
     }));
     panel.appendChild(head);
-
-    var modelLabel = document.createElement("div");
-    modelLabel.textContent = zhPair("Target model", "目标模型");
-    modelLabel.style.cssText = "color:#8ba3a1;margin-bottom:5px;";
-    panel.appendChild(modelLabel);
-
-    var modelRow = document.createElement("div");
-    modelRow.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;margin-bottom:9px;";
-    this.modelButtons = [];
-    MODEL_CHOICES.forEach(function (name) {
-      var btn = styleBtn(document.createElement("button"), name,
-        zhPair("Generate the main prompt in " + name + " format", "用 " + name + " 格式生成主提示词"),
-        function () { self._setModel(name); });
-      btn._qgModel = name;
-      modelRow.appendChild(btn);
-      self.modelButtons.push(btn);
-    });
-    panel.appendChild(modelRow);
-
-    // 模型专属输入已移到节点底部（见 _buildModelInputs），⚙ 面板只留模型选择和网格。
-
-    // 总提示词不再在界面出现：结构化模型由后端从画框描述自动合成整体描述。
-    // promptWidget 仍隐藏保留，仅用于读取/兼容老工作流里已保存的值。
 
     // 网格大小：仿参考控件的「标题 + 说明 + 连体分段按钮」样式。
     var gridSection = document.createElement("div");
@@ -923,12 +1243,15 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     gridSection.appendChild(gridRow);
     panel.appendChild(gridSection);
 
-    var hint = document.createElement("div");
-    hint.textContent = zhPair(
-      "The overall description is composed from the box descriptions; settings only affect the generated prompt and never change boxes already drawn.",
-      "整体描述会自动从各框的描述合成；设置只影响生成结果，不会改变已画的框。");
-    hint.style.cssText = "color:#6f8886;font-size:11px;margin-top:9px;line-height:1.35;";
-    panel.appendChild(hint);
+    // 画布宽高范围说明：直接回答「宽高能填多少」，与输入条 min/max/step 对齐。
+    var dimHint = document.createElement("div");
+    dimHint.className = "qg-lb-dim-hint";
+    dimHint.textContent = zhPair(
+      "Canvas W/H range: " + DIM_MIN + "-" + DIM_MAX + " px (step " + DIM_STEP + "). A connected background picture sets the size.",
+      "画布宽高范围：" + DIM_MIN + "–" + DIM_MAX + " px（步长 " + DIM_STEP + "）；接入背景图时以图片实际尺寸为准。");
+    dimHint.style.cssText = "color:#8ba3a1;font-size:11px;line-height:1.35;margin-top:8px;padding-top:8px;" +
+      "border-top:1px solid #2a3437;";
+    panel.appendChild(dimHint);
 
     if (document.body && document.body.appendChild) document.body.appendChild(panel);
     this.settingsPanel = panel;
@@ -936,33 +1259,14 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   };
 
   Board.prototype._syncSettingsPanel = function () {
-    if (!this.settingsPanel) return;
-    var self = this;
-    (this.modelButtons || []).forEach(function (btn) {
-      var on = btn._qgModel === self.model;
-      btn.style.borderColor = on ? "rgba(0,180,170,.65)" : "#2a3437";
-      btn.style.color = on ? "#7fe9e2" : "#8ba3a1";
-      btn.style.background = on ? "#1c2a2a" : "#0f1516";
-    });
-    (this.gridButtons || []).forEach(function (btn) {
-      var on = btn._qgGrid === self.gridSize ||
-        (isAutoGrid(btn._qgGrid) && isAutoGrid(self.gridSize));
+    var all = (this.gridButtons || []).concat(this.fsGridButtons || []);
+    all.forEach(function (btn) {
+      var on = btn._qgGrid === this.gridSize ||
+        (isAutoGrid(btn._qgGrid) && isAutoGrid(this.gridSize));
       btn.style.borderColor = on ? "#22c1b0" : "#334143";
       btn.style.color = on ? "#04201d" : "#a8bdbb";
       btn.style.background = on ? "#22c1b0" : "#151c1d";
-    });
-    // 底部模型专属输入行按当前模型显隐。
-    this._syncModelInputs();
-  };
-
-  Board.prototype._setModel = function (name) {
-    if (MODEL_CHOICES.indexOf(name) < 0) return;
-    this.model = name;
-    writeWidget(this.modelWidget, name);
-    this._syncSettingsPanel();
-    // 底部输入行数量随模型变化，节点高度需同步收紧/撑开
-    this._fitNodeHeight();
-    if (this.node.setDirtyCanvas) this.node.setDirtyCanvas(true, true);
+    }, this);
   };
 
   Board.prototype._openSettings = function () {
@@ -1038,6 +1342,11 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   };
 
   Board.prototype._openEditDialog = function (idx, cx, cy) {
+    // 全屏下编辑卡常驻右侧栏，不再另弹浮窗。
+    if (this._fullscreen) {
+      this._refreshControls();
+      return;
+    }
     var b = this.boxes[idx];
     if (!b) return;
     this._editIdx = idx;
@@ -1050,10 +1359,6 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     panel.style.left = left + "px";
     panel.style.top = top + "px";
     panel.style.display = "block";
-    // 弹窗可见后实测编辑卡高度缓存，供 _controlsHeight 精确扣减。
-    var eh = this.editor ? this.editor.offsetHeight : 0;
-    if (eh > 0) this._editorMeasured = eh;
-    if (typeof this._fitNodeHeight === "function") this._fitNodeHeight();
     // 打开弹窗时顺带关掉颜色弹层，避免两个浮层叠着。
     if (this.colorPop) this.colorPop.style.display = "none";
     if (document.addEventListener && !this._editOutsideHandler) {
@@ -1093,9 +1398,434 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   };
 
   Board.prototype._syncGridBtn = function () {
-    if (!this.gridBtn) return;
-    this.gridBtn.style.borderColor = this.gridOn ? "rgba(0,180,170,.55)" : "#2a3437";
-    this.gridBtn.style.color = this.gridOn ? "#7fe9e2" : "#8ba3a1";
+    if (this.gridBtn) {
+      this.gridBtn.style.borderColor = this.gridOn ? "rgba(0,180,170,.55)" : "#2a3437";
+      this.gridBtn.style.color = this.gridOn ? "#7fe9e2" : "#8ba3a1";
+    }
+    if (this.fsGridBtn) {
+      this.fsGridBtn.classList.toggle("on", !!this.gridOn);
+      this.fsGridBtn.title = this.gridOn
+        ? zhPair("Turn grid off", "关闭网格")
+        : zhPair("Snap boxes to the grid while dragging", "框拖动时吸附到网格");
+    }
+  };
+
+  // ---------- 全屏编辑 ----------
+  // 与官方边界框控件的全屏对话框同思路：把画板与工具栏这两个 DOM widget 整体
+  // 搬进全屏容器，退出时原样放回；框数据、事件绑定、存档写入全部共用同一份，
+  // 因此全屏里的任何编辑都直接落到本节点的 layout 控件，无需二次同步。
+
+  Board.prototype._syncFsBtn = function () {
+    if (!this.fsBtn) return;
+    this.fsBtn.title = this._fullscreen
+      ? zhPair("Exit fullscreen (Esc)", "退出全屏（Esc）")
+      : zhPair("Fullscreen editor (Esc to close)", "全屏编辑（Esc 关闭）");
+    if (this.fsBtn.setAttribute) this.fsBtn.setAttribute("aria-label", this.fsBtn.title);
+    this.fsBtn.style.borderColor = this._fullscreen ? "rgba(0,180,170,.55)" : "#2a3437";
+    this.fsBtn.style.color = this._fullscreen ? "#7fe9e2" : "#8ba3a1";
+  };
+
+  Board.prototype.toggleFullscreen = function () {
+    if (this._fullscreen) this.exitFullscreen();
+    else this.enterFullscreen();
+  };
+
+  // 全屏右侧栏：与官方边界框全屏对话框一致——每个框一张独立编辑卡
+  // （框号 + 删除 / 对象·文字 / 描述 / 文字 / 调色板 / 旋转），空画板时显示引导。
+  Board.prototype._syncFsPanel = function () {
+    if (!this._fullscreen) return;
+    if (this.fsGuide) {
+      this.fsGuide.style.display = this.boxes.length ? "none" : "block";
+      this.fsGuide.textContent = zhPair("Drag on the canvas to add a region.", "在画布上拖动以添加区域。");
+    }
+    if (this.fsCardList) {
+      var sig = this.boxes.length + "|" + this.boxes.map(function (b) { return b.type; }).join(",");
+      if (sig !== this._fsCardSig) {
+        this._fsCardSig = sig;
+        while (this.fsCardList.firstChild) this.fsCardList.removeChild(this.fsCardList.firstChild);
+        for (var i = 0; i < this.boxes.length; i++) {
+          this.fsCardList.appendChild(this._buildFsCard(i));
+        }
+      }
+      this._updateFsCards();
+    }
+    this._syncGridBtn();
+    this._syncSettingsPanel();
+    this._syncHistoryBtns();
+  };
+
+  Board.prototype._buildFsCard = function (i) {
+    var self = this;
+    var card = document.createElement("div");
+    card.className = "qg-lb-fs-card";
+    card._qgIdx = i;
+    card.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    card.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (self.selected !== i) { self.selected = i; self._refreshControls(); self.draw(); }
+    });
+
+    // 卡头：框号 + 删除垃圾桶
+    var head = document.createElement("div");
+    head.className = "qg-lb-fs-card-head";
+    var num = document.createElement("span");
+    num.textContent = zhPair("Box", "框") + " " + (i + 1);
+    head.appendChild(num);
+    var del = document.createElement("button");
+    del.className = "qg-lb-fs-card-del";
+    del.innerHTML = TRASH_SVG;
+    del.title = zhPair("Delete this box", "删除此框");
+    del.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    del.addEventListener("click", function (e) {
+      e.stopPropagation();
+      self.selected = i;
+      self._deleteSelected();
+    });
+    head.appendChild(del);
+    card.appendChild(head);
+
+    // 对象 / 文字 分段按钮（对齐官方全屏编辑卡）
+    var seg = document.createElement("div");
+    seg.className = "qg-lb-fs-seg";
+    [["obj", zhPair("Object", "对象")], ["text", zhPair("Text", "文字")]].forEach(function (def) {
+      var btn = document.createElement("button");
+      btn.className = "qg-lb-fs-seg-btn";
+      btn.textContent = def[1];
+      btn._qgType = def[0];
+      btn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var b = self.boxes[i]; if (!b) return;
+        b.type = def[0];
+        self.selected = i;
+        self._write(); self._refreshControls(); self.draw();
+      });
+      seg.appendChild(btn);
+    });
+    card.appendChild(seg);
+
+    // 文字框专有：图上文字
+    var b0 = this.boxes[i];
+    if (b0.type === "text") {
+      var tWrap = document.createElement("div");
+      tWrap.className = "qg-lb-fs-field";
+      var tLbl = document.createElement("span");
+      tLbl.textContent = zhPair("Text", "文字");
+      var tIn = document.createElement("input");
+      tIn.className = "qg-lb-fs-input";
+      tIn.placeholder = zhPair("Words to write, e.g. OPEN 24 HOURS", "要写进图里的字，例如：营业中 24 小时");
+      tIn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      tIn.addEventListener("input", function () {
+        var b = self.boxes[i]; if (!b) return;
+        b.text = tIn.value; self._write(true); self.draw();
+      });
+      tWrap.appendChild(tLbl); tWrap.appendChild(tIn);
+      card.appendChild(tWrap);
+      card._qgText = tIn;
+    }
+
+    // 描述
+    var dWrap = document.createElement("div");
+    dWrap.className = "qg-lb-fs-field";
+    var dLbl = document.createElement("span");
+    dLbl.textContent = zhPair("Description", "描述");
+    var dArea = document.createElement("textarea");
+    dArea.className = "qg-lb-fs-area";
+    dArea.spellcheck = false;
+    dArea.placeholder = zhPair("Describe what is in the box", "描述框里的内容");
+    dArea.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    dArea.addEventListener("input", function () {
+      var b = self.boxes[i]; if (!b) return;
+      b.desc = dArea.value; self._write(true); self.draw();
+    });
+    dWrap.appendChild(dLbl); dWrap.appendChild(dArea);
+    card.appendChild(dWrap);
+    card._qgDesc = dArea;
+
+    // 底部：调色板 + 颜色 + 旋转
+    var foot = document.createElement("div");
+    foot.className = "qg-lb-fs-card-foot";
+    var cLbl = document.createElement("span");
+    cLbl.textContent = zhPair("Palette", "调色板");
+    foot.appendChild(cLbl);
+    var chip = document.createElement("button");
+    chip.className = "qg-lb-fs-color";
+    chip.title = zhPair("Clear color", "清除颜色");
+    chip.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    chip.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var b = self.boxes[i]; if (!b) return;
+      b.palette = []; self._write(); self._refreshControls(); self.draw();
+    });
+    foot.appendChild(chip);
+    var add = document.createElement("button");
+    add.className = "qg-lb-fs-card-add";
+    add.textContent = "+";
+    add.title = zhPair("Pick a color", "选择颜色");
+    add.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    add.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var pop = card._qgPop;
+      if (pop) pop.style.display = pop.style.display === "flex" ? "none" : "flex";
+    });
+    foot.appendChild(add);
+    var rotLbl = document.createElement("span");
+    rotLbl.textContent = zhPair("Rotation", "旋转");
+    rotLbl.style.marginLeft = "auto";
+    foot.appendChild(rotLbl);
+    var angle = document.createElement("input");
+    angle.className = "qg-lb-fs-input";
+    angle.type = "text";
+    angle.style.cssText = "width:44px;padding:2px 5px;text-align:center;";
+    angle.title = zhPair("Rotation angle (-90 to 90, clockwise positive)", "旋转角度（-90 到 90，顺时针为正）");
+    angle.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    angle.addEventListener("change", function () {
+      var b = self.boxes[i]; if (!b) return;
+      var a = clamp(num(angle.value, 0), -90, 90);
+      if (a) b.angle = a; else delete b.angle;
+      self._write(); self.draw();
+    });
+    foot.appendChild(angle);
+    var zero = document.createElement("button");
+    zero.className = "qg-lb-fs-card-add";
+    zero.textContent = "0°";
+    zero.title = zhPair("Make the box level again", "把框摆正（角度归零）");
+    zero.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    zero.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var b = self.boxes[i]; if (!b) return;
+      delete b.angle; self._write(); self._updateFsCards(); self.draw();
+    });
+    foot.appendChild(zero);
+    card.appendChild(foot);
+    card._qgColor = chip;
+    card._qgAngle = angle;
+
+    // 色板浮层
+    var pop = document.createElement("div");
+    pop.className = "qg-lb-fs-pop";
+    PALETTE.forEach(function (color) {
+      var sw = document.createElement("button");
+      sw.className = "qg-lb-fs-color";
+      sw.style.background = color;
+      sw.title = color;
+      sw.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      sw.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var b = self.boxes[i]; if (!b) return;
+        b.palette = [color];
+        pop.style.display = "none";
+        self._write(); self._updateFsCards(); self.draw();
+      });
+      pop.appendChild(sw);
+    });
+    card.appendChild(pop);
+    card._qgPop = pop;
+    return card;
+  };
+
+  // 只更新已有卡片的字段值/高亮，不重建 DOM（避免输入时丢焦点）。
+  Board.prototype._updateFsCards = function () {
+    var list = this.fsCardList;
+    if (!list) return;
+    var self = this;
+    Array.from(list.children || list.childNodes).forEach(function (card) {
+      var i = card._qgIdx, b = self.boxes[i];
+      if (!b) return;
+      card.classList.toggle("sel", i === self.selected);
+      Array.from(card.children || []).forEach(function (c) {
+        if (c.className === "qg-lb-fs-seg") {
+          Array.from(c.children).forEach(function (btn) {
+            btn.classList.toggle("on", btn._qgType === (b.type === "text" ? "text" : "obj"));
+          });
+        }
+      });
+      if (card._qgDesc && document.activeElement !== card._qgDesc) card._qgDesc.value = b.desc || "";
+      if (card._qgText && document.activeElement !== card._qgText) card._qgText.value = b.text || "";
+      if (card._qgAngle && document.activeElement !== card._qgAngle) card._qgAngle.value = String(b.angle || 0);
+      if (card._qgColor) {
+        var own = b.palette && b.palette.length ? b.palette[0] : "";
+        card._qgColor.style.background = own || "transparent";
+        card._qgColor.style.display = own ? "block" : "none";
+      }
+    });
+  };
+
+  Board.prototype.enterFullscreen = function () {
+    if (this._fullscreen || !this.canvasWrap || !this.controls) return;
+    ensureCss();
+    var self = this;
+    // 记住原宿主容器（DOM widget 的父节点），退出时原样放回。
+    this._fsHomeCanvas = this.canvasWrap.parentNode;
+
+    var ov = document.createElement("div");
+    ov.className = "qg-lb-fs";
+    var head = document.createElement("div");
+    head.className = "qg-lb-fs-head";
+    var title = document.createElement("div");
+    title.className = "qg-lb-fs-title";
+    var icon = document.createElement("span");
+    icon.textContent = "▦";
+    icon.style.cssText = "font-size:12px;color:#8ba3a1;";
+    title.appendChild(icon);
+    var titleText = document.createElement("span");
+    titleText.textContent = zhPair("Bounding Boxes", "边界框");
+    title.appendChild(titleText);
+    head.appendChild(title);
+
+    // 顶部工具条：网格 / 撤销 / 重做 / 全部清除 / 关闭（对齐官方边界框全屏对话框）
+    var actions = document.createElement("div");
+    actions.className = "qg-lb-fs-actions";
+    var fsBtn = function (text, titleStr, fn) {
+      var b = document.createElement("button");
+      b.className = "qg-lb-fs-btn";
+      b.textContent = text;
+      b.title = titleStr;
+      if (b.setAttribute) b.setAttribute("aria-label", titleStr);
+      b.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      b.addEventListener("click", function (e) { e.stopPropagation(); fn(); });
+      actions.appendChild(b);
+      return b;
+    };
+    this.fsGridBtn = fsBtn(zhPair("Grid", "网格"), "", function () {
+      self.gridOn = !self.gridOn;
+      self.node.properties = self.node.properties || {};
+      self.node.properties.qg_grid = self.gridOn;
+      self._syncGridBtn();
+      self.draw();
+    });
+    this.fsUndoBtn = fsBtn("↶", zhPair("Undo (Ctrl+Z)", "撤销（Ctrl+Z）"), function () { self._undo(); });
+    this.fsRedoBtn = fsBtn("↷", zhPair("Redo (Ctrl+Y)", "重做（Ctrl+Y）"), function () { self._redo(); });
+    fsBtn("🗑 " + zhPair("Clear all", "全部清除"), zhPair("Remove all boxes", "清空所有框"), function () {
+      self._clearAll();
+    });
+    fsBtn(zhPair("Close", "关闭") + " ✕", zhPair("Close (Esc)", "关闭（Esc）"), function () {
+      self.exitFullscreen();
+    });
+    head.appendChild(actions);
+
+    var body = document.createElement("div");
+    body.className = "qg-lb-fs-body";
+    var side = document.createElement("div");
+    side.className = "qg-lb-fs-side";
+    this.fsGuide = document.createElement("div");
+    this.fsGuide.className = "qg-lb-fs-guide";
+    side.appendChild(this.fsGuide);
+    this.fsCardList = document.createElement("div");
+    this.fsCardList.className = "qg-lb-fs-cards";
+    side.appendChild(this.fsCardList);
+    // 网格大小分段按钮放在右侧栏底部，与设置面板共用 gridSize 状态。
+    var gridRow = document.createElement("div");
+    gridRow.className = "qg-lb-fs-gridrow";
+    var gridLbl = document.createElement("span");
+    gridLbl.textContent = zhPair("Grid size", "网格大小");
+    gridRow.appendChild(gridLbl);
+    var seg = document.createElement("div");
+    seg.style.cssText = "display:flex;flex:none;";
+    this.fsGridButtons = [];
+    GRID_SIZES.forEach(function (size, index) {
+      var label = isAutoGrid(size) ? zhPair("Auto", "自动") : size;
+      var b = styleBtn(document.createElement("button"), label,
+        zhPair("Grid size " + label, "网格大小 " + label), function () {
+          self.gridSize = size;
+          self.node.properties = self.node.properties || {};
+          self.node.properties.qg_grid_size = size;
+          self._syncSettingsPanel();
+          self.draw();
+        });
+      b._qgGrid = size;
+      b.style.cssText = "height:22px;padding:0 7px;font:600 10.5px sans-serif;cursor:pointer;" +
+        "white-space:nowrap;background:#0f1516;color:#8ba3a1;border:1px solid #334143;";
+      b.style.borderRadius = index === 0 ? "4px 0 0 4px"
+        : (index === GRID_SIZES.length - 1 ? "0 4px 4px 0" : "0");
+      if (index > 0) b.style.borderLeft = "none";
+      seg.appendChild(b);
+      self.fsGridButtons.push(b);
+    });
+    gridRow.appendChild(seg);
+    side.appendChild(gridRow);
+
+    ov.appendChild(head);
+    ov.appendChild(body);
+    body.appendChild(this.canvasWrap);
+    body.appendChild(side);
+
+    // 点遮罩空白处关闭（按钮/画板内部不会误触，因为只判断 e.target === ov）
+    ov.addEventListener("pointerdown", function (e) { if (e.target === ov) self.exitFullscreen(); });
+    if (document.body && document.body.appendChild) document.body.appendChild(ov);
+    this._fsOverlay = ov;
+    this._fullscreen = true;
+    this.canvasWrap.classList.add("qg-lb-fs-stage");
+    // 全屏容器用 100% 高度，清掉节点内的间隔补偿，退出时再由 _expandStage 重新累计。
+    this.canvasWrap.style.height = "100%";
+    this._closeSettings();
+    this._closeEditDialog();
+    // 全屏容器不受主画布图缩放影响，标记系数回到 1；重新按视口尺寸适配画板。
+    this.syncGraphZoom();
+    this._onFsEsc = function (e) {
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        self.exitFullscreen();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        if (e.shiftKey) self._redo(); else self._undo();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y")) {
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        self._redo();
+      }
+    };
+    document.addEventListener("keydown", this._onFsEsc, true);
+    this._onFsResize = function () { self.refresh(); };
+    if (window.addEventListener) window.addEventListener("resize", this._onFsResize);
+    this._syncFsBtn();
+    this._syncFsPanel();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(function () { if (self._fullscreen) self.refresh(); });
+    } else {
+      this.refresh();
+    }
+  };
+
+  Board.prototype.exitFullscreen = function () {
+    if (!this._fullscreen) return;
+    this._fullscreen = false;
+    if (this._onFsEsc) {
+      document.removeEventListener("keydown", this._onFsEsc, true);
+      this._onFsEsc = null;
+    }
+    if (this._onFsResize) {
+      if (window.removeEventListener) window.removeEventListener("resize", this._onFsResize);
+      this._onFsResize = null;
+    }
+    if (this.canvasWrap) this.canvasWrap.classList.remove("qg-lb-fs-stage");
+    if (this.canvasWrap && this._fsHomeCanvas && this._fsHomeCanvas.appendChild) {
+      this._fsHomeCanvas.appendChild(this.canvasWrap);
+    }
+    if (this.canvasWrap) this.canvasWrap.style.height = "100%";
+    this._stageGapComp = 0;
+    this._fsHomeCanvas = null;
+    this.fsGridBtn = null;
+    this.fsUndoBtn = null;
+    this.fsRedoBtn = null;
+    this.fsGridButtons = [];
+    this.fsGuide = null;
+    this.fsCardList = null;
+    this._fsCardSig = null;
+    if (this._fsOverlay) {
+      if (document.body && document.body.removeChild) document.body.removeChild(this._fsOverlay);
+      this._fsOverlay = null;
+    }
+    // 回到节点内后重新按主画布图缩放设置标记系数。
+    this.syncGraphZoom();
+    if (this.node.setDirtyCanvas) this.node.setDirtyCanvas(true, true);
+    this._syncFsBtn();
+    this._refreshControls();
+    if (typeof requestAnimationFrame === "function") {
+      var self = this;
+      requestAnimationFrame(function () { if (!self._fullscreen) self.refresh(); });
+    } else {
+      this.refresh();
+    }
   };
 
   Board.prototype._refreshControls = function () {
@@ -1106,18 +1836,8 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
       this._closeEditDialog();
     }
     // 无框时整个编辑卡片没有可编辑对象，整块收起；画出第一个框后重新出现。
-    // 收起前先实测一次卡片高度，供 _controlsHeight 在隐藏状态下扣减。
     if (this.editor) {
-      var hasBox = this.boxes.length > 0;
-      var showing = this.editor.style.display !== "none";
-      if (hasBox !== showing) {
-        if (!hasBox && showing) {
-          var eh = this.editor.offsetHeight;
-          if (eh > 0) this._editorMeasured = eh;
-        }
-        this.editor.style.display = hasBox ? "flex" : "none";
-        if (typeof this._fitNodeHeight === "function") this._fitNodeHeight();
-      }
+      this.editor.style.display = this.boxes.length ? "flex" : "none";
     }
     var b = this.boxes[this.selected];
     var hasSel = !!b;
@@ -1153,11 +1873,18 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     this.editorLabel.textContent = hasSel
       ? zhPair("Box " + (this.selected + 1) + " is", "框 " + (this.selected + 1) + " 是")
       : zhPair("Select a box to edit", "选中一个框后编辑");
-    this.status.textContent = hasSel
+    // title 保留完整操作说明；可见文案压缩到单行，避免状态栏折行改变底部留白
+    this.status.title = hasSel
       ? zhPair("Drag inside to move · drag edges/corners to resize · drag the top dot to rotate · Shift snaps to 5° · double-click to edit · Delete removes",
         "拖内部移动 · 拖边/角缩放 · 拖顶部圆点旋转 · Shift 每次 5° · 双击框编辑内容 · Delete 删除")
       : zhPair("Drag on empty space to draw an object box; right-drag to draw a text box; double-click a box to edit it",
         "空白处拖拽画物体框；右键拖拽画文字框；画好后双击框编辑内容");
+    this.status.textContent = hasSel
+      ? zhPair("Drag move · edge resize · top dot rotate · Shift 5° · dbl-click edit · Del",
+        "拖内移动 · 边角缩放 · 顶圆点旋转 · Shift 5° · 双击编辑 · Del 删除")
+      : zhPair("Drag to draw object · right-drag text · dbl-click edit",
+        "空白处拖画物体框 · 右键拖画文字框 · 双击框编辑");
+    this._syncFsPanel();
   };
 
   Board.prototype._copySelected = function () {
@@ -1228,31 +1955,6 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     return desc;
   };
 
-  // 按可用宽度折行（支持中文逐字与英文按空格断词，保留显式换行）。
-  Board.prototype._wrapText = function (ctx, text, maxWidth) {
-    var lines = [];
-    String(text).split("\n").forEach(function (para) {
-      var line = "", space = "";
-      for (var i = 0; i < para.length; i++) {
-        var ch = para.charAt(i);
-        if (ch === " ") {
-          // 空格先暂存，只有后续字符放得下才写入，避免行首空格
-          if (line && ctx.measureText(line + " ").width <= maxWidth) space = " ";
-          continue;
-        }
-        var next = line + space + ch;
-        if (line && ctx.measureText(next).width > maxWidth) {
-          lines.push(line);
-          line = ch; space = "";
-        } else {
-          line = next; space = "";
-        }
-      }
-      lines.push(line);
-    });
-    return lines;
-  };
-
   // canvas 点 -> 框局部坐标（未旋转，框中心为原点）
   Board.prototype._localPoint = function (p, g) {
     var dx = p.x - g.cx, dy = p.y - g.cy;
@@ -1281,15 +1983,21 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   };
 
   Board.prototype._hit = function (p) {
-    // 命中区按屏幕像素恒定：画板滚轮缩放只改内容坐标，不改画布本身的像素比例，
-    // 所以这里不能用 1/viewZoom 去缩小命中半径（那会让放大后点不中手柄）。
-    var u = 1;
+    // 命中区按屏幕像素恒定：u = 1/图缩放，与 draw 使用同一个系数；
+    // 画板随节点缩放只改内容比例，不额外计入命中半径。
+    var u = this._u();
     var H = HANDLE * u, G = KNOB_GAP * u, DEL2 = 64 * u * u;
+    var rd = this._contentRect();
     for (var i = this.boxes.length - 1; i >= 0; i--) {
       var b = this.boxes[i];
       var g = this._boxGeom(b);
       var lp = this._localPoint(p, g);
-      if (Math.abs(lp.x) <= H && lp.y <= -g.hh - G + H && lp.y >= -g.hh - G - H) {
+      // 旋钮位置与 _paintDomBoxes 的 CSS 类保持一致：默认在框顶上方，
+      // 靠近画布顶部时移到框下方（knob-below），靠底时移到框内（knob-in）。
+      var boxTop = b.y * rd.h, boxH = b.h * rd.h;
+      var knobY = boxTop < 18 * u ? g.hh + G
+        : (boxTop + boxH < 40 * u ? -g.hh + G : -g.hh - G);
+      if (Math.abs(lp.x) <= H && Math.abs(lp.y - knobY) <= H) {
         return { idx: i, part: "knob" };
       }
       // 垃圾桶删除按钮：框内右下角，仅鼠标悬停在该框上时可见、可点。
@@ -1371,7 +2079,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
         var cosR = Math.cos(g2.a), sinR = Math.sin(g2.a);
         var px = g2.cx + clx * cosR - cly * sinR;
         var py = g2.cy + clx * sinR + cly * cosR;
-        // 画板坐标 -> 逻辑画布坐标要先减去内容矩形的居中偏移（画板固定后可能有留边）。
+        // 画板坐标 -> 逻辑画布坐标（画板本身即内容矩形，无额外留边）。
         var r2 = self._contentRect();
         b2.w = clamp(newHW * 2 / (d.w * vs), 0.01, 1);
         b2.h = clamp(newHH * 2 / (d.h * vs), 0.01, 1);
@@ -1463,33 +2171,30 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
       self.draw();
     };
     this.canvas.addEventListener("pointerdown", this._downHandler);
-    // 滚轮缩放视图：只在画板上生效，阻止冒泡避免连带缩放整个 ComfyUI 画布。
-    // rAF 节流：同一帧内连续滚动只累积到 _zoomPending，排程一次 setViewZoom，
-    // 避免每格都 refresh() 重建背景多级降采样缓存（快速连滚时的主要开销）。
-    var applyWheelZoom = function (e) {
+    // 不提供画板视图缩放：滚轮交还 ComfyUI 主画布，画板跟随节点尺寸等比适配。
+    // 经典画布模式下 DOM widget 的 wheel 目标不是 lgraphcanvas，LiteGraph 收不到，
+    // 因此把画板区滚轮原样转发给主画布；Vue 节点模式由 ComfyUI 自身转发，避免重复缩放。
+    this.canvasWrap.addEventListener("wheel", function (e) {
+      if (self._fullscreen || e.defaultPrevented) return;
+      var t = e.target;
+      if (t && t.closest && t.closest("input,textarea,select,[contenteditable]")) return;
+      var settings = window.app && window.app.ui && window.app.ui.settings;
+      if (settings && typeof settings.getSettingValue === "function" &&
+          settings.getSettingValue("Comfy.VueNodes.Enabled") === true) return;
+      var graphCanvas = window.app && window.app.canvas && window.app.canvas.canvas;
+      if (!graphCanvas || typeof graphCanvas.dispatchEvent !== "function") {
+        graphCanvas = document.querySelector("canvas.lgraphcanvas");
+      }
+      if (!graphCanvas) return;
       e.preventDefault();
       e.stopPropagation();
-      if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
-      var factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-      // 基准取当前已应用值；若上一格尚未 flush 则在其上继续累积，保持连滚方向一致。
-      var base = (self._zoomPending != null) ? self._zoomPending : (self.viewZoom || 1);
-      self._zoomPending = clamp(base * factor, 0.5, 4);
-      if (self._zoomRafId != null) return;  // 本帧已排程，等 rAF 统一应用
-      self._zoomRafId = (typeof requestAnimationFrame === "function")
-        ? requestAnimationFrame(function () { self._applyPendingZoom(); })
-        : null;
-      if (self._zoomRafId == null) self._applyPendingZoom();  // 无 rAF 环境降级：立即应用
-    };
-    // Nodes 2.0（Vue）会把画板上的滚轮改道给图画布，画布自身的冒泡监听收不到；
-    // 所以再挂一个 window 捕获阶段的监听，只在事件目标确实是本画板时接管。
-    this._onWheel = function (e) {
-      if (e.target !== self.canvas &&
-          !(self.canvas && self.canvas.contains && self.canvas.contains(e.target))) return;
-      applyWheelZoom(e);
-    };
-    window.addEventListener("wheel", this._onWheel, { capture: true, passive: false });
-    // 画布自身也保留监听：真实页面里上面已截断不会重复触发，测试/无 window 环境走这条。
-    this.canvas.addEventListener("wheel", function (e) { applyWheelZoom(e); }, { passive: false });
+      graphCanvas.dispatchEvent(new WheelEvent("wheel", {
+        clientX: e.clientX, clientY: e.clientY,
+        deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode,
+        ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
+        bubbles: false, cancelable: true
+      }));
+    });
     this.canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); e.stopPropagation(); });
     // 悬停跟踪：垃圾桶删除按钮只对鼠标所在框显示。仅在 hover 框变化时重绘，
     // 避免每次 mousemove 都全量重画。
@@ -1546,12 +2251,53 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   // 整体 CSS 缩放，位图若只按 devicePixelRatio 建，图放大后会被浏览器拉糊。
   // 向下缩放不需要更高分辨率，故至少取 1。
   Board.prototype._graphScale = function () {
+    // 全屏层在视口顶层，不受主画布图缩放影响。
+    if (this._fullscreen) return 1;
     try {
       var ds = this.app && this.app.canvas && this.app.canvas.ds;
       var s = ds && typeof ds.scale === "number" ? ds.scale : 1;
       if (!isFinite(s) || s <= 0) return 1;
       return Math.max(1, Math.min(4, s));
     } catch (e) { return 1; }
+  };
+
+  // 实测节点在屏幕上的图缩放（经典 DOM widget 与 Nodes 2.0 图层都靠 CSS transform）。
+  // 与 参考插件的 syncZoom 一致：优先量 DOM 的 getBoundingClientRect / offsetWidth，
+  // 首帧未布局或 mock 环境回落到 ds.scale。
+  Board.prototype._graphZoom = function () {
+    if (this._fullscreen) return 1;
+    var wrap = this.canvasWrap;
+    var z = NaN;
+    if (wrap && typeof wrap.getBoundingClientRect === "function" && wrap.offsetWidth) {
+      var r = wrap.getBoundingClientRect();
+      if (r && r.width > 0) z = r.width / wrap.offsetWidth;
+    }
+    if (!isFinite(z) || z <= 0) {
+      try {
+        var ds = this.app && this.app.canvas && this.app.canvas.ds;
+        var s = ds && typeof ds.scale === "number" ? ds.scale : 1;
+        if (isFinite(s) && s > 0) z = s;
+      } catch (e) { /* 回落默认 1 */ }
+    }
+    return (isFinite(z) && z > 0) ? clamp(z, 0.1, 10) : 1;
+  };
+
+  // 屏幕像素 -> 画布逻辑像素的标记系数（对齐 参考插件的 --lb-u = 1/zoom）：
+  // 框线、标签、手柄、旋钮在任何图缩放下都保持同一屏幕尺寸。
+  Board.prototype._u = function () {
+    return 1 / (this.graphZoom || 1);
+  };
+
+  // 图缩放变化时更新系数并重绘；无变化返回 false，避免每帧全量重画。
+  Board.prototype.syncGraphZoom = function () {
+    var z = this._graphZoom();
+    if (Math.abs(z - (this.graphZoom || 1)) < ZOOM_EPS) return false;
+    this.graphZoom = z;
+    if (this.canvasWrap && this.canvasWrap.style && this.canvasWrap.style.setProperty) {
+      this.canvasWrap.style.setProperty("--qg-u", String(1 / z));
+    }
+    this.draw();
+    return true;
   };
 
   // 渲染缩放 = 设备像素比 × 图缩放（长边物理缓冲封顶 4096，避免大节点 +
@@ -1564,7 +2310,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   };
 
   // 图缩放变化时同步位图分辨率：平移不触发；缓冲像素尺寸没变也不重建，
-  // 避免连续滚轮缩放主画布时每帧重建背景降采样缓存。
+  // 避免连续缩放主画布时每帧重建背景降采样缓存。
   Board.prototype._syncGraphScale = function () {
     if (!this.canvas) return;
     var gs = this._graphScale();
@@ -1580,7 +2326,31 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   };
 
   // 画板视口尺寸恒定：由画布宽/高控件的比例与节点宽度决定，与图片尺寸、缩放无关。
+  // LiteGraph 在画板 DOM widget 与底部控件 DOM widget 之间保留约 18px 间隔；
+  // 用高度补偿把这段空隙让给画板，使画布向下扩展、两行保持贴底，节点总高不变。
+  Board.prototype._expandStage = function () {
+    // 全屏时画板挂在全屏容器内，不参与节点内 DOM widget 间隔补偿。
+    if (this._fullscreen) return;
+    var wrap = this.canvasWrap, ctl = this.controls;
+    if (!wrap || !ctl || typeof wrap.getBoundingClientRect !== "function") return;
+    var wr = wrap.getBoundingClientRect(), cr = ctl.getBoundingClientRect();
+    if (!wr.height || !cr.top) return;
+    // rect 是屏幕像素，写入 height 的是 CSS 像素：按主画布图缩放换算，避免缩放时补偿偏差。
+    var gap = Math.round((cr.top - wr.bottom) / (this._graphZoom() || 1));
+    var comp = this._stageGapComp || 0;
+    if (gap > 0 && gap < 40 && comp + gap <= 60) {
+      comp += gap;
+      this._stageGapComp = comp;
+      wrap.style.height = "calc(100% + " + comp + "px)";
+    } else if (gap < -2 && comp > 0) {
+      comp = Math.max(0, comp + gap);
+      this._stageGapComp = comp;
+      wrap.style.height = comp > 0 ? "calc(100% + " + comp + "px)" : "100%";
+    }
+  };
+
   Board.prototype.refresh = function () {
+    this._expandStage();
     var d = this._dims();
     var f = this._frame();
     this._sizeKey = d.w + "x" + d.h + "x" + Math.round(f.w) + "x" + Math.round(f.h);
@@ -1588,7 +2358,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     // 否则 Windows 125%/150% 显示缩放下 canvas 被浏览器拉伸，文字和线条发虚。
     var dpr = Math.max(1, Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1));
     this._dpr = dpr;
-    // 滚轮缩放只放大画板内的图片/框（见 draw 与 _vs），画板本身的视口不变。
+    // 画板尺寸由逻辑画布比例决定（铺满节点宽度、高度自适应），无视图缩放。
     var lw = Math.max(1, Math.round(f.w));
     var lh = Math.max(1, Math.round(f.h));
     // 画布位图额外跟随主画布图缩放：被整体 CSS 放大时像素仍够，界面不糊。
@@ -1599,49 +2369,15 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     this.canvas.height = Math.max(1, Math.round(lh * rs));
     this.canvas.style.width = lw + "px";
     this.canvas.style.height = lh + "px";
-    var zoomTxt = Math.abs((this.viewZoom || 1) - 1) > 0.009
-      ? " · " + Math.round((this.viewZoom || 1) * 100) + "%" : "";
+    if (this.frame) {
+      this.frame.style.width = lw + "px";
+      this.frame.style.height = lh + "px";
+    }
     this.sizeEl.textContent = d.w + " × " + d.h
-      + (this.bgImage ? zhPair(" · Background", " · 背景图") : zhPair(" · Empty canvas", " · 空白画布"))
-      + zoomTxt;
+      + (this.bgImage ? zhPair(" · Background", " · 背景图") : zhPair(" · Empty canvas", " · 空白画布"));
+    this._syncSizeBar();
     if (this.node.setDirtyCanvas) this.node.setDirtyCanvas(true, true);
     this.draw();
-  };
-
-  // rAF 回调：把同一帧内累积的滚轮缩放一次性应用，随后清空待办状态。
-  Board.prototype._applyPendingZoom = function () {
-    this._zoomRafId = null;
-    var z = this._zoomPending;
-    this._zoomPending = null;
-    if (z == null) return;
-    this.setViewZoom(z);
-  };
-
-  // 滚轮缩放画板内容：0.5~4 倍，持久化。只放大画板内的图像与框，
-  // 节点尺寸恒定——不撑宽节点、不冻结基准，缩放仅影响绘制（见 draw 的 vz）。
-  Board.prototype.setViewZoom = function (z) {
-    // 直接调用（按钮复位/测试/工作流恢复）作废尚未 flush 的滚轮排程，
-    // 否则下一帧的待应用值会覆盖本次设定，残留句柄也会让后续滚轮误判为已排程。
-    this._zoomPending = null;
-    if (this._zoomRafId != null && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(this._zoomRafId);
-    }
-    this._zoomRafId = null;
-    var nz = clamp(Math.round(z * 100) / 100, 0.5, 4);
-    if (Math.abs(nz - (this.viewZoom || 1)) < 0.009) return;
-    this.viewZoom = nz;
-    this.node.properties = this.node.properties || {};
-    this.node.properties.qg_zoom = nz;
-    this.refresh();
-    this._syncZoomUi();
-  };
-
-  Board.prototype._syncZoomUi = function () {
-    if (!this.zoomBtn) return;
-    var z = this.viewZoom || 1;
-    this.zoomBtn.textContent = Math.round(z * 100) + "%";
-    this.zoomBtn.style.color = Math.abs(z - 1) > 0.009 ? "#22c1b0" : "#a8bdbb";
-    this.zoomBtn.style.borderColor = Math.abs(z - 1) > 0.009 ? "#22c1b0" : "#334143";
   };
 
   Board.prototype._viewUrl = function (file) {
@@ -1719,7 +2455,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     var sig = file ? (file.type + "|" + file.subfolder + "|" + file.filename) : "";
     if (sig === this._liveSig) return;
     this._liveSig = sig;
-    this._liveHasFile = !!file;
+    this._syncDimWidgets();
     if (!file) {
       // 上游图片被移除：清掉实时图，回落到 note 或空白画布
       if (this.liveBg) {
@@ -1730,11 +2466,9 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
         this.refresh();
         this._syncNote();
       }
-      this._syncWidgetVisibility();
+      this._syncDimWidgets();
       return;
     }
-    // 连线即有图源：画布尺寸将跟图片走，宽高控件随之隐藏（不等图片加载完成）。
-    this._syncWidgetVisibility();
     var url = this._viewUrl(file);
     this.liveBg = true;
     if (url === this.bgUrl && this.bgImage) return;
@@ -1762,8 +2496,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     } catch (e) { note = null; }
     if (!note) return;
     this.lastNote = note;
-    // 执行回执带了 picture 尺寸也算有图源（断线但已执行过的工作流）。
-    this._syncWidgetVisibility();
+    this._syncDimWidgets();
     // 实时连线图片优先，note 里的背景（同一张图的后端副本）不覆盖它。
     if (this.liveBg && this.bgImage) return;
     var url = note.background ? this._viewUrl(note.background) : "";
@@ -1791,7 +2524,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     cv.width = W;
     cv.height = H;
     var c = cv.getContext("2d");
-    c.fillStyle = "rgba(205,225,225,.32)";
+    c.fillStyle = "rgba(205,225,225,.5)";
     var i0 = Math.max(0, Math.ceil(-ox / sx));
     var i1 = Math.floor((cw - ox) / sx);
     var j0 = Math.max(0, Math.ceil(-oy / sy));
@@ -1800,7 +2533,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
       var x = ox + i * sx;
       for (var j = j0; j <= j1; j++) {
         var y = oy + j * sy;
-        if (x >= 0 && x <= W && y >= 0 && y <= H) c.fillRect(x, y, 1.4, 1.4);
+        if (x >= 0 && x <= W && y >= 0 && y <= H) c.fillRect(x, y, 1.6, 1.6);
       }
     }
     this._gridCache = { key: key, cv: cv };
@@ -1835,6 +2568,82 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     return el;
   };
 
+  // DOM 自绘框：每个框是独立 div，边框/标签/说明/手柄/旋钮/垃圾桶/色板全由 CSS
+  // 绘制，--qg-u（1/主画布图缩放）让标记在任意图缩放下保持屏幕像素恒定。
+  Board.prototype._paintDomBoxes = function () {
+    var layer = this.boxLayer;
+    if (!layer) return;
+    while (layer.firstChild) layer.removeChild(layer.firstChild);
+    if (this.frame) this.frame.classList.toggle("pic", !!this.bgImage);
+    var self = this;
+    var u = this._u();
+    var rd = this._contentRect();
+    this.boxes.forEach(function (b, i) {
+      var el = document.createElement("div");
+      var cls = "qg-lb-box";
+      if (i === self.selected) cls += " sel";
+      if (i === self._hoverIdx) cls += " hover";
+      el.className = cls;
+      if (el.dataset) el.dataset.i = String(i);
+      var own = b.palette && b.palette.length ? b.palette[0] : "";
+      var color = /^#[0-9a-fA-F]{6}$/.test(own) ? own : PALETTE[i % PALETTE.length];
+      el.style.setProperty("--c", color);
+      el.style.left = (b.x * 100) + "%";
+      el.style.top = (b.y * 100) + "%";
+      el.style.width = (b.w * 100) + "%";
+      el.style.height = (b.h * 100) + "%";
+      var angle = b.angle || 0;
+      if (angle) el.style.transform = "rotate(" + angle + "deg)";
+
+      var kind = b.type === "text" ? zhPair("Text", "文字") : zhPair("Object", "对象");
+      var label = (i + 1) + " " + kind + (angle ? " " + Math.round(angle) + "°" : "");
+      var rect = { x: b.x * rd.w, y: b.y * rd.h, w: b.w * rd.w, h: b.h * rd.h };
+      var tagW = Math.ceil(String(label).length * 6.5) + 10;
+      if (rect.y < 13 * u) el.classList.add("tag-in");
+      if (rect.x + tagW > rd.w) el.classList.add("tag-r");
+      if (rect.w < 26 * u) el.classList.add("no-lr");
+      if (rect.h < 26 * u) el.classList.add("no-tb");
+      if (rect.y < 18 * u) el.classList.add("knob-below");
+      else if (rect.y + rect.h < 40 * u) el.classList.add("knob-in");
+
+      if (b.palette && b.palette.length) {
+        var strip = document.createElement("div");
+        strip.className = "qg-lb-strip";
+        b.palette.forEach(function (c) {
+          var part = document.createElement("i");
+          part.style.background = c;
+          strip.appendChild(part);
+        });
+        el.appendChild(strip);
+      }
+      var tag = document.createElement("div");
+      tag.className = "qg-lb-tag";
+      tag.textContent = label;
+      el.appendChild(tag);
+      var words = document.createElement("div");
+      words.className = "qg-lb-words";
+      words.textContent = self._boxContent(b) || "";
+      el.appendChild(words);
+      ["nw", "n", "ne", "e", "se", "s", "sw", "w"].forEach(function (h) {
+        var grip = document.createElement("div");
+        grip.className = "qg-lb-handle";
+        if (grip.dataset) grip.dataset.h = h;
+        el.appendChild(grip);
+      });
+      var stem = document.createElement("div");
+      stem.className = "qg-lb-stem";
+      var knob = document.createElement("div");
+      knob.className = "qg-lb-knob";
+      el.appendChild(stem);
+      el.appendChild(knob);
+      var del = document.createElement("div");
+      del.className = "qg-lb-del";
+      del.innerHTML = TRASH_SVG;
+      el.appendChild(del);
+      layer.appendChild(el);
+    });
+  };
+
   Board.prototype.draw = function () {
     var ctx = this.ctx;
     var rs = this._rs || this._dpr || 1;
@@ -1844,27 +2653,32 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     ctx.setTransform(rs, 0, 0, rs, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
-    // 画板视口 (W×H) 固定；逻辑画布（图片尺寸或画布宽高）按长边缩放到画板内并居中，
-    // 滚轮缩放围绕画板中心放大/缩小内容。背景、网格、框全部走同一个 _contentRect()，
-    // 留边区域保持画板底色。只缩放内容，不改变 canvas 尺寸与节点尺寸。
+    // 画板尺寸已按逻辑画布比例适配节点剩余空间（随节点缩放等比变化）；
+    // 背景、网格、框全部走同一个 _contentRect()，铺满整块画板。
     var rect = this._contentRect();
-    ctx.fillStyle = "#1a1f20";
+    // 画布本体铺 #161c1d（比外层 stage 的 #0b0f10 亮一档，边界清晰可见）；
+    // 有背景图时再以 55% 不透明度叠图，等效于给图片蒙一层暗色，让框线与说明文字更清晰。
+    ctx.fillStyle = "#161c1d";
     ctx.fillRect(0, 0, W, H);
     if (this.bgImage) {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
+      ctx.globalAlpha = 0.55;
       // 背景层按放大后的物理分辨率缓存，再经变换缩到内容矩形，净效果 1:1 像素，最锐利
       var bw = rect.w, bh = rect.h;
       try {
         ctx.drawImage(this._bgLayer(this.bgImage, Math.max(1, Math.round(bw * rs)), Math.max(1, Math.round(bh * rs))), rect.x, rect.y, bw, bh);
       }
       catch (e) { try { ctx.drawImage(this.bgImage, rect.x, rect.y, bw, bh); } catch (e2) { /* ignore */ } }
+      ctx.globalAlpha = 1;
     }
 
     if (this.gridOn) {
       var g = this._gridStep();
       var gx = g.x * rect.s, gy = g.y * rect.s;
-      if (gx >= 4 && gy >= 4) {
+      // 对齐参考插件 paintGrid：网格点屏幕间距不足 5px 时隐藏，避免缩小时糊成灰底。
+      var gz = this.graphZoom || 1;
+      if (gx * gz >= 5 && gy * gz >= 5) {
         var vx0 = Math.max(0, rect.x), vy0 = Math.max(0, rect.y);
         var vx1 = Math.min(W, rect.x + rect.w), vy1 = Math.min(H, rect.y + rect.h);
         if (vx1 > vx0 && vy1 > vy0) {
@@ -1880,99 +2694,10 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
       }
     }
 
+    // 框、编号标签、说明文字、手柄、旋转圆点由 DOM 自绘（与参考布局框一致）。
+    this._paintDomBoxes();
     var self = this;
-    // 标签/手柄/垃圾桶是画布像素单位、不随滚轮缩放变化：滚轮只把图像与框的坐标
-    // 放大，画布本身不被 CSS 拉伸，所以固定尺寸即可保证屏幕上看起来始终一样大。
-    var u = 1;
-    this.boxes.forEach(function (b, i) {
-      var geom = self._boxGeom(b);
-      var own = b.palette && b.palette.length ? b.palette[0] : "";
-      var color = /^#[0-9a-fA-F]{6}$/.test(own) ? own : PALETTE[i % PALETTE.length];
-      ctx.save();
-      ctx.translate(geom.cx, geom.cy);
-      ctx.rotate(geom.a);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = (i === self.selected ? 2.5 : 1.5) * u;
-      ctx.strokeRect(-geom.hw, -geom.hh, geom.hw * 2, geom.hh * 2);
-      if (i === self.selected) {
-        ctx.globalAlpha = 0.16; ctx.fillStyle = color;
-        ctx.fillRect(-geom.hw, -geom.hh, geom.hw * 2, geom.hh * 2);
-        ctx.globalAlpha = 1;
-        var hs = [[-geom.hw, -geom.hh], [0, -geom.hh], [geom.hw, -geom.hh],
-                  [geom.hw, 0], [geom.hw, geom.hh], [0, geom.hh],
-                  [-geom.hw, geom.hh], [-geom.hw, 0]];
-        ctx.fillStyle = "#f4f8f8";
-        hs.forEach(function (h) { ctx.fillRect(h[0] - 2.5 * u, h[1] - 2.5 * u, 5 * u, 5 * u); });
-        ctx.strokeStyle = "rgba(244,248,248,.7)"; ctx.lineWidth = u;
-        ctx.beginPath(); ctx.moveTo(0, -geom.hh); ctx.lineTo(0, -geom.hh - KNOB_GAP * u); ctx.stroke();
-        ctx.beginPath(); ctx.arc(0, -geom.hh - KNOB_GAP * u, (HANDLE - 1) * u, 0, Math.PI * 2);
-        ctx.fillStyle = "#5fc9c0"; ctx.fill();
-      }
-      var label = (i + 1) + " " + (b.type === "text" ? zhPair("Text", "文字") : zhPair("Object", "物体"))
-        + (b.angle ? " " + Math.round(b.angle) + "°" : "");
-      // 垃圾桶删除按钮：框内右下角，随框旋转；仅鼠标悬停在该框上时显示
-      if (i === self._hoverIdx) {
-        var spot = self._delSpot(geom, u);
-        ctx.beginPath(); ctx.arc(spot.x, spot.y, 7 * u, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(26,31,32,.92)"; ctx.fill();
-        ctx.strokeStyle = "#ff9d94"; ctx.lineWidth = 1.2 * u;
-        ctx.lineCap = "round"; ctx.lineJoin = "round";
-        // 桶盖（横线）+ 提手（小 ∩）+ 梯形桶身 + 两条竖纹
-        ctx.beginPath();
-        ctx.moveTo(spot.x - 3.2 * u, spot.y - 2.2 * u);
-        ctx.lineTo(spot.x + 3.2 * u, spot.y - 2.2 * u);
-        ctx.moveTo(spot.x - 1.2 * u, spot.y - 2.2 * u);
-        ctx.lineTo(spot.x - 1.2 * u, spot.y - 3.6 * u);
-        ctx.lineTo(spot.x + 1.2 * u, spot.y - 3.6 * u);
-        ctx.lineTo(spot.x + 1.2 * u, spot.y - 2.2 * u);
-        ctx.moveTo(spot.x - 2.6 * u, spot.y - 1.3 * u);
-        ctx.lineTo(spot.x - 1.9 * u, spot.y + 3 * u);
-        ctx.lineTo(spot.x + 1.9 * u, spot.y + 3 * u);
-        ctx.lineTo(spot.x + 2.6 * u, spot.y - 1.3 * u);
-        ctx.moveTo(spot.x - 0.9 * u, spot.y - 0.4 * u);
-        ctx.lineTo(spot.x - 0.5 * u, spot.y + 2.1 * u);
-        ctx.moveTo(spot.x + 0.9 * u, spot.y - 0.4 * u);
-        ctx.lineTo(spot.x + 0.5 * u, spot.y + 2.1 * u);
-        ctx.stroke();
-      }
-      ctx.font = "600 " + (11 * u) + "px sans-serif";
-      var tw = ctx.measureText(label).width;
-      var labelY = -geom.hh;
-      ctx.fillStyle = color;
-      ctx.fillRect(-geom.hw, labelY - 13 * u, tw + 8 * u, 13 * u);
-      ctx.fillStyle = "#04201d";
-      ctx.fillText(label, -geom.hw + 4 * u, labelY - 3 * u);
-
-      // 框内显示输入内容：文字框的「图上文字」/物体框的「说明」，
-      // 自动折行、白色描边保证在背景图上可读；超出框高的行用省略号收尾。
-      var content = self._boxContent(b);
-      if (content && geom.hw > 6 * u && geom.hh > 6 * u) {
-        var fs = 11 * u, lh = 13 * u;
-        var roomW = Math.max(8 * u, geom.hw * 2 - 8 * u);
-        var maxLines = Math.max(1, Math.floor((geom.hh * 2 - 6 * u) / lh));
-        var lines = self._wrapText(ctx, content, roomW);
-        if (lines.length > maxLines) {
-          lines = lines.slice(0, maxLines);
-          var last = lines[maxLines - 1];
-          while (last.length > 1 && ctx.measureText(last + "…").width > roomW) {
-            last = last.slice(0, -1);
-          }
-          lines[maxLines - 1] = last + "…";
-        }
-        ctx.font = "500 " + fs + "px sans-serif";
-        ctx.textBaseline = "top";
-        ctx.lineWidth = 2.5 * u;
-        ctx.strokeStyle = "rgba(0,0,0,.85)";
-        ctx.fillStyle = "#f4f8f8";
-        var ty = -geom.hh + 3 * u;
-        for (var li = 0; li < lines.length; li++) {
-          ctx.strokeText(lines[li], -geom.hw + 4 * u, ty + li * lh);
-          ctx.fillText(lines[li], -geom.hw + 4 * u, ty + li * lh);
-        }
-        ctx.textBaseline = "alphabetic";
-      }
-      ctx.restore();
-    });
+    var u = this._u();
 
     // 正在拖拽中的临时框：按下即出现起点，拖动时实时跟随，松开才落入 boxes。
     // 之前只画 this.boxes，导致拖拽过程完全没有反馈、只有 pointerup 后才看见框。
@@ -2010,14 +2735,13 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
   };
 
   Board.prototype.destroy = function () {
-    // 取消尚未 flush 的滚轮缩放排程，避免节点移除后回调仍触发重绘
-    this._zoomPending = null;
-    if (this._zoomRafId != null && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(this._zoomRafId);
+    this.exitFullscreen();
+    var li = liveBoards.indexOf(this);
+    if (li >= 0) liveBoards.splice(li, 1);
+    if (this._resizeObserver && typeof this._resizeObserver.disconnect === "function") {
+      this._resizeObserver.disconnect();
     }
-    this._zoomRafId = null;
     if (this._onKey) window.removeEventListener("keydown", this._onKey, true);
-    if (this._onWheel) window.removeEventListener("wheel", this._onWheel, true);
     this._closeSettings();
     if (this.settingsPanel && document.body && document.body.removeChild) {
       document.body.removeChild(this.settingsPanel);
@@ -2031,6 +2755,7 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
     if (this._stopDragListeners) this._stopDragListeners();
     this.drag = null;
     if (this._downHandler) this.canvas.removeEventListener("pointerdown", this._downHandler);
+    if (this.sizeBarWidget && this.sizeBarWidget.remove) this.sizeBarWidget.remove();
     if (this.canvasWidget && this.canvasWidget.remove) this.canvasWidget.remove();
     if (this.controlsWidget && this.controlsWidget.remove) this.controlsWidget.remove();
   };
@@ -2042,13 +2767,18 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
       async beforeRegisterNodeDef(nodeType, nodeData) {
         if (!nodeData || nodeData.name !== NODE_NAME) return;
         chainCallback(nodeType.prototype, "onNodeCreated", function () {
-          // 默认节点约 250px 太窄；撑到能容纳画板的宽度，且和下方控件区对齐。
+          // 新建节点默认尺寸对齐「加载图像」（430×645）；之后可自由拖拽改变大小，
+          // 画板在节点剩余空间内跟随缩放。
           try {
             var w = (this.size && this.size[0]) || 0;
-            if (w < NODE_MIN_W && this.setSize) this.setSize([NODE_MIN_W, this.size[1]]);
+            var h = (this.size && this.size[1]) || 0;
+            var nw = Math.max(w, NODE_MIN_W);
+            var nh = Math.max(h, SIZE_ENTRY.h || 645);
+            if ((nw !== w || nh !== h) && this.setSize) this.setSize([nw, nh]);
           } catch (e) { /* 某些前端版本无 setSize，忽略 */ }
           if (this._qgBoard) this._qgBoard.destroy();
           this._qgBoard = new Board(this, app);
+          this._qgBoard._liftDimSlots();
           // 接线即显示：创建后立刻按已有连线加载上游图片
           var self = this;
           setTimeout(function () {
@@ -2058,39 +2788,43 @@ import { zhPair } from "../shared/zh.mjs?v=202612221745";
         chainCallback(nodeType.prototype, "onConnectionsChange", function () {
           var board = this._qgBoard;
           if (!board) return;
-          // 连线建立/断开后同步实时图片；延后一帧以拿到最新的 link 状态
-          setTimeout(function () { if (board) board._syncLiveBg(); }, 0);
+          // 连线建立/断开后同步实时图片与宽高接线；延后一帧以拿到最新的 link 状态
+          setTimeout(function () {
+            if (board) { board._liftDimSlots(); board._syncLiveBg(); board._syncDimLinks(); }
+          }, 0);
         });
         chainCallback(nodeType.prototype, "onConfigure", function () {
           localizeNames(this);
           var board = this._qgBoard;
           if (!board) return;
           board.boxes = board._read();
-          board._readSettings();
-          // 恢复 properties 里的视图偏好（网格开关/网格大小/缩放）：
+          // 恢复 properties 里的视图偏好（网格开关/网格大小）：
           // onNodeCreated 时 properties 还是默认空值，configure 后才有真实值。
           board._readViewPrefs();
           board.selected = -1;
           setTimeout(function () {
             if (!board.canvas) return;
-            board._syncGridBtn(); board._syncZoomUi(); board._syncSettingsPanel();
+            board._syncGridBtn(); board._syncSettingsPanel();
             board.refresh(); board._refreshControls();
-            board._syncLiveBg(); board._syncNote();
+            board._liftDimSlots(); board._syncLiveBg(); board._syncDimLinks(); board._syncNote();
             board._fitNodeHeight();
           }, 0);
         });
         chainCallback(nodeType.prototype, "onExecuted", function () {
           var board = this._qgBoard;
-          if (board) { board._syncLiveBg(); board._syncNote(); }
+          if (board) { board._syncLiveBg(); board._syncDimLinks(); board._syncNote(); }
         });
         chainCallback(nodeType.prototype, "onDrawForeground", function () {
           var board = this._qgBoard;
           if (!board || !board.canvas) return;
+          var ds = board.app && board.app.canvas && board.app.canvas.ds;
+          watchGraphZoom(ds && typeof ds.scale === "number" ? ds.scale : 1);
           var d = board._dims(), f = board._frame();
           var key = d.w + "x" + d.h + "x" + Math.round(f.w) + "x" + Math.round(f.h);
           if (board._sizeKey !== key) { board._sizeKey = key; board.refresh(); }
           board._syncGraphScale();
           // 连线变化/上游换图都在这里以签名比对的方式即时发现
+          board._liftDimSlots();
           board._syncLiveBg();
           if (!board.bgImage && !board.lastNote) board._syncNote();
         });

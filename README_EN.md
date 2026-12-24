@@ -41,7 +41,7 @@
 
 ---
 
-- **Current version**: v0.11.0 (supports Nodes 2.0 / Vue rendering)
+- **Current version**: v0.11.1 (supports Nodes 2.0 / Vue rendering)
 - **Nodes**: 107 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in fourteen subcategories
@@ -84,7 +84,7 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.11.0  |  107 nodes loaded  |  14 categories
+  QG-tools v0.11.1  |  107 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
@@ -118,8 +118,8 @@ and searching for English words such as `lora`, `crop`, `note`, `switch`, `timer
 
 - **Draw boxes** — left-drag for an object box, right-drag for a text box; move / resize / rotate / delete right on the canvas, double-click for focused description and text editing
 - **Follows the background** — connect a background picture and the board, preview, pixel boxes and mask all use the picture's real size; the board viewport stays fixed and the picture's long side fits it, centred with letterboxing
-- **Four outputs** — `preview`, `bboxes`, `mask`, `h3_prompt`
-- **Four model formats built in** — MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6; the overall description is assembled automatically from the frame descriptions
+- **Four outputs** — `preview`, `bboxes`, `mask`, `elements`
+- **Elements output** — 0-1000 grid elements ready for the official FLUX 3 Image Layout Prompt; `bboxes` also accepts pixel boxes or 0-1000 grid elements
 
 **LoRA Loader —— manage a whole stack of LoRAs in one node**
 
@@ -778,7 +778,7 @@ A bad entry in the file only produces a warning once and is skipped, without aff
 > **Source**: Original (`QG_LayoutBox`) · merged from the author's own older plugin ComfyUI-QG-LayoutBox (GPL-3.0-or-later) "QG 布局框（画板·四输出）"
 <!-- QG-ORIGIN:END -->
 
-Draw boxes on a board or over a background picture and get four outputs at once: a preview, pixel boxes, a mask, and the main prompt — all four target model formats (MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6) are built in, and the overall description is assembled automatically from the frame descriptions.
+Draw boxes on a board or over a background picture and get four outputs at once: a preview, pixel boxes, a mask, and layout `elements` (ready for the official FLUX 3 Image Layout Prompt); the node itself neither composes prompts nor picks a model.
 
 > Merged on 2026-12-22 from the author's own older plugin ComfyUI-QG-LayoutBox (the node class and geometry were already written in-house). The node id changed from `QGLayoutBox` to `QG_LayoutBox`; for old workflows replace the class name in the workflow JSON with `QG_LayoutBox` or reconnect the node.
 
@@ -790,27 +790,31 @@ Draw boxes on a board or over a background picture and get four outputs at once:
 | Right-drag on empty space | Draw a text box (on-image text) |
 | Drag inside a box / drag edges or corners / drag the top knob | Move, resize, rotate (hold Shift to rotate in 5° steps) |
 | Double-click a box / Delete / arrow keys | Open the edit card for description and text / delete / nudge |
-| Toolbar | Grid toggle, clear, ⚙ settings (target model / grid size); the wheel only zooms the board contents |
+| Toolbar | Grid toggle, ↙↗ fullscreen editor, clear, ⚙ settings (grid size); no board view zoom, the wheel goes back to the main graph canvas |
 | Hover the trash icon at a box's bottom-right | Delete that box |
 
 A newly created node defaults to **430×645**, the same size as **Load Image**, so the two line up when placed side by side (minimum width remains 420).
 
-With a background picture connected, **the board keeps its own fixed shape** (the `width`/`height` ratio scaled to the node width, square by default) instead of turning into a 780×320 strip or a tall column; the picture's **long side fits the board** and is centred with letterboxing, so the node height no longer jumps with the picture's aspect ratio. Boxes, grid, dragging and pixel conversion still use the picture's real size as the logical canvas, so swapping pictures or editing boxes keeps working.
+The board sits inside a **dark rounded frame** (`#0b0f10` with a subtle teal-grey border, matching the official bounding boxes widget). The **logical canvas** (the picture's real size, or the connected/widget `width`/`height` when no picture is connected) fits it by its long edge, centred at its own aspect ratio with no stretching; the picture is laid at **55% opacity over the dark base** so the boxes and labels stay readable, leaving the dark background visible on the sides. Dragging the node edge resizes the board along with it. There is no board view zoom. Boxes, grid, dragging and pixel conversion still use the picture's real size as the logical canvas, so swapping pictures or editing boxes keeps working.
+
+Boxes, number tags, description text, drag handles, rotation knobs, colour strips and the trash icon are all **drawn with DOM/CSS** rather than canvas bitmaps (matching the reference layout box). `--qg-u = 1 / main graph zoom` keeps those markings at a constant screen size at any graph zoom.
+
+When you zoom the node on the main graph canvas, box outlines, number tags, handles and grid dots stay at a **constant screen size**: zooming the node never scales the markings with it, and grid dots are hidden once their on-screen spacing drops below 5px.
+
+Click the **↙↗ fullscreen button** next to Grid to open the fullscreen editor (matching the official Bounding Boxes dialog): a top toolbar with Grid / Undo / Redo / Clear all / Close (Ctrl+Z / Ctrl+Y supported), the aspect-fitted board on the left, and **one editor card per box** on the right (box number & delete, Object/Text, on-image text, description, palette, rotation; a drag hint when empty) plus grid size. Drawing, dragging and card edits share the exact same layout data and write straight back to the `layout` widget; press **Esc**, click **Close ✕**, or click the backdrop to exit and restore the original node size and graph zoom factor.
 
 ### Inputs and Outputs
 
 | Item | Description |
 |---|---|
 | `background` | Optional background picture; its size decides the canvas size, and preview, boxes and mask all follow |
-| `bboxes` | Optional existing boxes (pixel boxes / prompt elements / JSON text) laid out on the board |
-| `width` / `height` | Canvas size when no background is connected |
+| `bboxes` | Optional existing boxes (pixel boxes / 0-1000 grid elements / JSON text) laid out on the board, taking priority over the board |
+| `width` / `height` | Dedicated `Width` / `Height` input sockets on the left (accept upstream integers); when a background picture is connected or either width/height input is wired, the node's `Canvas width` / `Canvas height` widgets are both hidden without changing the node height — only the board changes size. With a background picture the canvas still follows the picture's real size |
 | `layout` | Hidden layout JSON written by the board automatically; no need to edit |
-| `model` | Target model: switches the format of `h3_prompt` |
-| `character_boxes` / `background_desc` / `aesthetics` / `lighting` / `medium` | MOSS / Ideogram extras, filled in the board's ⚙ settings |
 | Output `preview` | Board preview with numbers and text |
 | Output `bboxes` | Pixel boxes on the canvas (double frame, compatible with the official Bounding Box type) |
 | Output `mask` | Mask that is white inside every box, ready for inpainting |
-| Output `h3_prompt` | Full main prompt formatted for the selected model |
+| Output `elements` | 0-1000 grid prompt elements, ready for the official FLUX 3 Image Layout Prompt |
 
 ---
 

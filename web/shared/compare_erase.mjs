@@ -8,8 +8,8 @@
 // fitRect / toPicture / CHECKER 这几个几何与显示常量也被别的节点（遮罩编辑器）
 // 复用，所以保留在这里导出。
 
-import { BRUSH_SOFT_DEFAULT, clampBrushSize, clampSoft, steppedBrushSize } from "./brush.mjs?v=202612221745";
-import { zhPair } from "./zh.mjs?v=202612221745";
+import { BRUSH_SOFT_DEFAULT, clampBrushSize, clampSoft, steppedBrushSize } from "./brush.mjs?v=202612241340";
+import { zhPair } from "./zh.mjs?v=202612241340";
 
 // 画笔本身就是全包共用那一支。
 export {
@@ -23,7 +23,7 @@ export {
   moveAdjust,
   startAdjust,
   steppedSoft,
-} from "./brush.mjs?v=202612221745";
+} from "./brush.mjs?v=202612241340";
 
 export const ERASE_SIZE = [2, 2000];
 export const ERASE_MAX_STROKES = 400;
