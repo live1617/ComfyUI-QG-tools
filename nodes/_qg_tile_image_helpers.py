@@ -15,6 +15,14 @@ import torch
 
 from ._qg_color_helpers import lab_to_rgb, rgb_to_lab
 from ._qg_tile_finish_helpers import colour_transfer, register_tile
+from ._qg_tile_stitch_enhance import (
+    apply_shift,
+    fix_edge_band,
+    measure_shift,
+    ramp_edge,
+    shared_bbox,
+    tone_match,
+)
 from .qg_image_fit_resize import _resample
 
 STITCHER_KIND = "qg_tile_stitcher"
@@ -150,9 +158,24 @@ def _enhance_tile(tile: torch.Tensor, source: torch.Tensor, align: bool, color_m
     return torch.from_numpy(np.stack(frames, axis=0).astype(np.float32))
 
 
+def _map_frames(tile: torch.Tensor, fn):
+    """对 BHWC 张量逐帧套用 (H,W,3) numpy 处理函数。"""
+    arr = tile.detach().cpu().numpy().astype(np.float32)
+    frames = [fn(arr[i]) for i in range(arr.shape[0])]
+    return torch.from_numpy(np.ascontiguousarray(np.stack(frames, axis=0)))
+
+
 def _join(redrawn: list[torch.Tensor], stitcher: dict, strength: float,
-          align: bool = False, color_match: str = "keep_colors") -> torch.Tensor:
-    """One picture from its redrawn tiles, blended at the joins."""
+          align: bool = False, color_match: str = "keep_colors",
+          max_shift: int = 64, blend_band: int = 0, align_mode: str = "off",
+          diagnostics: list[str] | None = None) -> torch.Tensor:
+    """One picture from its redrawn tiles, blended at the joins.
+
+    ``align_mode='translation'`` switches to neighbour-domain phase-correlation
+    alignment with a pixel shift limit and per-tile diagnostics; ``blend_band>0``
+    switches the overlap to exclusive narrow-band blending with tone matching.
+    Both defaults reproduce the original symmetric full-overlap behaviour.
+    """
     plan = stitcher["plan"]
     boxes = plan["boxes"]
     sources = stitcher["tiles"]
@@ -165,20 +188,91 @@ def _join(redrawn: list[torch.Tensor], stitcher: dict, strength: float,
     total = torch.zeros((batch, redraw_height, redraw_width, 3), dtype=torch.float32)
     weight = torch.zeros((redraw_height, redraw_width), dtype=torch.float32)
 
-    for tile, source, (left, top, right, bottom) in zip(redrawn, sources, boxes):
+    band = max(0, int(blend_band))
+    translated = align_mode == "translation"
+    enhanced = translated or band > 0
+    order = sorted(range(len(boxes)), key=lambda i: (boxes[i][1], boxes[i][0])) if enhanced else list(range(len(boxes)))
+    raw_total = torch.zeros_like(total) if enhanced else None
+    coverage = torch.zeros((redraw_height, redraw_width), dtype=torch.float32) if enhanced else None
+    notes = diagnostics if diagnostics is not None else []
+
+    for idx in order:
+        tile, source, (left, top, right, bottom) = redrawn[idx], sources[idx], boxes[idx]
         tile = _resample(tile.cpu(), tile_width, tile_height, "lanczos")
+        if enhanced:
+            tile = _map_frames(tile, fix_edge_band)
         if align or color_match not in ("keep_colors", "none"):
-            tile = _enhance_tile(tile, source, align, color_match, strength)
+            tile = _enhance_tile(tile, source, align and not translated, color_match, strength)
         if strength > 0.0 and color_match == "keep_colors":
             reference = source.cpu()
             if reference.shape[0] not in (1, tile.shape[0]):
                 reference = reference[:1]
             tile = _keep_colors(tile, reference, strength)
+
+        if enhanced:
+            placed = None
+            if coverage.max().item() > 0:
+                patch = coverage[top:bottom, left:right]
+                placed = raw_total[:, top:bottom, left:right, :] / patch.clamp_min(1e-6)[None, :, :, None]
+            if translated:
+                valid = coverage[top:bottom, left:right].numpy() > 0
+                bbox = shared_bbox(valid) if placed is not None else None
+                if bbox is None:
+                    notes.append(f"tile@({left},{top}) {tile_width}x{tile_height}: n/a (no placed neighbor)")
+                else:
+                    # 只在已拼入的共享区做配准；未覆盖处双边同置 0，避免大片空白产生伪边缘
+                    y0, y1, x0, x1 = bbox
+                    mask = valid[y0:y1, x0:x1][..., None]
+                    # 逐帧用同帧的已拼入内容作参考：batch 里各帧内容不同，不能拿第 1 帧套全部帧
+                    placed_np = placed.numpy()
+                    frames_np = tile.numpy()
+                    kept = []
+                    first_shift = None
+                    for index in range(frames_np.shape[0]):
+                        ref = placed_np[min(index, placed_np.shape[0] - 1)]
+                        guide = np.where(mask, ref[y0:y1, x0:x1], 0.0)
+                        target = np.where(mask, frames_np[index][y0:y1, x0:x1], 0.0)
+                        shift = measure_shift(guide, target)
+                        if index == 0:
+                            first_shift = shift
+                        if shift is None or abs(shift[0]) > max_shift or abs(shift[1]) > max_shift:
+                            kept.append(frames_np[index])
+                        else:
+                            kept.append(apply_shift(frames_np[index], shift[0], shift[1]))
+                    tile = torch.from_numpy(np.ascontiguousarray(np.stack(kept, axis=0)))
+                    if first_shift is None:
+                        notes.append(f"tile@({left},{top}) {tile_width}x{tile_height}: skipped(low confidence)")
+                    elif abs(first_shift[0]) > max_shift or abs(first_shift[1]) > max_shift:
+                        notes.append(
+                            f"tile@({left},{top}) {tile_width}x{tile_height}: "
+                            f"skipped(shift too large: {first_shift[0]:+.1f},{first_shift[1]:+.1f})"
+                        )
+                    else:
+                        dx, dy = first_shift[0], first_shift[1]
+                        notes.append(f"tile@({left},{top}) {tile_width}x{tile_height}: shift=({dx:+.1f},{dy:+.1f}) via neighbor")
+            if band > 0 and placed is not None:
+                refs = placed.numpy()
+                frames_np = tile.numpy()
+                matched = [
+                    tone_match(frames_np[index], refs[min(index, refs.shape[0] - 1)], band)
+                    for index in range(frames_np.shape[0])
+                ]
+                tile = torch.from_numpy(np.ascontiguousarray(np.stack(matched, axis=0)))
+
         share_left, share_right = _shared(lefts, tile_width, left)
         share_top, share_bottom = _shared(tops, tile_height, top)
-        mask = _ramp(tile_height, share_top, share_bottom)[:, None] * _ramp(tile_width, share_left, share_right)[None, :]
+        if band > 0:
+            mask = (
+                ramp_edge(tile_height, share_top, share_bottom, band)[:, None]
+                * ramp_edge(tile_width, share_left, share_right, band)[None, :]
+            )
+        else:
+            mask = _ramp(tile_height, share_top, share_bottom)[:, None] * _ramp(tile_width, share_left, share_right)[None, :]
         total[:, top:bottom, left:right, :] += tile * mask[None, :, :, None]
         weight[top:bottom, left:right] += mask
+        if enhanced:
+            raw_total[:, top:bottom, left:right, :] += tile
+            coverage[top:bottom, left:right] += 1.0
 
     merged = total / weight.clamp_min(1e-6)[None, :, :, None]
     return _resample(merged.clamp_(0.0, 1.0), result_width, result_height, "lanczos")

@@ -275,10 +275,10 @@ export const NODE_ALIASES = {
         "realign", "align to source", "register", "zoom drift", "shift", "对齐", "回贴", "对位", "漂移", "编辑对齐", "qg",
     ],
     QG_TiledUpscale: [
-        "tiled upscale", "tile upscale", "tiles", "split into tiles", "megapixels", "upscale", "切块", "分块", "放大", "超分", "qg",
+        "tiled upscale", "tile upscale", "tiles", "split into tiles", "megapixels", "upscale", "切块", "切块(像素)", "切块像素", "切块超分", "分块", "放大", "超分", "qg",
     ],
     QG_TiledUpscaleStitch: [
-        "tiled upscale stitch", "join tiles", "merge tiles", "tiled upscale", "拼接", "拼回", "融合", "qg",
+        "tiled upscale stitch", "join tiles", "merge tiles", "tiled upscale", "拼接", "拼回", "切块拼回", "切块超分拼回", "融合", "qg",
     ],
     QG_BoolToInt: [
         "bool to int", "booltoint", "boolean to integer", "true false", "1 0", "布尔到整数", "布尔转整数", "布尔转数字", "qg",
@@ -394,6 +394,15 @@ export const NODE_ALIASES = {
     ],
     QG_ResizeImageMask: [
         "resize", "resize image", "resize mask", "scale", "scale image", "scale mask", "image resize", "change size", "dimensions", "shrink", "enlarge", "调整大小", "缩放图像", "缩放遮罩", "图像缩放", "尺寸", "qg",
+    ],
+    QG_TiledSquareUpscale: [
+        "tiled square upscale", "square tiles", "fixed tile size", "tile size", "square upscale", "qwen tiled upscale", "tiled upscale", "tiles", "切块", "切块(分辨率)", "切块分辨率", "方形切块", "方形切块超分", "正方形切块", "固定边长切块", "分块", "超分", "qg",
+    ],
+    QG_TileMerge: [
+        "seam tile merge", "tile merge", "seam merge", "advanced stitch", "multi band blend", "dp seam", "seam score", "拼回", "切块拼回", "切块拼回(高级)", "切块拼回高级", "接缝拼回", "接缝融合", "接缝", "融合", "多频段", "qg",
+    ],
+    QG_TileSeamMetrics: [
+        "seam metrics", "seam score", "seam check", "seam quality", "tile seams", "seam evaluation", "接缝评估", "接缝评分", "接缝质量", "接缝指标", "评估", "接缝", "qg",
     ],
 };
 

@@ -6,7 +6,7 @@
 
 ## 节点来源（原创 / 搬运）
 
-107 个节点 = **107 原创**（其中 61 个参考上游思路重写、24 个搬自作者自有插件） + **0 搬运**。
+110 个节点 = **110 原创**（其中 63 个参考上游思路重写、24 个搬自作者自有插件） + **0 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**
 
@@ -85,8 +85,8 @@
 | `QG_BatchMerge` | 批次合并 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Merge Batches」的用法，代码重写）；自写。只借用「a 在前拼接 + 尺寸不一致三种策略 + 通道数必须一致」的语义边界，校验措辞、报错、检查脚本全部重写。 |
 | `QG_BatchEveryNth` | 批次抽帧 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Select Every Nth」的用法，代码重写）；自写。只借用「先跳 offset 再每 n 取一 + fps 除以 n 保时长」的语义边界，校验措辞、报错、检查脚本全部重写。 |
 | `QG_RealignToSource` | 编辑对位回源 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Realign to Source (EXPERIMENTAL) 🆎」的用法，代码重写）；封装自写。算法层（相位相关 + 分块匹配 + warp）1:1 搬入 AusBoss 的 MIT nodes/_realign_helpers.py 全部六函数与本包 nodes/_qg_realign_helpers.py（MIT 版权注释保留，THIRD-PARTY-NOTICES 收录）；节点层编排（stitcher 解包 / 逐帧循环 / 报告拼接）本文件自写。与 AusBoss 同参数输出逐位一致（并排对比 20 项断言全过，含 stitcher 路径与三种填充）。 |
-| `QG_TiledUpscale` | 切块超分 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Tiled Upscale 🆎」的用法，代码重写）；封装自写。切块规划 1:1 搬自 AusBoss 的 MIT nodes/_tile_helpers.py（本包 _qg_tile_helpers.py，逐字一致，MIT 头注释保留，NOTICES 收录）；LAB 保色与 lanczos 用本包同源函数（与上游逐位一致，已验证）；节点层（输入契约 / stitcher 打包 / 报告）自写。与 AusBoss 同参数 Split 输出逐位一致。 |
-| `QG_TiledUpscaleStitch` | 切块超分拼回 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Tiled Upscale Stitch 🆎」的用法，代码重写）；封装自写。与 QG_TiledUpscale 各占一文件（本节点 nodes/qg_tiled_upscale_stitch.py，一节点一文件）；渐变权重 / LAB 保色的数学与 AusBoss 逐位一致（26 项并排断言全过，含三档 keep_colors 与单 batch 路径）；节点层自写。 |
+| `QG_TiledUpscale` | 切块(像素) | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Tiled Upscale 🆎」的用法，代码重写）；封装自写。切块规划 1:1 搬自 AusBoss 的 MIT nodes/_tile_helpers.py（本包 _qg_tile_helpers.py，逐字一致，MIT 头注释保留，NOTICES 收录）；LAB 保色与 lanczos 用本包同源函数（与上游逐位一致，已验证）；节点层（输入契约 / stitcher 打包 / 报告）自写。与 AusBoss 同参数 Split 输出逐位一致。 |
+| `QG_TiledUpscaleStitch` | 切块拼回 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Tiled Upscale Stitch 🆎」的用法，代码重写）；封装自写。与 QG_TiledUpscale 各占一文件（本节点 nodes/qg_tiled_upscale_stitch.py，一节点一文件）；渐变权重 / LAB 保色的数学与 AusBoss 逐位一致（26 项并排断言全过，含三档 keep_colors 与单 batch 路径）；节点层自写。 |
 | `QG_BoolToInt` | 布尔到整数 | 原创 | 本插件自己写；自写。把 BOOLEAN 转成 INT（True→1 / False→0），纯后端，无上游代码、不复用任何外部实现。输入为强制接线槽，不接线按 False 处理。自带 tools/_check_qg_bool_to_int.py 收进 regress。 |
 | `QG_StringSelect` | 字符串选择 | 原创 | 本插件自己写（参考 ComfyUI-Impact-Pack（MIT）「ImpactStringSelector / String Selector」的用法，代码重写）；自写。功能形态参考用户给的 Impact Pack「字符串选择」截图与本机该节点的输入输出定义（多行文本 / 布尔开关 / 选择索引 → 字符串）；代码零复用、自行实现，分段与取模回绕规则自己写。纯后端，无上游代码。自带 tools/_check_qg_string_select.py 收进 regress。 |
 | `QG_BatchCount` | 批次计数 | 原创 | 本插件自己写（参考 ComfyUI_essentials（GPL-3.0）「BatchCount+ / Batch Count」的用法，代码重写）；自写。功能形态参考用户给的 essentials「批次计数」截图（一个任意类型输入 → 整数）；代码零复用、自行实现，计数口径 shape[0] / LATENT samples / len / 未接线 0 自己写。纯后端，无上游代码。自带 tools/_check_qg_batch_count.py 收进 regress。 |
@@ -126,5 +126,8 @@
 | `QG_ColorMatchExact` | 颜色匹配（精确） | 原创 | 本插件自己写；自写。2026-12-17 应用户要求补齐本包颜色匹配系列缺失的「精确」能力：当参考图与目标图是同一主体、只是换了颜色或光线时，把参考图颜色几乎逐像素还原上去。算法分三段：① 多尺度亮度光流对齐（Lucas-Kanade 迭代 + 鲁棒 IRLS 仿射剔外点，对齐失败或收益不足自动跳过）；② 邻域协方差求逐像素 3×3 颜色变换场并平滑上采样后作用原图；③ 二值遮罩统计 + 高斯羽化合成，correction 在全图扩展不被 crop 边界截断。借鉴的是同类产品的公开算法思路，代码结构 / 命名 / 参数化 / 注释全部自写，未复制其文件；wavelet 平滑以自写 3×3 二项式核 + dilation 等价实现，去除 comfy.ldm.seedvr.color_fix 私有依赖。数值等价自检 11/11 通过（同构图完全一致，轻微错位帧差值 <0.3%）。英文 tooltip / 报错，分类 QG-tools/Image。 |
 | `QG_ResizeImageMask` | 调整图像/遮罩大小 | 原创 | 本插件自己写；自写等价实现。2026-12-16 参照本机 ComfyUI 0.48.2 内置节点 ResizeImageMaskNode（comfy_extras/nodes_post_processing.py）的行为独立实现，代码结构 / 命名 / 分派方式全部自写，未复制源文件。等价范围：10 种缩放模式及各自默认参数 / 取值 / 几何取整、image(NHWC)/mask(NHW) 双类型跟随（MatchType 模板输入输出）、中心裁剪相位、common_upscale 重采样、各提前返回分支。重采样统一委托 comfy.utils.common_upscale（与内置同一底层函数）保证像素级一致；本文件只做几何规划与张量维度搬运。数值等价自检 264 项 + 极端边界 285 项全过，真机端到端 3/3 通过。node_id 加 QG_ 前缀、category 归 QG-tools/Image、tooltip/description 英文化（本包硬约束），下拉值沿用内置英文字符串。 |
 | `QG_LayoutBox` | 布局框（画板） | 原创 | 本插件自己写（作者自有插件 ComfyUI-QG-LayoutBox（GPL-3.0-or-later）「QG 布局框（画板·四输出）」合并进来）；2026-12-22 从作者自有插件 ComfyUI-QG-LayoutBox 合并进来（relation = own），自写 V3 节点 + 自绘 canvas 画板。输出 preview / bboxes（双层像素框）/ mask / h3_prompt 四项；四模型（MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6）格式内置，整体描述自动合成；存档 layout JSON（x/y/w/h 为 0-1 比例，angle 为顺时针度）与 ui 键 qg_layout_boxes 不变。几何算法在 nodes/qg_layout_box_core/（layout_core / boxes / model_formats），前端在 web/qg_layout_box/index.js。节点 ID 由旧插件的 QGLayoutBox 改为 QG_LayoutBox，旧图需重连或在 workflow JSON 里全局替换。 |
+| `QG_TiledSquareUpscale` | 切块(分辨率) | 原创 | 本插件自己写（参考 ItsGemTools（MIT）「Tiled Square Upscale (ItsGemTools)」的用法，代码重写）；自写节点。用户要求新增固定边长正方形切块节点，参考 ItsGemTools（MIT）Tiled Square Upscale 的功能形态与 QwenImage 2.1 2048x2048 训练切片口径，代码完全自己实现，零行复制。tile_size 默认 2048、范围 512-2048（step 32），每块恒为 S×S 正方形、首尾贴边、起点等距均分、实际重叠不小于请求值（上限 side/2）；成图按输入长宽比等比取整；输出 6 路沿用 QG_TILE_STITCHER 契约，可直接接 QG_TiledUpscaleStitch 拼回。自带 tools/_check_tiled_square_upscale.py（1470 项）收进 regress。 |
+| `QG_TileMerge` | 切块拼回(高级) | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Tiled Upscale Stitch 🆎」的用法，代码重写）；自写节点（方案 A：把同工作区自研独立插件 ComfyUI-SeamLab 的拼回节点移植进 QG）。算法层从 SeamLab seam_core 原样平铺为 nodes/_qg_tile_merge_helpers.py，未改动语义、未引入第三方代码；增强路径（邻域相位相关配准、窄带独占 blend_band、边缘暗带修复）与 QG_TiledUpscaleStitch 同源、功能形态参考 ComfyUI-AusBoss（MIT）Tiled Upscale Stitch。与 QG_TiledUpscaleStitch 的分工：旧节点是切块(像素)的原配拼回（参数少、默认路径），本节点开放融合方式/校色方式/配准/最小能量接缝/渐变带宽/边缘修复并输出 seam_score，供调参与 A/B 对比。stitcher 设为必填 QG_TILE_STITCHER（不保留无 stitcher 直连回退）。自带 tools/_check_tile_merge.py（110 项断言）收进 regress；前端折叠在 web/qg_tile_merge/index.js。 |
+| `QG_TileSeamMetrics` | 接缝评估 | 原创 | 本插件自己写；自写节点（把同工作区自研独立插件 ComfyUI-SeamLab 的接缝评估节点 SEAM_SeamMetrics 搬到 QG）。算法层复用 nodes/_qg_tile_merge_helpers.py 的 seam_metrics（与 QG_TileMerge 的 seam_score 同一套无参考评估），未引入第三方代码；节点层保留 image / reference / tile_size / overlap / stitcher 五个输入与 score / report 两个输出，stitcher 可选且改为 QG_TILE_STITCHER（接 QG 切块节点的缝合器时用真实 plan），多帧逐帧评估取均值，报告首行带 QG_TileSeamMetrics 前缀；无前端脚本。自带 tools/_check_tile_seam_metrics.py（23 项断言）收进 regress。 |
 
 <!-- QG-ORIGINS:END -->

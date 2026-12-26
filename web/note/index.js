@@ -26,8 +26,8 @@
  * 后端节点：nodes/qg_note.py。改本文件只需 F5 刷新页面。
  */
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202612241340";
-import { pinCategory } from "../shared/category_zh.mjs?v=202612241340";
+import { zhPair } from "../shared/zh.mjs?v=202612252314";
+import { pinCategory } from "../shared/category_zh.mjs?v=202612252314";
 
 const NODE_TYPE = "QG_Note";
 /**

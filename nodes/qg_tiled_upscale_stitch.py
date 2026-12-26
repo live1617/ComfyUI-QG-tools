@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from comfy_api.latest import io
 
+from ._qg_tile_finish_helpers import COLOUR_MODES
 from ._qg_tile_image_helpers import STITCHER_KIND, _join, _rgb
 
-_COLOUR_MODES = ("keep_colors", "none", "wavelet", "lab", "adain", "mkl")
+# 节点额外提供 keep_colors（原 Lab 保色直链）；其余模式由共享 colour_transfer 处理
+_COLOUR_MODES = ("keep_colors",) + tuple(COLOUR_MODES)
 
 
 def _one(value, default):
@@ -32,11 +34,13 @@ class QGTiledUpscaleStitch(io.ComfyNode):
         "redrawn them, blends the joins and brings the picture to the size you "
         "asked for. Keep colors matches each tile to the same tile of your "
         "picture first, so the tiles agree with each other and the picture "
-        "keeps its own colors."
+        "keeps its own colors. Align mode translation registers each redrawn "
+        "tile against the tiles already placed, reports per-tile diagnostics, "
+        "and blend band offers narrow exclusive overlap blending."
     )
     SEARCH_ALIASES = [
         "tiled upscale stitch", "join tiles", "merge tiles", "tiled upscale",
-        "拼接", "拼回", "融合", "qg",
+        "拼接", "拼回", "切块拼回", "切块超分拼回", "融合", "qg",
     ]
     @classmethod
     def define_schema(cls):
@@ -80,9 +84,9 @@ class QGTiledUpscaleStitch(io.ComfyNode):
                     optional=True,
                     default=False,
                     tooltip=(
-                        "Off keeps the original join. On aligns each redrawn tile to its "
-                        "matching area of your picture with ECC, removing small shifts "
-                        "before the tiles are blended."
+                        "Legacy switch kept for older workflows: on aligns each redrawn tile "
+                        "to its matching area of your picture with ECC before blending. "
+                        "For new workflows use align_mode=translation instead."
                     ),
                 ),
                 io.Combo.Input(
@@ -96,6 +100,50 @@ class QGTiledUpscaleStitch(io.ComfyNode):
                         "Blend transfer at the keep_colors strength."
                     ),
                 ),
+                io.Combo.Input(
+                    "align_mode",
+                    options=["off", "translation"],
+                    default="off",
+                    optional=True,
+                    tooltip=(
+                        "off keeps the original join. translation estimates a sub-pixel "
+                        "shift of each redrawn tile against the tiles already placed, "
+                        "removes small sampler drift before blending, and writes per-tile "
+                        "results to diagnostics. On the enhanced path (translation "
+                        "alignment or blend_band > 0) each tile also gets its noticeably "
+                        "dark outer edge band repaired (up to 6 px)."
+                    ),
+                ),
+                io.Int.Input(
+                    "max_align_shift",
+                    default=64,
+                    min=1,
+                    max=256,
+                    step=1,
+                    optional=True,
+                    tooltip=(
+                        "When translation alignment estimates a shift larger than this "
+                        "many pixels, that tile is skipped as unreliable and noted in "
+                        "diagnostics."
+                    ),
+                ),
+                io.Int.Input(
+                    "blend_band",
+                    default=0,
+                    min=0,
+                    max=256,
+                    step=8,
+                    optional=True,
+                    tooltip=(
+                        "0 uses the symmetric full-overlap gradient (default, recommended). "
+                        "Above 0, the overlap body belongs to the later tile and only a "
+                        "band of this many pixels blends at the seam, with a tone match "
+                        "against the placed neighbours. Use only if full-overlap blending "
+                        "shows ghosting without stray hallucinations. The enhanced path "
+                        "(blend_band > 0 or translation alignment) also repairs noticeably "
+                        "dark outer edge bands of each tile (up to 6 px)."
+                    ),
+                ),
             ],
             outputs=[
                 io.Image.Output(
@@ -103,11 +151,16 @@ class QGTiledUpscaleStitch(io.ComfyNode):
                     is_output_list=True,
                     tooltip="The finished picture at the size you asked for. A list of pictures comes out as a list, one finished picture each.",
                 ),
+                io.String.Output(
+                    "diagnostics",
+                    tooltip="Per-tile alignment notes: estimated shift or why alignment was skipped. Empty when align_mode is off.",
+                ),
             ],
         )
 
     @classmethod
-    def execute(cls, tiles, stitcher, keep_colors=None, align=None, color_match=None):
+    def execute(cls, tiles, stitcher, keep_colors=None, align=None, color_match=None,
+                align_mode=None, max_align_shift=None, blend_band=None):
         # A list of pictures runs Tiled Upscale once per picture: the tiles
         # arrive as one list, picture after picture, with one stitcher each.
         stitchers = list(stitcher) if isinstance(stitcher, (list, tuple)) else [stitcher]
@@ -118,6 +171,11 @@ class QGTiledUpscaleStitch(io.ComfyNode):
         strength = keep_colors[0] if isinstance(keep_colors, (list, tuple)) and keep_colors else keep_colors
         strength = 1.0 if strength is None else max(0.0, min(1.0, float(strength)))
         do_align = bool(_one(align, False))
+        align_mode = str(_one(align_mode, "off"))
+        if align_mode not in ("off", "translation"):
+            raise ValueError(f"Tiled Upscale Stitch: unknown align_mode '{align_mode}'.")
+        max_shift = max(1, min(256, int(_one(max_align_shift, 64))))
+        band = max(0, min(256, int(_one(blend_band, 0))))
         mode = str(_one(color_match, "keep_colors"))
         if mode not in _COLOUR_MODES:
             raise ValueError(f"Tiled Upscale Stitch: unknown colour match mode '{mode}'.")
@@ -137,12 +195,22 @@ class QGTiledUpscaleStitch(io.ComfyNode):
             )
 
         pictures = []
+        diagnostics = []
         start = 0
         for item, count in zip(stitchers, counts):
-            pictures.append(_join(redrawn[start:start + count], item, strength,
-                                  align=do_align, color_match=mode))
+            notes = []
+            pictures.append(_join(
+                redrawn[start:start + count], item, strength,
+                align=do_align, color_match=mode,
+                max_shift=max_shift, blend_band=band,
+                align_mode=align_mode, diagnostics=notes,
+            ))
+            if notes:
+                if len(stitchers) > 1:
+                    diagnostics.append(f"--- Picture {len(pictures)} ---")
+                diagnostics.extend(notes)
             start += count
-        return io.NodeOutput(pictures)
+        return io.NodeOutput(pictures, "\n".join(diagnostics))
 
 
 NODE_CLASS_MAPPINGS = {"QG_TiledUpscaleStitch": QGTiledUpscaleStitch}

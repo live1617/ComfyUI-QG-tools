@@ -32,7 +32,7 @@ class QGTiledUpscale(io.ComfyNode):
     )
     SEARCH_ALIASES = [
         "tiled upscale", "tile upscale", "tiles", "split into tiles",
-        "megapixels", "upscale", "切块", "分块", "放大", "超分", "qg",
+        "megapixels", "upscale", "切块", "切块(像素)", "切块像素", "切块超分", "分块", "放大", "超分", "qg",
     ]
     @classmethod
     def define_schema(cls):

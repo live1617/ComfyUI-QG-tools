@@ -5,8 +5,8 @@
 // 读画布、画面板和跳转。
 
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202612241340";
-import { ISSUE_ORDER, inspectGraph, groupIssues, freeViewport } from "../shared/layout_check.mjs?v=202612241340";
+import { zhPair } from "../shared/zh.mjs?v=202612252314";
+import { ISSUE_ORDER, inspectGraph, groupIssues, freeViewport } from "../shared/layout_check.mjs?v=202612252314";
 
 const STYLE_ID = "qgtools-layout-check-style";
 const PANEL_WIDTH = 348;

@@ -8,7 +8,7 @@
 
 - 本插件：ComfyUI-QG-tools · GPL-3.0-or-later · https://github.com/live1617/ComfyUI-QG-tools
 - 依据：`ORIGINS.json`（更新于 2026-12-22）
-- 规模：107 个节点 = **0 个搬运** + **107 个原创**
+- 规模：110 个节点 = **0 个搬运** + **110 个原创**
 
 ## 口径
 
@@ -102,8 +102,8 @@
 | `QG_BatchMerge` | 批次合并 | ComfyUI-AusBoss「Merge Batches」 | MIT | 参考思路，代码自行实现 |
 | `QG_BatchEveryNth` | 批次抽帧 | ComfyUI-AusBoss「Select Every Nth」 | MIT | 参考思路，代码自行实现 |
 | `QG_RealignToSource` | 编辑对位回源 | ComfyUI-AusBoss「Realign to Source (EXPERIMENTAL) 🆎」 | MIT | 参考思路，代码自行实现 |
-| `QG_TiledUpscale` | 切块超分 | ComfyUI-AusBoss「Tiled Upscale 🆎」 | MIT | 参考思路，代码自行实现 |
-| `QG_TiledUpscaleStitch` | 切块超分拼回 | ComfyUI-AusBoss「Tiled Upscale Stitch 🆎」 | MIT | 参考思路，代码自行实现 |
+| `QG_TiledUpscale` | 切块(像素) | ComfyUI-AusBoss「Tiled Upscale 🆎」 | MIT | 参考思路，代码自行实现 |
+| `QG_TiledUpscaleStitch` | 切块拼回 | ComfyUI-AusBoss「Tiled Upscale Stitch 🆎」 | MIT | 参考思路，代码自行实现 |
 | `QG_StringSelect` | 字符串选择 | ComfyUI-Impact-Pack「ImpactStringSelector / String Selector」 | MIT | 参考思路，代码自行实现 |
 | `QG_BatchCount` | 批次计数 | ComfyUI_essentials「BatchCount+ / Batch Count」 | GPL-3.0 | 参考思路，代码自行实现 |
 | `QG_ForLoopStart` | 循环开始 | ComfyUI-Easy-Use「For循环-起始 / easy forLoopStart」 | GPL-3.0 | 参考思路，代码自行实现 |
@@ -130,10 +130,12 @@
 | `QG_ChannelSplit` | 通道拆分 | ComfyUI_LayerStyle「LayerUtility: ImageChannelSplit / ImageChannelMerge」 | GPL-3.0-or-later | 参考思路，代码自行实现 |
 | `QG_AspectRatioScale` | 按宽高比缩放 | ComfyUI_LayerStyle「LayerUtility: ImageScaleByAspectRatio V2」 | GPL-3.0-or-later | 参考思路，代码自行实现 |
 | `QG_LayoutBox` | 布局框（画板） | ComfyUI-QG-LayoutBox「QG 布局框（画板·四输出）」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
+| `QG_TiledSquareUpscale` | 切块(分辨率) | ItsGemTools「Tiled Square Upscale (ItsGemTools)」 | MIT | 参考思路，代码自行实现 |
+| `QG_TileMerge` | 切块拼回(高级) | ComfyUI-AusBoss「Tiled Upscale Stitch 🆎」 | MIT | 参考思路，代码自行实现 |
 
 ## 完全原创（无上游参考）
 
-22 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_SaveVideo`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`。
+23 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_SaveVideo`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`、`QG_TileSeamMetrics`。
 
 另有 24 个节点合并自作者自己的插件（`QG_RemoveBGByMask`、`QG_MaskBlend`、`QG_MaskAnalysis`、`QG_MaskDetect`、`QG_RunTimer`、`QG_AddWatermark`、`QG_EmptyLatentResolution`、`QG_ImageScale`、`QG_RatioResolution`、`QG_MDReader`、`QG_TripleLoader`、`QG_PromptLine`、`QG_ImageNormalize`、`QG_Note`、`QG_ColorPicker`、`QG_DualColorPicker`、`QG_ColorConvert`、`QG_CustomColor`、`QG_DominantColor`、`QG_ImageBatchBuilder`、`QG_ImageComposite`、`QG_MaskOrderFilter`、`QG_ImageMaskPreview`、`QG_LayoutBox`），版权同属作者。
 

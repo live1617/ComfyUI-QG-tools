@@ -28,7 +28,7 @@
  *   槽，不影响它。
  */
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202612241340";
+import { zhPair } from "../shared/zh.mjs?v=202612252314";
 
 const NODE_NAME = "QG_ImageBatchBuilder";
 const MAX_IMAGES = 24;

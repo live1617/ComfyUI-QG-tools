@@ -5,15 +5,16 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**107 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**110 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
  * 字段：
  *   w      默认宽。数字 = 照这个钉；null = 宽度跟内容算（按文字撑开的标签类）。
  *   minW   允许拖到的最小宽。缺省 = w。
- *   h      新建时的默认高，**实测值**，只作数据和展示用（`heightFor()` / 「测量尺寸」面板读它）。
- *          通用钉宽管线不动高度 —— 面板自己会算，从外面钉高会自激。
+ *   h      新建时的默认高，**实测值**（`_probe_sizes_vs_table.cjs` 的 computeSize）；
+ *          `pinNodeSize` 会在 onNodeCreated 把它写进 `node.size[1]`，所以写小了
+ *          会裁掉底部输出槽，必须按实测回填，不能估。
  *   minH   允许拖到的最小高；不填就没有下限（高度由面板内容决定）。
  *   own    true = 节点自带布局逻辑；它自己的最小宽等常量也从这张表取（标记用，不改变钉宽）。
  *
@@ -30,7 +31,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202612241340";
+import { chainCallback } from "./index.mjs?v=202612252314";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -38,7 +39,7 @@ export const SIZES = {
     // ══════════════════════════════════════════════════════════════
 
     // —— 270：主体宽度，一屏并排最整齐 ——
-    QG_ColorCorrect: { w: 270, minW: 140, h: 178, minH: 178 },
+    QG_ColorCorrect: { w: 270, minW: 140, h: 322, minH: 322 },
     QG_ColorMatch: { w: 270, minW: 140, h: 286, minH: 286 },
     // 3 输入槽 + 6 控件，真机 computeSize 210x218（pinNodeWidth 钉到 280 宽只会更矮）。
     QG_ColorMatchPro: { w: 280, minW: 140, h: 218, minH: 218 },
@@ -62,7 +63,7 @@ export const SIZES = {
     // h 实测：computeSize 给 210x162。
     QG_ImageNormalize: { w: 270, minW: 160, h: 162, minH: 162 },
     QG_AddWatermark: { w: 270, minW: 160, h: 366, minH: 366 },  // 13 控件 + 2 输入 + 1 输出
-    QG_MaskColorize: { w: 270, minW: 140, h: 162, minH: 162 },
+    QG_MaskColorize: { w: 270, minW: 140, h: 170, minH: 170 },
     QG_MaskConcat: { w: 270, minW: 140, h: 102, minH: 102 },
     // 3 下拉 + 2 可选输入 + 3 输出；真机 computeSize 210x146，按内容收紧避免底部大片空白。
     // migrateH：旧默认高度 200 的已存工作流加载时顺带收紧；手拖过的其它尺寸不动。
@@ -71,7 +72,7 @@ export const SIZES = {
     QG_MaskDetect: { w: 270, minW: 140, h: 58, minH: 58 },  // 1 输入 + 1 滑块 + 1 输出
     // ↑ h 是实测的：computeSize 给 210x250（12 槽 / 4 控件），写 230 会裁掉最下面
     //   那行输出槽。别按「5 个输入 + 7 个输出」估，槽是 20px 一条算的。
-    QG_MaskRefine: { w: 270, minW: 140, h: 270, minH: 270 },
+    QG_MaskRefine: { w: 270, minW: 140, h: 342, minH: 342 },
     // 2 输入 + 5 控件 + 3 输出，实测 computeSize 210x194；旧 240 空白约 46px。
     QG_RemoveBGByMask: { w: 270, minW: 160, h: 194, minH: 194, migrateH: 240 },  // 按遮罩抠图
     // 12 个控件（尺寸四件套 + 四方向扩展 + 倍数 + 补洞 + 填充）铺满 315 高。
@@ -81,16 +82,16 @@ export const SIZES = {
     // 18 个控件（3 必填 + 15 可选），没有面板，高度就是控件叠起来。
     QG_CropForInpaint: { w: 270, minW: 160, h: 460, minH: 460 },
     // 5 个控件（2 必填 + 3 可选）。
-    QG_StitchInpaint: { w: 270, minW: 160, h: 140, minH: 140 },
+    QG_StitchInpaint: { w: 270, minW: 160, h: 198, minH: 198 },
     QG_RouteBlocker: { w: 210, minW: 140, h: 82, minH: 82 },
     QG_SizeSelector: { w: 270, minW: 140, h: 310, minH: 310 },
     // 实测 computeSize 210x78；前端旧 fitHeight 估算撑到 102 留白，已改为实测优先。
     // migrateH=102 让老存档里被撑高的节点加载时收紧到 78。
     QG_TextConcat: { w: 270, minW: 140, h: 78, minH: 78, migrateH: 102 },
     // 1 控件 + 1 输出，真机 computeSize 210x58；pinNodeWidth 钉宽只会更矮。
-    // 3 输入槽 + 6 控件（透明度滑条 / 扩展 / 模糊 / 匹配开关 / 图像×2），实测 computeSize 210x170；
-    // 旧 210 空白约 40px。
-    QG_ImageMergeMask: { w: 270, minW: 160, h: 170, minH: 170, migrateH: 210 },
+    // 3 输入槽 + 6 控件（透明度滑条 / 扩展 / 模糊 / 匹配开关 / 图像×2），实测 computeSize 210x194；
+    // 旧 210 空白约 16px。
+    QG_ImageMergeMask: { w: 270, minW: 160, h: 194, minH: 194, migrateH: 210 },
     // 4 控件 + 1 输入 + 1 输出，真机 computeSize 210x130（同 ImageGrid 的布局）。
     // 原来是「待测」估值 190，底部空了约 60px（用户 2026-11-23 截图报），改 130。
     QG_ColorImage: { w: 270, minW: 160, h: 130, minH: 130 },
@@ -173,21 +174,21 @@ export const SIZES = {
     QG_BatchEveryNth: { w: 300, minW: 280, h: 102, minH: 102 },
     // 编辑对位回源：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_RealignToSource: { w: 300, minW: 280, h: 146, minH: 146 },
-    // 切块超分：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
-    QG_TiledUpscale: { w: 300, minW: 280, h: 254, minH: 254 },
-    // 切块超分拼回：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
+    // 切块(像素)：实测 computeSize 210x278（2 输入 + 6 控件 + 6 输出）
+    QG_TiledUpscale: { w: 300, minW: 280, h: 278, minH: 278 },
+    // 切块拼回：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     // 11-29 追加 align/color_match 两个控件后实测 210x126（原 78）。
-    QG_TiledUpscaleStitch: { w: 300, minW: 280, h: 126, minH: 126 },
+    QG_TiledUpscaleStitch: { w: 300, minW: 280, h: 198, minH: 198 },
     // 布尔到整数：1 强制接线输入 + 1 输出，无控件；真机 computeSize 140x26。
     QG_BoolToInt: { w: 210, minW: 140, h: 26, minH: 26 },
     // 字符串选择：多行文本框 + 2 控件，真机 computeSize 210x136。
     QG_StringSelect: { w: 270, minW: 220, h: 136, minH: 120 },
     // 批次计数：1 任意类型接线输入 + 1 输出，无控件；真机 computeSize 140x26。
     QG_BatchCount: { w: 210, minW: 140, h: 26, minH: 26 },
-    // 循环开始：总量 + 2 值 + 流/索引/2 值，真机 computeSize 210x118。
-    QG_ForLoopStart: { w: 270, minW: 220, h: 118, minH: 100 },
-    // 循环结束：流 + 2 值 + 内部 idx，真机 computeSize 210x98。
-    QG_ForLoopEnd: { w: 270, minW: 220, h: 98, minH: 98 },
+    // 循环开始：12-22 P0/P1 增强后 9 输入 + 4 控件 + 9 输出，实测 computeSize 210x290。
+    QG_ForLoopStart: { w: 270, minW: 220, h: 290, minH: 290 },
+    // 循环结束：增强后 9 输入 + 2 控件 + 4 输出，实测 computeSize 210x182。
+    QG_ForLoopEnd: { w: 270, minW: 220, h: 182, minH: 182 },
     // ---- 2026-11-25 从 Multipack v2.22.13 搬入的 9 个节点 ----
     // h 全部按真机 computeSize() 实测（_probe_all_sizes 建节点读数），
     // 各 +2px 余量防主题字体偏大时裁末行 —— 不是按控件数估的。
@@ -239,8 +240,8 @@ export const SIZES = {
     QG_SaveVideo: { w: 300, minW: 240, h: 250, minH: 180 },
     // 按宽高比缩放：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_AspectRatioScale: { w: 210, minW: 180, h: 330, minH: 260 },
-    // Kandinsky SR2 超分：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
-    QG_KandinskyUpscale: { w: 320, minW: 260, h: 300, minH: 220 },
+    // Kandinsky SR2 超分：实测 computeSize 210x370（15 输入 + 14 控件 + 1 输出）
+    QG_KandinskyUpscale: { w: 320, minW: 260, h: 370, minH: 370 },
     // Kandinsky SR2 遮罩双创造力：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_KandinskyMaskedDual: { w: 320, minW: 260, h: 320, minH: 240 },
     // 一键抠图：2026-12-10 实测 computeSize()=210x102。
@@ -251,6 +252,13 @@ export const SIZES = {
     QG_ColorMatchExact: { w: 320, minW: 280, h: 190, minH: 120 },
     // 调整图像/遮罩大小：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_ResizeImageMask: { w: 340, minW: 300, h: 154, minH: 120 },
+    // 切块(分辨率)：2 输入 + 5 控件 + 6 输出，实测 computeSize 210x254
+    QG_TiledSquareUpscale: { w: 300, minW: 280, h: 254, minH: 254 },
+    // 切块拼回(高级)（折叠收起态）：2 输入 + 10 控件（默认只显示 2 行 + 高级选项开关）+ 3 输出，
+    // 实测 computeSize 210x146（宽钉 300 后仍是 3 行控件）；展开时前端自行按自然高度放大。
+    QG_TileMerge: { w: 300, minW: 280, h: 146, minH: 146 },
+    // 接缝评估：无折叠，高度即 computeSize（210x122，槽 7 / 控件 2）。
+    QG_TileSeamMetrics: { w: 300, minW: 280, h: 122, minH: 122 },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */

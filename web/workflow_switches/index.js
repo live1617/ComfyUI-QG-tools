@@ -16,21 +16,21 @@
  */
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612241340";
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast, zhPair } from "../shared/index.mjs?v=202612241340";
-import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612241340";
-import { holdNodeMinWidth, holdVueNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612241340";
-import { cardHeight, commitWidgetValue, ensureCardCss } from "../shared/widget_card.mjs?v=202612241340";
+import { sizeFor } from "../shared/node_width.mjs?v=202612252314";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast, zhPair } from "../shared/index.mjs?v=202612252314";
+import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612252314";
+import { holdNodeMinWidth, holdVueNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612252314";
+import { cardHeight, commitWidgetValue, ensureCardCss } from "../shared/widget_card.mjs?v=202612252314";
 import {
   DEFAULT_SETTINGS, SETTINGS_PROPERTY, SWITCHES_MAX, TITLE_MAX, addMembers, addOffMembers, addSwitch, dropValues,
   flipTo, frameBounds, groupBounds, hasOffSide, heldCount, hideGroup, listedRows, modeMatters, moveSwitch, normalizeSettings, offFreshCount,
   offHeldCount, pairValue, placeNodes, readGroups, readSwitches, removeMembers, removeOffMembers, removeSwitch, renameSwitch, repointSwitches,
   findRow, rowLabel, rowsSignature, saveValues, sameFile, stackRows, suggestTitle, switchAllPlan, switchPlan, valueAllPlan, valuePlan,
   valuePairs,
-} from "../shared/workflow_switches.mjs?v=202612241340";
-import { onPaste } from "../shared/paste_remap.mjs?v=202612241340";
+} from "../shared/workflow_switches.mjs?v=202612252314";
+import { onPaste } from "../shared/paste_remap.mjs?v=202612252314";
 // 运行时拼出来的句子（带变量 / 分支 / 写进 title 之后）DOM 翻译器够不着，统一走 zh()。
-import { zh, zhOn, zhReady, zhSep } from "../shared/zh.mjs?v=202612241340";
+import { zh, zhOn, zhReady, zhSep } from "../shared/zh.mjs?v=202612252314";
 
 const NODE_CLASS = "QG_WorkflowSwitches";
 const CSS_ID = "qgtools-workflow-switches-css";

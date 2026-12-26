@@ -13,9 +13,9 @@
 
 ---
 
-> 🎉 **Continuously updated** — 107 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 110 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
-> A ComfyUI custom node pack, currently containing 107 nodes:
+> A ComfyUI custom node pack, currently containing 108 nodes:
 
 ---
 
@@ -24,7 +24,7 @@
 | **Loaders** | Triple Loader, LoRA Loader, LoRA Switch Stack |
 | **Canvas Editing** | Image Crop + Rotate + Pad, Outpaint Board, Layout Box, Image Compare, Load Image, Export Image, Step Preview, Image Mask Preview |
 | **Masks** | Remove BG by Mask, One-click BG Remove, Mask Blend, Mask Analysis, Mask Detect, Mask Refine, Mask Crop, Crop Restore, Mask Align, Mask Colorize, Mask Concat, Mask Order Filter, Crop For Inpaint, Stitch Inpaint, Mask Invert, Image To Mask |
-| **Images** | Image Scale, Image Fit Resize, Resize Image / Mask, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Upscale Stitch, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match (Exact), Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
+| **Images** | Image Scale, Image Fit Resize, Resize Image / Mask, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Square Upscale, Tiled Upscale Stitch, Seam Tile Merge, Seam Metrics, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match (Exact), Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
 | **Upscale** | Kandinsky SR2 Upscale, Kandinsky SR2 Masked Dual |
 | **Colors** | Color Picker, Dual Color Picker, Color Convert, Custom Color, Dominant Color |
 | **Text** | Prompt Line, Ideogram Magic Prompt, Text, String Constant, String Constant Multiline, Text Concat, Text Replace, Text Split, String Select, Load Document |
@@ -41,8 +41,8 @@
 
 ---
 
-- **Current version**: v0.11.1 (supports Nodes 2.0 / Vue rendering)
-- **Nodes**: 107 (see the purpose-grouped table at the top for the complete list; not repeated here —
+- **Current version**: v0.11.2 (supports Nodes 2.0 / Vue rendering)
+- **Nodes**: 108 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in fourteen subcategories
   `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
@@ -84,12 +84,12 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.11.1  |  107 nodes loaded  |  14 categories
+  QG-tools v0.11.2  |  110 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
 
-No `pip install` is needed. All 107 nodes are under the `QG-tools` category
+No `pip install` is needed. All 108 nodes are under the `QG-tools` category
 (subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
 Tiling / Size / Loop / Latent / Video / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
 遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分);
@@ -2893,6 +2893,52 @@ A (3 frames) + B (2 frames)  →  5 frames
 
 ---
 
+## Seam Metrics
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TileSeamMetrics`) · ported from the workspace's own ComfyUI-SeamLab `SEAM_SeamMetrics`, code written from scratch
+<!-- QG-ORIGIN:END -->
+
+No-reference seam quality check: it compares gradient discontinuity and Lab colour jumps inside the expected overlap bands against the image's own in-tile baseline and returns a seam index (lower means less visible seams) plus a text report. Use it to A/B compare stitching settings (for example before and after changing Seam Tile Merge blend or colour fit).
+
+```
+finished image + (optional) stitcher / reference
+     ↓ Seam Metrics
+seam score + report
+```
+
+- **Stitcher**: connect the stitcher from Tiled Upscale / Tiled Square Upscale to evaluate against the real grid (non-square tiles and real overlap); leave it unplugged to rebuild a square grid from Tile Size and Overlap
+- **Reference**: connect a clean source to also get PSNR / MAE in the report
+- **Batches**: each frame is evaluated on its own; the score is the mean over frames and the report is split per frame
+- Shares the same evaluator as the seam score output of Seam Tile Merge (Seam Tile Merge scores its own result; this node scores any finished image)
+
+---
+
+## Seam Tile Merge
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TileMerge`) · based on the usage of "Tiled Upscale Stitch 🆎" from ComfyUI-AusBoss (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+The advanced sibling of Tiled Upscale Stitch: same stitcher from Tiled Upscale / Tiled Square Upscale, with blending, colour fitting, alignment, seams and edge repair all exposed, plus a seam quality score for tuning and A/B comparison.
+
+```
+repainted tiles + stitcher from Tiled Upscale / Tiled Square Upscale
+     ↓ Seam Tile Merge (stitcher required)
+finished image + diagnostics (per-step summary + seam report) + seam score
+```
+
+- **Blend mode**: multi_band (Laplacian pyramid, default) / gaussian (smoothstep) / linear (triangle) / none (later tile overwrites); **Blend strength** interpolates between hard overwrite and full blend
+- **Colour fit**: overlap (joint least-squares gain/bias across shared bands, default) / histogram (per-channel CDF match to the source tiles) / none; **Colour strength** 0 is off, 1 is full
+- **Seam mode**: dp finds a minimum-energy seam inside the overlap (gaussian / linear only); **Blend band** above 0 switches to narrow exclusive blending
+- **Align mode**: translation estimates a sub-pixel shift against already placed neighbours and writes each tile's shift or skip reason to diagnostics; estimates above **Max align shift** are skipped
+- **Final colour match**: aligns low-frequency colour of the finished image to the source while keeping high-frequency detail (0 is off); **Edge repair** repairs noticeably dark outer edge bands of each tile (pixels, 0 is off)
+- **Outputs**: image, diagnostics (per-step summary + seam report, split per frame for batches), seam score (lower = less visible; mean over frames)
+- Compared with Tiled Upscale Stitch: that one is the default pairing with few controls; this one opens every advanced control. Both use the same `QG_TILE_STITCHER`; pick one per workflow
+- New nodes show only Blend mode and Colour fit; the rest fold under the Advanced options toggle (state saved with the workflow)
+
+---
+
 ## Tiled Upscale Stitch
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -2902,14 +2948,40 @@ A (3 frames) + B (2 frames)  →  5 frames
 After the sampler has repainted each tile, use this to stitch the tiles back to the original image size:
 
 ```
-4 tiles repainted by the sampler + the tiled-upscale stitcher → 1 finished image
+4 tiles repainted by the sampler + the tiled-upscale stitcher → 1 finished image + per-tile diagnostics
 ```
 
 - The overlapping bands of adjacent tiles are gradient-blended (triangular weights summing to 1), leaving no hard seams
 - By default, each tile's color is pulled back to the corresponding area of the original image using LAB (linear fitting, noise-resistant), avoiding color differences between tiles
 - Set "Keep original colors" to 0 to use the model's colors entirely; a batch of images in gives a batch of finished images out
-- When "Registration alignment" is on, each tile is first aligned to its corresponding area in the original image with ECC before stitching, eliminating slight shifts from generative repainting; off by default, behavior is exactly as before
+- "Registration alignment" is a legacy switch: when on, each tile is first aligned to its corresponding area in the original image with ECC before stitching; off by default, behavior is exactly as before
+- "Align mode" = translation registers each redrawn tile against the tiles already placed using sub-pixel phase correlation, writing each tile's shift or skip reason to "Diagnostics"; shifts above "Max align shift" pixels are rejected as unreliable. Off by default
+- "Blend band" = 0 uses the symmetric full-overlap gradient; above 0, the overlap body belongs to the later tile with a narrow blend at the seam plus a tone match against placed neighbours. Use only if full-overlap blending shows ghosting without stray hallucinations
+- The enhanced path (Align mode = translation or Blend band > 0) also repairs noticeably dark outer edge bands of each tile (up to 6 px; only clearly darker edges are touched, normal tiles stay unchanged)
 - "Color matching method" can be Wavelet / Lab / AdaIN / Covariance, with strength controlled by "Keep original colors"; the default "Keep original colors" keeps the original LAB fitting
+
+---
+
+## Tiled Square Upscale
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TiledSquareUpscale`) · based on the usage of "Tiled Square Upscale (ItsGemTools)" (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Cuts the picture into square tiles of one fixed side length (2048×2048 by default, matching 2048×2048 training crops), so every tile matches the resolution the model was trained on. Its stitcher uses the same `QG_TILE_STITCHER` contract as Tiled Upscale and connects directly to Tiled Upscale Stitch.
+
+```
+A 1088×1920 image → target 16MP + tile size 2048
+     ↓ Tiled Square Upscale
+Output: 6 square 2048×2048 tiles + stitcher + reference image + 3008×5312
+     ↓ sampler repaints each tile → Tiled Upscale Stitch
+```
+
+- **Tile Size**: 512–2048 (step 32), default 2048. It only decides how many tiles you get and how much each one sees, **not the finished size**. Lower it one notch at a time (1536 → 1024 → 768 → 512) if you run out of memory; tile count and seams grow quickly.
+- **Exact aspect ratio**: the finished size is derived from the input aspect ratio with minimal rounding error, avoiding the ~1% drift from snapping each side independently.
+- **Flush edges**: tile starts are spread evenly along each axis with the first and last tiles flush to the edges. To keep every tile square, the actual overlap is capped at half the tile side and can also be larger when starts are spread evenly; the report states the real overlap.
+- **Safety limits**: more than 144 tiles raises an error asking for a larger tile size or fewer megapixels; a side below 1024 with multiple tiles adds a note about reduced global context.
+- Compared with Tiled Upscale: that node finds the fewest tiles of roughly square shape; this one pins every tile to an exact square for fixed-resolution trained models.
 
 ---
 
@@ -3660,7 +3732,7 @@ This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) fo
 
 Node extraction sources:
 
-Of the 107 nodes, **0 are ported** and **107 are original** — of those, 61
+Of the 110 nodes, **0 are ported** and **110 are original** — of those, 64
 were inspired by others' ideas but rewritten from scratch, 24 come from the author's own older plugins, and 22 were written from zero.
 The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
 referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names

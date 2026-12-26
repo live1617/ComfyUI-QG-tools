@@ -7,8 +7,8 @@
     "ported": "搬运 —— 整段照抄上游代码，只改类名 / 节点 ID / 分类 / 显示名 / 中文文案，逻辑一行没动"
   },
   "counts": {
-    "total": 107,
-    "original": 107,
+    "total": 110,
+    "original": 110,
     "ported": 0
   },
   "upstreams": {
@@ -976,7 +976,7 @@
     },
     {
       "id": "QG_TiledUpscale",
-      "display": "切块超分",
+      "display": "切块(像素)",
       "file": "nodes/qg_tiled_upscale.py",
       "origin": "original",
       "upstream": null,
@@ -990,7 +990,7 @@
     },
     {
       "id": "QG_TiledUpscaleStitch",
-      "display": "切块超分拼回",
+      "display": "切块拼回",
       "file": "nodes/qg_tiled_upscale_stitch.py",
       "origin": "original",
       "upstream": null,
@@ -1469,6 +1469,42 @@
         "relation": "own"
       },
       "note": "2026-12-22 从作者自有插件 ComfyUI-QG-LayoutBox 合并进来（relation = own），自写 V3 节点 + 自绘 canvas 画板。输出 preview / bboxes（双层像素框）/ mask / h3_prompt 四项；四模型（MiniMax H3 / FLUX3 / MOSS / Ideogram 4.6）格式内置，整体描述自动合成；存档 layout JSON（x/y/w/h 为 0-1 比例，angle 为顺时针度）与 ui 键 qg_layout_boxes 不变。几何算法在 nodes/qg_layout_box_core/（layout_core / boxes / model_formats），前端在 web/qg_layout_box/index.js。节点 ID 由旧插件的 QGLayoutBox 改为 QG_LayoutBox，旧图需重连或在 workflow JSON 里全局替换。"
+    },
+    {
+      "id": "QG_TiledSquareUpscale",
+      "display": "切块(分辨率)",
+      "file": "nodes/qg_tiled_square_upscale.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户要求新增固定边长正方形切块节点，参考 ItsGemTools（MIT）Tiled Square Upscale 的功能形态与 QwenImage 2.1 2048x2048 训练切片口径，代码完全自己实现，零行复制。tile_size 默认 2048、范围 512-2048（step 32），每块恒为 S×S 正方形、首尾贴边、起点等距均分、实际重叠不小于请求值（上限 side/2）；成图按输入长宽比等比取整；输出 6 路沿用 QG_TILE_STITCHER 契约，可直接接 QG_TiledUpscaleStitch 拼回。自带 tools/_check_tiled_square_upscale.py（1470 项）收进 regress。",
+      "reference": {
+        "plugin": "ItsGemTools",
+        "node": "Tiled Square Upscale (ItsGemTools)",
+        "license": "MIT",
+        "relation": "idea"
+      }
+    },
+    {
+      "id": "QG_TileMerge",
+      "display": "切块拼回(高级)",
+      "file": "nodes/qg_tile_merge.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点（方案 A：把同工作区自研独立插件 ComfyUI-SeamLab 的拼回节点移植进 QG）。算法层从 SeamLab seam_core 原样平铺为 nodes/_qg_tile_merge_helpers.py，未改动语义、未引入第三方代码；增强路径（邻域相位相关配准、窄带独占 blend_band、边缘暗带修复）与 QG_TiledUpscaleStitch 同源、功能形态参考 ComfyUI-AusBoss（MIT）Tiled Upscale Stitch。与 QG_TiledUpscaleStitch 的分工：旧节点是切块(像素)的原配拼回（参数少、默认路径），本节点开放融合方式/校色方式/配准/最小能量接缝/渐变带宽/边缘修复并输出 seam_score，供调参与 A/B 对比。stitcher 设为必填 QG_TILE_STITCHER（不保留无 stitcher 直连回退）。自带 tools/_check_tile_merge.py（110 项断言）收进 regress；前端折叠在 web/qg_tile_merge/index.js。",
+      "reference": {
+        "plugin": "ComfyUI-AusBoss",
+        "node": "Tiled Upscale Stitch 🆎",
+        "license": "MIT",
+        "relation": "idea"
+      }
+    },
+    {
+      "id": "QG_TileSeamMetrics",
+      "display": "接缝评估",
+      "file": "nodes/qg_tile_seam_metrics.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点（把同工作区自研独立插件 ComfyUI-SeamLab 的接缝评估节点 SEAM_SeamMetrics 搬到 QG）。算法层复用 nodes/_qg_tile_merge_helpers.py 的 seam_metrics（与 QG_TileMerge 的 seam_score 同一套无参考评估），未引入第三方代码；节点层保留 image / reference / tile_size / overlap / stitcher 五个输入与 score / report 两个输出，stitcher 可选且改为 QG_TILE_STITCHER（接 QG 切块节点的缝合器时用真实 plan），多帧逐帧评估取均值，报告首行带 QG_TileSeamMetrics 前缀；无前端脚本。自带 tools/_check_tile_seam_metrics.py（23 项断言）收进 regress。"
     }
   ],
   "sections": [
@@ -1908,13 +1944,13 @@
       ]
     },
     {
-      "anchor": "## 切块超分",
+      "anchor": "## 切块(像素)",
       "nodes": [
         "QG_TiledUpscale"
       ]
     },
     {
-      "anchor": "## 切块超分拼回",
+      "anchor": "## 切块拼回",
       "nodes": [
         "QG_TiledUpscaleStitch"
       ]
@@ -2097,6 +2133,24 @@
       "anchor": "## Layout Box",
       "nodes": [
         "QG_LayoutBox"
+      ]
+    },
+    {
+      "anchor": "## 切块(分辨率)",
+      "nodes": [
+        "QG_TiledSquareUpscale"
+      ]
+    },
+    {
+      "anchor": "## 切块拼回(高级)",
+      "nodes": [
+        "QG_TileMerge"
+      ]
+    },
+    {
+      "anchor": "## 接缝评估",
+      "nodes": [
+        "QG_TileSeamMetrics"
       ]
     }
   ]

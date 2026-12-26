@@ -5,14 +5,14 @@
 // 「上面那张减去遮罩」盖上去。保存时把笔画发给服务端，由它按原图尺寸拼图。
 
 import { api } from "/scripts/api.js";
-import { BRAND, notifyQgChange, showToast } from "./index.mjs?v=202612241340";
-import { brushAdjusts, brushFlips, brushKey, brushWords, toolKey } from "./brush.mjs?v=202612241340";
-import { keepKeyInField } from "./canvas_passthrough.mjs?v=202612241340";
-import { makeScrubInput } from "./scrub_input.mjs?v=202612241340";
-import { makeSlideSwitch } from "./slide_switch.mjs?v=202612241340";
-import { zhPair } from "./zh.mjs?v=202612241340";
-import { extendStroke } from "./compare_erase.mjs?v=202612241340";
-import { diffOverlay } from "./compare.mjs?v=202612241340";
+import { BRAND, notifyQgChange, showToast } from "./index.mjs?v=202612252314";
+import { brushAdjusts, brushFlips, brushKey, brushWords, toolKey } from "./brush.mjs?v=202612252314";
+import { keepKeyInField } from "./canvas_passthrough.mjs?v=202612252314";
+import { makeScrubInput } from "./scrub_input.mjs?v=202612252314";
+import { makeSlideSwitch } from "./slide_switch.mjs?v=202612252314";
+import { zhPair } from "./zh.mjs?v=202612252314";
+import { extendStroke } from "./compare_erase.mjs?v=202612252314";
+import { diffOverlay } from "./compare.mjs?v=202612252314";
 import {
   CHECKER,
   ERASE_OUTSIDE,
@@ -39,7 +39,7 @@ import {
   steppedSoft,
   strokeFits,
   typedName,
-} from "./compare_erase.mjs?v=202612241340";
+} from "./compare_erase.mjs?v=202612252314";
 
 export const ERASE_BAR_HEIGHT = 24;
 export const SAVE_ROW_HEIGHT = 28;

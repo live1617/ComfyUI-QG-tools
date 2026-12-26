@@ -1,25 +1,25 @@
 import { api } from "/scripts/api.js";
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612241340";
-import { badgeCenter } from "../shared/help_badge.mjs?v=202612241340";
-import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202612241340";
-import { BRAND, chainCallback, chainHandler, keepDomWidgetWidthAuto, notifyQgChange, showToast, zh, zhPair, zhCount, zhSep, zhEnd } from "../shared/index.mjs?v=202612241340";
-import { WIDGET_FRAME, fillNodeHeight, holdVueNodeMinWidth } from "../shared/panel_layout.mjs?v=202612241340";
-import { hideInputsInDef, hideWidget as collapseWidget } from "../shared/widget_visibility.mjs?v=202612241340";
+import { sizeFor } from "../shared/node_width.mjs?v=202612252314";
+import { badgeCenter } from "../shared/help_badge.mjs?v=202612252314";
+import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202612252314";
+import { BRAND, chainCallback, chainHandler, keepDomWidgetWidthAuto, notifyQgChange, showToast, zh, zhPair, zhCount, zhSep, zhEnd } from "../shared/index.mjs?v=202612252314";
+import { WIDGET_FRAME, fillNodeHeight, holdVueNodeMinWidth } from "../shared/panel_layout.mjs?v=202612252314";
+import { hideInputsInDef, hideWidget as collapseWidget } from "../shared/widget_visibility.mjs?v=202612252314";
 import {
   closeSettingsMenu,
   gearIconSvg,
   loadSettings,
   openSettingsMenu,
-} from "../shared/settings_menu.mjs?v=202612241340";
+} from "../shared/settings_menu.mjs?v=202612252314";
 // 设置表真相源在 shared：LoRA 加载器与 LoRA 堆开同一张面板、存同一份偏好。
-import { LORA_SETTINGS_SCOPE, LORA_SETTINGS_SCHEMA } from "../shared/lora_settings.mjs?v=202612241340";
-import { makeScrubInput } from "../shared/scrub_input.mjs?v=202612241340";
-import { isAppShortcut, keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612241340";
-import { resetUnknownValues } from "../shared/widget_card_math.mjs?v=202612241340";
-import { boxRowInputs, boxRowsWidget, boxesOf, hostBox, rowsInputName, workflowNodes } from "../shared/lora_box.mjs?v=202612241340";
-import { fitNodeToPanelHeight, pinPanelToNodeHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612241340";
-import { SETTINGS_PROPERTY, releaseStackRow, stackRowOwners } from "../shared/workflow_switches.mjs?v=202612241340";
+import { LORA_SETTINGS_SCOPE, LORA_SETTINGS_SCHEMA } from "../shared/lora_settings.mjs?v=202612252314";
+import { makeScrubInput } from "../shared/scrub_input.mjs?v=202612252314";
+import { isAppShortcut, keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612252314";
+import { resetUnknownValues } from "../shared/widget_card_math.mjs?v=202612252314";
+import { boxRowInputs, boxRowsWidget, boxesOf, hostBox, rowsInputName, workflowNodes } from "../shared/lora_box.mjs?v=202612252314";
+import { fitNodeToPanelHeight, pinPanelToNodeHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612252314";
+import { SETTINGS_PROPERTY, releaseStackRow, stackRowOwners } from "../shared/workflow_switches.mjs?v=202612252314";
 import {
   BYPASS_MODE,
   DEFAULT_STEP,
@@ -74,11 +74,11 @@ import {
   loraStackKeyAction,
   readLoraInfo,
   triggerGroups,
-} from "../shared/lora_stack.mjs?v=202612241340";
-import { civitaiButtonLabel, civitaiFailureText, pictureErrorText } from "../shared/civitai_lookup.mjs?v=202612241340";
+} from "../shared/lora_stack.mjs?v=202612252314";
+import { civitaiButtonLabel, civitaiFailureText, pictureErrorText } from "../shared/civitai_lookup.mjs?v=202612252314";
 // 查询编排（哈希 → 问 Civitai → 存侧车 → 存预览图）与 QG LoRA 堆共用一份，
 // UI 差异全在回调里：这里弹 toast + pictureSaved()。
-import { lookupCivitaiInfo } from "../shared/civitai_flow.mjs?v=202612241340";
+import { lookupCivitaiInfo } from "../shared/civitai_flow.mjs?v=202612252314";
 
 const NODE_CLASS = "QG_LoraLoader";
 // 1.x 时代的存档把面板自己的空值存在 on_missing 的位置上（按位回填）；读回来

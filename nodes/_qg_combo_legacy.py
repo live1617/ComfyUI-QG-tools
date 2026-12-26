@@ -698,6 +698,35 @@ LEGACY = {
     "QG_ForLoopStart": {
         "mode": {"simple": "简单", "List": "列表"},
     },
+    # 老节点加强时新增的选项（align_mode），补登以便中文界面显示。
+    "QG_TiledUpscaleStitch": {
+        "align_mode": {
+            "off": "关闭",
+            "translation": "邻域平移配准",
+        },
+    },
+    # 新节点，没有老中文值要兼容；登记在这里是为了中文界面显示（同输入内中文不重复）。
+    "QG_TileMerge": {
+        "blend_mode": {
+            "multi_band": "多频段",
+            "gaussian": "高斯",
+            "linear": "线性",
+            "none": "无",
+        },
+        "color_fit": {
+            "overlap": "重叠自洽",
+            "histogram": "直方图",
+            "none": "无",
+        },
+        "align_mode": {
+            "off": "关闭",
+            "translation": "邻域平移配准",
+        },
+        "seam_mode": {
+            "none": "无",
+            "dp": "动态规划",
+        },
+    },
 }
 
 

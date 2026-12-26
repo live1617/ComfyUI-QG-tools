@@ -792,3 +792,54 @@ QG_MaskCrop / QG_CropRestore 的裁剪与贴回链路按孤海口径对齐过；
 - 基线 `reports/qg_object_info.v3-baseline.json` 精确更新 `QG_LayoutBox` 条目以匹配 v0.11.0 契约变更，其余 106 节点不变；`verify_v3_contract.py` 107/107 一致。
 - 门禁全绿：`_check_layout_box.py` 171/171、`_check_layout_box_js.cjs` 220/220、`js_check.py` 101/0、三 `--check`、`_check_lora_shared` 32/32、`_check_zh_node_defs`、`verify_i18n` / `verify_bilingual` / `verify_display_names` / `verify_categories` / `verify_origin` / `_check_declarations` / `_check_note` / `_check_load_image` / `_check_obp_upstream_crop` / `_check_load_image_drag` / `scan_violations` / `scan_frontend_zh`；`git diff --check` 干净。
 - 发布说明 `dist/release-notes-v0.11.1.md`；zip `dist/ComfyUI-QG-tools-v0.11.1.zip`。
+
+## 新增 QG_TiledSquareUpscale 方形切块超分（2026-12-25，108 节点）
+
+用户要求新增固定边长正方形切块节点；参考 ItsGemTools（MIT）「Tiled Square Upscale」的功能形态与 2048 训练切片口径，代码自行实现、零行复制。
+
+- `nodes/qg_tiled_square_upscale.py`：V3 `io.ComfyNode`。`tile_size` 默认 2048、范围 512–2048（step 32），所有 tile 恒为 S×S 正方形；起点沿每轴等距均分、首尾贴边、实际重叠不小于请求值（上限 `side/2`）；成图按输入长宽比等比取整（`_aspect_size`），无 `multiple=32` 下的 ~1% 比例漂移；最多 144 块，超限报错。输出 6 路沿用 `QG_TILE_STITCHER`（`version=2`, `square=True`），可直接接现有 `QG_TiledUpscaleStitch` 拼回，老节点行为不变。
+- 登记：`tools/add_node.py --spec tools/add_node.tiled_square_upscale.json --apply` 一次改完 14 处声明并生成 NODE-ORIGINS / THIRD-PARTY-NOTICES / zh_node_defs；同步 README_EN.md；模块串 `202612241340 → 202612250020`（253 处）；`reports/qg_object_info.v3-baseline.json` 精确追加新节点条目（108 节点），`verify_v3_contract.py` 108/108 一致。
+- 修复 `tools/add_node.py` 来源说明正则以兼容当前 README 的「0 个搬运」措辞；把 `_check_output_tooltips.py` 门槛从 106 同步为 107（登记后自动 +1 到 108）。
+- 测试：`tools/_check_tiled_square_upscale.py`（1470 项几何/契约/边界/拼回链路）收进 `regress.py:CHECKS`；SIZES 实测 `computeSize 210x254`，与登记 `h=254` 一致。
+- 未提交；8188 未动。
+
+## 修正尺寸表登记不足与 README 计数漏改（2026-12-25，108 节点）
+
+全量实测 `web/shared/node_width.mjs` 的 `h` 与真机 `computeSize()`（本包 108 节点逐项），发现 9 个非自管理节点的登记表滞后，会因 `pinNodeSize` 在 `onNodeCreated` 写入 `node.size[1]` 而裁掉底部输出槽：
+
+- `QG_TiledUpscale` 254→278、`QG_ColorCorrect` 178→322、`QG_ForLoopStart` 118→290、`QG_ForLoopEnd` 98→182、`QG_KandinskyUpscale` 300→370、`QG_MaskRefine` 270→342、`QG_StitchInpaint` 140→198、`QG_ImageMergeMask` 170→194、`QG_MaskColorize` 162→170；`minH` 同步回填，过时的注释一并更正。
+- 顶部字段说明修正：`h` 并非「只作数据和展示用」，通用钉宽管线确实会写 `size[1]`，写小会裁槽。
+- 另 2 项 `QG_LoraLoader`（430x202 vs cs 320x210）与 `QG_TripleLoader`（430x210 vs cs 210x218）为 `own: true` 自管理高度的探针假红，真机截图确认两节点底部输出槽完整，未改动。
+- 修复 README 计数漏改：`README.md:16`「107 个节点覆盖」→108；`README_EN.md` 来源说明「Of the 107 nodes…107 are original…61 were inspired」→108/108/62。同步给 `tools/add_node.py` 补上这两处规则，避免后续新增节点再漏。
+- 模块版本串 `202612250020 → 202612250045`（253 处）；全量 26 项门禁逐项单跑全绿，`_probe_sizes_vs_table.cjs` 本包 106/108 PASS（余 2 项即上述 own 假红），`git diff --check` 干净。备份 `.backup/sizes-h-fix-20261225/`（工作区）。
+
+未提交；8188 未动。
+
+## QG_TiledUpscaleStitch 四项增强（2026-12-25，108 节点）
+
+对标 ItsGemTools「Tiled Upscale Stitch」的四项能力，按用户确认补齐；全部自研实现、零行复制，默认参数保持原有 AusBoss 兼容路径逐位一致。
+
+- `nodes/_qg_tile_stitch_enhance.py`（新增）：高通去低频 + Hann 窗 + 普通相位相关 + 抛物线亚像素插值，用归位前后归一化相关性核实（《0.45 或增益 <0.05 即跳过》），返回 `(dx, dy, contrast, corr)`；`apply_shift`、`fix_edge_band`（只回退明显偏暗的外缘）、`ramp_edge`（窄带独占，band=0 退化为 `_ramp`）、`tone_match`（共享带逐通道 gain+bias 限幅拉齐）。
+- `nodes/_qg_tile_image_helpers.py`：`_join` 扩展 `align_mode / max_align_shift / blend_band / diagnostics`。行优先处理，维护 `raw_total/coverage`；translation 模式仅在已拼入的共享区做掩膜配准，超限与低置信写入诊断；增强路径（`align_mode='translation'` 或 `blend_band>0`）启用边缘修复（`fix_edge_band`，最多 6 px，只改明显偏暗外缘），`blend_band>0` 再用窄带权重与色调拉齐；默认路径与旧公式逐位一致。
+- `nodes/qg_tiled_upscale_stitch.py`：保留 `align` 布尔（旧工作流兼容，ECC），新增 `align_mode`（off/translation，默认 off）、`max_align_shift`（默认 64）、`blend_band`（默认 0）与 `diagnostics` STRING 输出；`is_input_list` 下所有标量统一解包，多图诊断带 `--- Picture N ---` 分隔。
+- 同步：`node_width.mjs` 实测 `h 126→198`；`locales/zh/nodeDefs.json` + 生成 `zh_node_defs.mjs`（含修 color_match tooltip「三种」→「四种」）；README 中英同步；模块串 `202612250045 → 202612250110`（253 处）；`reports/qg_object_info.v3-baseline.json` 精确替换本节点条目，其余 107 节点不变。
+- 测试：`tools/_check_tiled_stitch_enhanced.py`（41 项）收进 `regress.py:CHECKS`；更新历史门禁 `_check_tiled_stitch_v3_offline.py` 以兼容新增输出（其 V1 备份目录已缺失，属于既有历史遗留）。备份 `.backup/stitch-enhance-20261225/`。
+
+未提交；8188 未动。
+
+## 切块超分与拼回代码审查修复（2026-12-25）
+
+- 修复 `ramp_edge` 窄带权重错位（严重）：原实现把先写块的 fall 渐变放在共享区开头、后写块的 rise 渐变放在共享区末尾，两者在共享区不重叠，中间出现权重全 0 的黑带（实测 band=8 时共享区像素跌至 0.000）。改为两侧渐变都落在共享区靠前侧、逐点互补和恒为 1；3x3 网格二维权重和实测恒为 1.0000。
+- 修复 `_side_length` 倍数吸附：`max(SIDE_MIN, wanted)` 在 `multiple` 非 512 约数时会返回非倍数边长（如 multiple=100 → 512）。改为 `min(cap, max(ceil(SIDE_MIN/step)*step, wanted))`，并把 step 夹在 2048 内。
+- 修正 overlap 文案：代码把实际重叠封顶在边长一半（`min(overlap, side//2)`），而英文/中文 tooltip 与 README 只写「可能更大」。同步校正中英 tooltip、README 中英与 `plan_square_tiles` 注释；模块串 `202612250110 → 202612250130`（253 处）。
+- 测试：`_check_tiled_stitch_enhanced.py` 把错误的错位互补断言改为按共享区真实对齐（`fall[72:96] + rise[0:24]`），新增窄带拼回无黑带集成断言（47/47）；`_check_tiled_square_upscale.py` multiple 覆盖扩至 6 档并加 `_side_length` 吸附断言（2911/2911）。备份 `.backup/stitch-bugfix-20261225/`。
+
+未提交；8188 未动。
+
+## 发版 v0.11.2（2026-12-26，110 节点）
+
+- 新增 3 个原创节点：`QG_TiledSquareUpscale`（切块(分辨率)）、`QG_TileMerge`（切块拼回(高级)）、`QG_TileSeamMetrics`（接缝评估）；`QG_TiledUpscaleStitch` 新增 `align_mode/max_align_shift/blend_band/diagnostics`。节点总数 107→110，全部原创，node_id 不变。
+- 中文显示名统一：`QG_TiledUpscale`→切块(像素)、`QG_TiledSquareUpscale`→切块(分辨率)、`QG_TiledUpscaleStitch`→切块拼回、`QG_TileMerge`→切块拼回(高级)；旧名保留为搜索别名，英文 display_name 未改。
+- 拼回算法审查修复：`_narrow_band` 渐变方向、`shared_bbox` 细长共享带配准、`_grey_window` 逐轴缩放与加窗前细节 std 判据、多帧逐帧参考与裁块后除、极小画布 seam_metrics 空切片 NaN、Tensor 型 `stitcher.tiles` 布尔歧义、`blend_band`+`multi_band` 提示；合并重复相位相关实现，移除死函数 `official_grid_plan`。
+- 同步：模块串 `202612251055 → 202612252314`（253 处）；`sync_translation_pack --apply` 重导汉化包；V3 基线更新 4 个改名节点别名（110 节点契约一致）。
+- 发版说明 `dist/release-notes-v0.11.2.md`；zip `dist/ComfyUI-QG-tools-v0.11.2.zip`（3.0 MB，286 条目）。8188 主实例未动。
