@@ -1,3 +1,6 @@
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026 ausboss · MIT（全文见 licenses/ComfyUI-AusBoss-LICENSE.txt）
+# Modified for ComfyUI-QG-tools on 2026-12-27；含 ComfyUI-AusBoss nodes/_color_helpers.py（MIT）移植内容。
 """Color helpers shared by QG-tools nodes: fill-color parsing and LAB
 statistics matching.
 

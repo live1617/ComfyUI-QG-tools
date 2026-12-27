@@ -30,7 +30,7 @@
  */
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612252314";
+import { sizeFor } from "../shared/node_width.mjs?v=202612270950";
 
 const NODE_CLASS = "QG_TripleLoader";
 const PRETTY_WIDGETS = new Set(["unet_name", "clip_name", "vae_name"]);
@@ -40,6 +40,7 @@ const PRETTY_WIDGETS = new Set(["unet_name", "clip_name", "vae_name"]);
 // 仅在节点创建时设置一次；工作流加载时 configure() 会用保存的 size 覆盖，
 // 用户手动调整过的宽度不会丢。高度取当前值，不改变默认高度行为。
 const DEFAULT_WIDTH = sizeFor("QG_TripleLoader").w;
+const DEFAULT_HEIGHT = sizeFor("QG_TripleLoader").h;
 
 // nodeId -> { element, widgets: [widget...], observer }
 const patchedNodes = new Map();
@@ -166,11 +167,14 @@ app.registerExtension({
         nodeType.prototype.onNodeCreated = function () {
             const r = onNodeCreated ? onNodeCreated.apply(this, arguments) : undefined;
 
-            // 新建节点默认宽度（高度不变）；保存过 size 的工作流会在 configure() 时覆盖
+            // 新建节点默认宽度（高度取尺寸表；保存过 size 的工作流会在 configure() 时覆盖）
             try {
-                // 🔴 1.58.5 的 node.size 是 Float64Array，Array.isArray 判不到 →
-                // 新建时高度永远退回 60，而 Vue 外壳按 6 行控件撑到 296，节点几何与画面脱节。
-                const h = (Array.isArray(this.size) || ArrayBuffer.isView(this.size)) ? this.size[1] : 60;
+                // 🔴 1.58.5 的 node.size 是跨 realm 的 Float64Array：Array.isArray 与
+                // ArrayBuffer.isView 实测都判不到 → 高度曾经永远退回 60，节点被裁掉
+                // 五分之四。高度直接用尺寸表登记值，不再从 this.size 猜。
+                const h = DEFAULT_HEIGHT
+                    ?? (this.size && typeof this.size.length === "number"
+                        && Number.isFinite(Number(this.size[1])) ? Number(this.size[1]) : 60);
                 this.size = [DEFAULT_WIDTH, h];
                 if (typeof this.setDirtyCanvas === "function") {
                     this.setDirtyCanvas(true, true);

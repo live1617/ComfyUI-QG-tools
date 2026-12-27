@@ -1,14 +1,14 @@
 {
   "pack": "ComfyUI-QG-tools",
-  "updated": "2026-12-22",
+  "updated": "2026-12-27",
   "about": "每个节点的来源清单。发布前由 tools/verify_origin.py 校验：本文件的 ID 集合必须等于实际注册的节点集合；README「节点来源」表与本表必须一致；搬运节点的源文件头必须保留上游出处。",
   "legend": {
     "original": "原创 —— 代码是自己写的，三种都算：① 从零实现；② 参考过上游的用法/思路后自己重写（reference.relation = idea）；③ 合并作者自己的旧插件（relation = own）。reference 只记录参考对象，不代表代码来自上游",
     "ported": "搬运 —— 整段照抄上游代码，只改类名 / 节点 ID / 分类 / 显示名 / 中文文案，逻辑一行没动"
   },
   "counts": {
-    "total": 110,
-    "original": 110,
+    "total": 117,
+    "original": 117,
     "ported": 0
   },
   "upstreams": {
@@ -1505,6 +1505,98 @@
       "origin": "original",
       "upstream": null,
       "note": "自写节点（把同工作区自研独立插件 ComfyUI-SeamLab 的接缝评估节点 SEAM_SeamMetrics 搬到 QG）。算法层复用 nodes/_qg_tile_merge_helpers.py 的 seam_metrics（与 QG_TileMerge 的 seam_score 同一套无参考评估），未引入第三方代码；节点层保留 image / reference / tile_size / overlap / stitcher 五个输入与 score / report 两个输出，stitcher 可选且改为 QG_TILE_STITCHER（接 QG 切块节点的缝合器时用真实 plan），多帧逐帧评估取均值，报告首行带 QG_TileSeamMetrics 前缀；无前端脚本。自带 tools/_check_tile_seam_metrics.py（23 项断言）收进 regress。"
+    },
+    {
+      "id": "QG_Text",
+      "display": "文本卡片",
+      "file": "nodes/qg_text.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户以本机 AusBoss「文本」节点截图为视觉参考，要求在 QG-tools 内新增同款卡片式文本节点：多行文本框 + 一份 STRING 原样输出、中文占位符「提示词、字幕或共用文字」、左下角铅笔装饰与 ✦ 常规/大字外观切换。后端与前端均独立实现，零行复制上游代码，不隐藏原生 widget（widget-to-input、存档、动态提示词均保持原样）。与 QG_StringConstantMultiline 的分工：那个默认去除换行并带开关，这个始终原样透传。自带 tools/_check_qg_text.py 收进 regress。"
+    },
+    {
+      "id": "QG_EditLock",
+      "display": "编辑锁定",
+      "file": "nodes/qg_edit_lock.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "封装自写。节点形态与工作流契约参考 AusBoss「Edit Lock 🆎」（MIT），算法层独立移植为 nodes/_qg_edit_lock_helpers.py（并复用本包 nodes/_qg_realign_helpers.py，MIT 版权注释保留、THIRD-PARTY-NOTICES 收录）；节点层改为 V3 io.ComfyNode，自定义类型 QG_EDIT_LOCK，新增中文遗留下拉 coerce。与 QG_EditLockRestore 配套。",
+      "reference": {
+        "plugin": "ComfyUI-AusBoss",
+        "license": "MIT",
+        "relation": "idea",
+        "node": "Edit Lock 🆎"
+      }
+    },
+    {
+      "id": "QG_EditLockRestore",
+      "display": "编辑锁定还原",
+      "file": "nodes/qg_edit_lock_restore.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "封装自写。节点形态与工作流契约参考 AusBoss「Edit Lock Restore 🆎」（MIT），算法层独立移植为 nodes/_qg_edit_lock_helpers.py 与 nodes/_qg_edit_tint_helpers.py（MIT 版权注释保留、THIRD-PARTY-NOTICES 收录）；节点层改为 V3 io.ComfyNode，自定义类型 QG_EDIT_LOCK。与 QG_EditLock 配套。",
+      "reference": {
+        "plugin": "ComfyUI-AusBoss",
+        "license": "MIT",
+        "relation": "idea",
+        "node": "Edit Lock Restore 🆎"
+      }
+    },
+    {
+      "id": "QG_KeepDetail",
+      "display": "保留细节",
+      "file": "nodes/qg_keep_detail.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "封装自写。节点形态与工作流契约参考 AusBoss「Keep Detail 🆎」（MIT），算法层独立移植为 nodes/_qg_detail_helpers.py（线性光频域分离 + 引导滤波 / 高斯模糊，MIT 版权注释保留、THIRD-PARTY-NOTICES 收录），预览图写入为 QG 自写 nodes/_qg_preview_helpers.py；节点层改为 V3 io.ComfyNode，前端卡片 web/qg_keep_detail/index.js 与浏览器端实时预览算法 live_detail.mjs 均自写，零依赖 AusBoss 前端模块。",
+      "reference": {
+        "plugin": "ComfyUI-AusBoss",
+        "license": "MIT",
+        "relation": "idea",
+        "node": "Keep Detail 🆎"
+      }
+    },
+    {
+      "id": "QG_CanvasSize",
+      "display": "画布尺寸",
+      "file": "nodes/qg_canvas_size.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "封装自写。节点形态与工作流契约参考 AusBoss「Latent Size 🆎」（MIT），纯几何算法移植为 web/qg_canvas_size/resolution_math.mjs（比例锁定吸附、拖拽映射、等像素预算、快捷尺寸阶梯）；后端为 V3 io.ComfyNode，前端卡片 web/qg_canvas_size/index.js 自写、复用 QG 共享微调/齿轮/隐藏控件模块，零依赖 AusBoss 前端模块。",
+      "reference": {
+        "plugin": "ComfyUI-AusBoss",
+        "license": "MIT",
+        "relation": "idea",
+        "node": "Latent Size 🆎"
+      }
+    },
+    {
+      "id": "QG_AlignImage",
+      "display": "对齐图像",
+      "file": "nodes/qg_align_image.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "封装自写。节点形态与工作流契约参考 AusBoss「Align Image 🆎」（MIT），对齐算法移植为 nodes/_qg_align_helpers.py（复用 QG 自有 _qg_pad_helpers 原语，MIT 版权注释保留、THIRD-PARTY-NOTICES 收录）；后端为 V3 io.ComfyNode，前端卡片 web/qg_align_image/index.js 自写，零依赖 AusBoss 前端模块。",
+      "reference": {
+        "plugin": "ComfyUI-AusBoss",
+        "license": "MIT",
+        "relation": "idea",
+        "node": "Align Image 🆎"
+      }
+    },
+    {
+      "id": "QG_IgnoreGroups",
+      "display": "忽略多组",
+      "file": "nodes/qg_ignore_groups.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "封装自写。节点形态与交互参考 Goohaitools-comfyui 的「忽略多组 孤海」（GPL-3.0）：画布编组开关列表、绕过/禁用路由、默认/始终1个/最多1个模式、筛选与设置浮层；后端为 V3 io.ComfyNode，前端 web/qg_ignore_groups/index.js 完全自行实现，零依赖上游前端模块。",
+      "reference": {
+        "plugin": "Goohaitools-comfyui",
+        "license": "GPL-3.0",
+        "relation": "idea",
+        "node": "忽略多组 孤海"
+      }
     }
   ],
   "sections": [
@@ -2152,6 +2244,109 @@
       "nodes": [
         "QG_TileSeamMetrics"
       ]
+    },
+    {
+      "anchor": "## 文本卡片",
+      "nodes": [
+        "QG_Text"
+      ]
+    },
+    {
+      "anchor": "## 编辑锁定",
+      "nodes": [
+        "QG_EditLock"
+      ]
+    },
+    {
+      "anchor": "## 编辑锁定还原",
+      "nodes": [
+        "QG_EditLockRestore"
+      ]
+    },
+    {
+      "anchor": "## 保留细节",
+      "nodes": [
+        "QG_KeepDetail"
+      ]
+    },
+    {
+      "anchor": "## 画布尺寸",
+      "nodes": [
+        "QG_CanvasSize"
+      ]
+    },
+    {
+      "anchor": "## 对齐图像",
+      "nodes": [
+        "QG_AlignImage"
+      ]
+    },
+    {
+      "anchor": "## 忽略多组",
+      "nodes": [
+        "QG_IgnoreGroups"
+      ]
+    }
+  ],
+  "ported_parts": [
+    {
+      "node": "QG_EditLock",
+      "upstream": "ComfyUI-AusBoss",
+      "upstream_node": "Edit Lock 🆎",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 ausboss",
+      "local_files": [
+        "nodes/_qg_edit_lock_helpers.py",
+        "nodes/_qg_realign_helpers.py"
+      ],
+      "note": "节点层与界面自写；后端算法辅助模块移植自 AusBoss（MIT），已保留署名与修改声明。"
+    },
+    {
+      "node": "QG_EditLockRestore",
+      "upstream": "ComfyUI-AusBoss",
+      "upstream_node": "Edit Lock Restore 🆎",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 ausboss",
+      "local_files": [
+        "nodes/_qg_edit_lock_helpers.py",
+        "nodes/_qg_edit_tint_helpers.py",
+        "nodes/_qg_realign_helpers.py"
+      ],
+      "note": "节点层与界面自写；后端算法辅助模块移植自 AusBoss（MIT），已保留署名与修改声明。"
+    },
+    {
+      "node": "QG_KeepDetail",
+      "upstream": "ComfyUI-AusBoss",
+      "upstream_node": "Keep Detail 🆎",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 ausboss",
+      "local_files": [
+        "nodes/_qg_detail_helpers.py"
+      ],
+      "note": "节点层、前端卡片与实时预览自写；线性光细节分离与引导滤波辅助模块移植自 AusBoss（MIT）。"
+    },
+    {
+      "node": "QG_CanvasSize",
+      "upstream": "ComfyUI-AusBoss",
+      "upstream_node": "Latent Size 🆎",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 ausboss",
+      "local_files": [
+        "web/qg_canvas_size/resolution_math.mjs"
+      ],
+      "note": "节点层与前端卡片自写；纯几何运算模块移植自 AusBoss（MIT），并已移除面板未使用的上游导出。"
+    },
+    {
+      "node": "QG_AlignImage",
+      "upstream": "ComfyUI-AusBoss",
+      "upstream_node": "Align Image 🆎",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 ausboss",
+      "local_files": [
+        "nodes/_qg_align_helpers.py",
+        "nodes/_qg_pad_helpers.py"
+      ],
+      "note": "节点层与前端卡片自写；倍数对齐辅助模块移植自 AusBoss（MIT），复用本包填充原语。"
     }
   ]
 }

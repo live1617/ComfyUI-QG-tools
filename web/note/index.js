@@ -26,10 +26,19 @@
  * 后端节点：nodes/qg_note.py。改本文件只需 F5 刷新页面。
  */
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202612252314";
-import { pinCategory } from "../shared/category_zh.mjs?v=202612252314";
+import { zhPair } from "../shared/zh.mjs?v=202612270950";
+import { pinCategory } from "../shared/category_zh.mjs?v=202612270950";
+import { sizeFor } from "../shared/node_width.mjs?v=202612270950";
 
 const NODE_TYPE = "QG_Note";
+// 尺寸表的唯一真相源：默认 560×120、最小 120×60。
+// QG_Note 在 registerCustomNodes 里会覆盖 /object_info 自动生成的类，绕过了
+// pinNodeSize 的 onNodeCreated，所以这里自己把表里的默认值与最小尺寸落到实例上。
+const SIZE = sizeFor(NODE_TYPE);
+const DEFAULT_W = SIZE.w ?? 560;
+const DEFAULT_H = SIZE.h ?? 120;
+const MIN_W = SIZE.minW ?? 120;
+const MIN_H = SIZE.minH ?? 60;
 /**
  * 便签身份判断。
  *
@@ -328,7 +337,9 @@ class QGNoteNode extends LGraphNode {
         this.isVirtualNode = true;
         this.serialize_widgets = true;
         this.resizable = true;
-        this.size = [560, 120];
+        this.size = [DEFAULT_W, DEFAULT_H];
+        this.minWidth = MIN_W;
+        this.minHeight = MIN_H;
         this.color = "#fff0";
         this.bgcolor = "transparent";
         this.properties = { ...DEFAULTS, text: defaultText() };
@@ -350,8 +361,8 @@ class QGNoteNode extends LGraphNode {
         if (p.text === undefined || p.text === null) p.text = defaultText();
         // 从别处复制 / 旧版本迁移时补一份最小尺寸，避免出现 0 宽节点
         this.size = [
-            Math.max(120, Number(this.size?.[0]) || 560),
-            Math.max(60, Number(this.size?.[1]) || 120),
+            Math.max(MIN_W, Number(this.size?.[0]) || DEFAULT_W),
+            Math.max(MIN_H, Number(this.size?.[1]) || DEFAULT_H),
         ];
         this.color = "#fff0";
         this.bgcolor = "transparent";
@@ -633,7 +644,8 @@ class QGNoteNode extends LGraphNode {
 
     onMouseDown(evt, pos) {
         if (this.editing) return false;
-        if (evt?.button === 0 && this.linkAreas.length && Array.isArray(pos)) {
+        if (evt?.button === 0 && this.linkAreas.length
+            && pos && typeof pos.length === "number" && pos.length >= 2) {
             for (const a of this.linkAreas) {
                 if (pos[0] >= a.x && pos[0] <= a.x + a.w && pos[1] >= a.y && pos[1] <= a.y + a.h) {
                     this.openLink(a.url);
@@ -649,12 +661,12 @@ class QGNoteNode extends LGraphNode {
     onDblClick() { this.openEditor(); }
 
     onResize(size) {
-        // 🔴 1.58.5 的 size 参数可能是 Float64Array，也可能是 Rectangle 类数组，
+        // 🔴 1.58.5 的 size 参数可能是跨 realm 的 Float64Array，也可能是 Rectangle 类数组，
         // 两种都过不了 Array.isArray；只要能按下标读到两个有限数就按尺寸处理。
         if (size && typeof size.length === "number" && size.length >= 2
             && Number.isFinite(size[0]) && Number.isFinite(size[1])) {
-            this.size[0] = Math.max(120, size[0]);
-            this.size[1] = Math.max(60, size[1]);
+            this.size[0] = Math.max(MIN_W, size[0]);
+            this.size[1] = Math.max(MIN_H, size[1]);
             this.repaint();
         }
     }

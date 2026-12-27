@@ -20,8 +20,6 @@ float16 / bfloat16 输入在内部提升到 float32 累加，出口转回原 dty
 """
 from __future__ import annotations
 
-import math
-
 import torch
 import torch.nn.functional as F
 

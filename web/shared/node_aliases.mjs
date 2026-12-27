@@ -404,6 +404,27 @@ export const NODE_ALIASES = {
     QG_TileSeamMetrics: [
         "seam metrics", "seam score", "seam check", "seam quality", "tile seams", "seam evaluation", "接缝评估", "接缝评分", "接缝质量", "接缝指标", "评估", "接缝", "qg",
     ],
+    QG_Text: [
+        "text", "text card", "text node", "text box", "multiline text", "prompt", "caption", "shared text", "string", "文本卡片", "文本", "文本节点", "多行文本", "文本框", "提示词", "字幕", "共用文字", "qg",
+    ],
+    QG_EditLock: [
+        "edit lock", "pixel drift", "pixel shift", "color shift", "consistency", "keep unchanged", "preserve original", "no drift edit", "编辑锁定", "锁定", "防漂移", "保持原图", "局部编辑", "qg",
+    ],
+    QG_EditLockRestore: [
+        "edit lock restore", "restore original pixels", "paste back", "keep unchanged", "编辑锁定还原", "还原", "回贴原图", "去偏色", "qg",
+    ],
+    QG_KeepDetail: [
+        "keep detail", "frequency separation", "restore texture", "skin texture", "detail transfer", "high pass", "fine detail", "guided filter", "保留细节", "细节还原", "纹理", "高频分离", "皮肤纹理", "细节大小", "qg",
+    ],
+    QG_CanvasSize: [
+        "canvas size", "resolution", "aspect ratio", "size", "width height", "canvas", "empty latent", "ratio chips", "megapixels", "画布尺寸", "尺寸", "比例", "分辨率", "空 latent", "百万像素", "qg",
+    ],
+    QG_AlignImage: [
+        "align", "align image", "multiple of 8", "multiple of 16", "divisible", "divisible by", "snap size", "resize to multiple", "image resize", "对齐图像", "倍数", "整除", "尺寸对齐", "qg",
+    ],
+    QG_IgnoreGroups: [
+        "ignore groups", "group toggle", "bypass group", "disable group", "group switch", "ignore group", "multi groups", "忽略多组", "编组开关", "分组开关", "绕过编组", "禁用编组", "多组控制", "qg",
+    ],
 };
 
 export const NODE_ALIAS_COUNT = Object.keys(NODE_ALIASES).length;

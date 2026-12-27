@@ -14,12 +14,12 @@
  */
 
 import { app } from "/scripts/app.js";
-import { chainCallback } from "../shared/index.mjs?v=202612252314";
-import { wantsChinese } from "../shared/zh.mjs?v=202612252314";
+import { chainCallback } from "../shared/index.mjs?v=202612270950";
+import { wantsChinese } from "../shared/zh.mjs?v=202612270950";
 import {
     hideWidget,
     showWidget,
-} from "../shared/widget_visibility.mjs?v=202612252314";
+} from "../shared/widget_visibility.mjs?v=202612270950";
 
 const NODE_TYPE = "QG_TileMerge";
 const TOGGLE_NAME = "tile_merge_advanced";

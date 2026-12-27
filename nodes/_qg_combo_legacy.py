@@ -727,6 +727,39 @@ LEGACY = {
             "dp": "动态规划",
         },
     },
+    "QG_EditLock": {
+        "lock": {
+            "auto": "自动",
+            "always": "始终",
+            "off": "关",
+        },
+    },
+    "QG_AlignImage": {
+        # 新节点，没有老中文值要兼容；登记在这里是为了中文界面显示。
+        "mode": {
+            "resize": "缩放",
+            "crop": "裁剪",
+            "pad": "扩边",
+        },
+        "crop_position": {
+            "center": "居中",
+            "top": "上",
+            "bottom": "下",
+            "left": "左",
+            "right": "右",
+        },
+        "pad_position": {
+            "center": "居中",
+            "top": "上",
+            "bottom": "下",
+            "left": "左",
+            "right": "右",
+        },
+        "pad_fill": {
+            "replicate": "边缘延伸",
+            "color": "纯色",
+        },
+    },
 }
 
 

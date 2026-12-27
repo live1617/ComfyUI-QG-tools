@@ -6,7 +6,7 @@
 
 ## 节点来源（原创 / 搬运）
 
-110 个节点 = **110 原创**（其中 63 个参考上游思路重写、24 个搬自作者自有插件） + **0 搬运**。
+117 个节点 = **117 原创**（其中 69 个参考上游思路重写、24 个搬自作者自有插件） + **0 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**
 
@@ -129,5 +129,12 @@
 | `QG_TiledSquareUpscale` | 切块(分辨率) | 原创 | 本插件自己写（参考 ItsGemTools（MIT）「Tiled Square Upscale (ItsGemTools)」的用法，代码重写）；自写节点。用户要求新增固定边长正方形切块节点，参考 ItsGemTools（MIT）Tiled Square Upscale 的功能形态与 QwenImage 2.1 2048x2048 训练切片口径，代码完全自己实现，零行复制。tile_size 默认 2048、范围 512-2048（step 32），每块恒为 S×S 正方形、首尾贴边、起点等距均分、实际重叠不小于请求值（上限 side/2）；成图按输入长宽比等比取整；输出 6 路沿用 QG_TILE_STITCHER 契约，可直接接 QG_TiledUpscaleStitch 拼回。自带 tools/_check_tiled_square_upscale.py（1470 项）收进 regress。 |
 | `QG_TileMerge` | 切块拼回(高级) | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Tiled Upscale Stitch 🆎」的用法，代码重写）；自写节点（方案 A：把同工作区自研独立插件 ComfyUI-SeamLab 的拼回节点移植进 QG）。算法层从 SeamLab seam_core 原样平铺为 nodes/_qg_tile_merge_helpers.py，未改动语义、未引入第三方代码；增强路径（邻域相位相关配准、窄带独占 blend_band、边缘暗带修复）与 QG_TiledUpscaleStitch 同源、功能形态参考 ComfyUI-AusBoss（MIT）Tiled Upscale Stitch。与 QG_TiledUpscaleStitch 的分工：旧节点是切块(像素)的原配拼回（参数少、默认路径），本节点开放融合方式/校色方式/配准/最小能量接缝/渐变带宽/边缘修复并输出 seam_score，供调参与 A/B 对比。stitcher 设为必填 QG_TILE_STITCHER（不保留无 stitcher 直连回退）。自带 tools/_check_tile_merge.py（110 项断言）收进 regress；前端折叠在 web/qg_tile_merge/index.js。 |
 | `QG_TileSeamMetrics` | 接缝评估 | 原创 | 本插件自己写；自写节点（把同工作区自研独立插件 ComfyUI-SeamLab 的接缝评估节点 SEAM_SeamMetrics 搬到 QG）。算法层复用 nodes/_qg_tile_merge_helpers.py 的 seam_metrics（与 QG_TileMerge 的 seam_score 同一套无参考评估），未引入第三方代码；节点层保留 image / reference / tile_size / overlap / stitcher 五个输入与 score / report 两个输出，stitcher 可选且改为 QG_TILE_STITCHER（接 QG 切块节点的缝合器时用真实 plan），多帧逐帧评估取均值，报告首行带 QG_TileSeamMetrics 前缀；无前端脚本。自带 tools/_check_tile_seam_metrics.py（23 项断言）收进 regress。 |
+| `QG_Text` | 文本卡片 | 原创 | 本插件自己写；自写节点。用户以本机 AusBoss「文本」节点截图为视觉参考，要求在 QG-tools 内新增同款卡片式文本节点：多行文本框 + 一份 STRING 原样输出、中文占位符「提示词、字幕或共用文字」、左下角铅笔装饰与 ✦ 常规/大字外观切换。后端与前端均独立实现，零行复制上游代码，不隐藏原生 widget（widget-to-input、存档、动态提示词均保持原样）。与 QG_StringConstantMultiline 的分工：那个默认去除换行并带开关，这个始终原样透传。自带 tools/_check_qg_text.py 收进 regress。 |
+| `QG_EditLock` | 编辑锁定 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Edit Lock 🆎」的用法，代码重写）；封装自写。节点形态与工作流契约参考 AusBoss「Edit Lock 🆎」（MIT），算法层独立移植为 nodes/_qg_edit_lock_helpers.py（并复用本包 nodes/_qg_realign_helpers.py，MIT 版权注释保留、THIRD-PARTY-NOTICES 收录）；节点层改为 V3 io.ComfyNode，自定义类型 QG_EDIT_LOCK，新增中文遗留下拉 coerce。与 QG_EditLockRestore 配套。 |
+| `QG_EditLockRestore` | 编辑锁定还原 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Edit Lock Restore 🆎」的用法，代码重写）；封装自写。节点形态与工作流契约参考 AusBoss「Edit Lock Restore 🆎」（MIT），算法层独立移植为 nodes/_qg_edit_lock_helpers.py 与 nodes/_qg_edit_tint_helpers.py（MIT 版权注释保留、THIRD-PARTY-NOTICES 收录）；节点层改为 V3 io.ComfyNode，自定义类型 QG_EDIT_LOCK。与 QG_EditLock 配套。 |
+| `QG_KeepDetail` | 保留细节 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Keep Detail 🆎」的用法，代码重写）；封装自写。节点形态与工作流契约参考 AusBoss「Keep Detail 🆎」（MIT），算法层独立移植为 nodes/_qg_detail_helpers.py（线性光频域分离 + 引导滤波 / 高斯模糊，MIT 版权注释保留、THIRD-PARTY-NOTICES 收录），预览图写入为 QG 自写 nodes/_qg_preview_helpers.py；节点层改为 V3 io.ComfyNode，前端卡片 web/qg_keep_detail/index.js 与浏览器端实时预览算法 live_detail.mjs 均自写，零依赖 AusBoss 前端模块。 |
+| `QG_CanvasSize` | 画布尺寸 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Latent Size 🆎」的用法，代码重写）；封装自写。节点形态与工作流契约参考 AusBoss「Latent Size 🆎」（MIT），纯几何算法移植为 web/qg_canvas_size/resolution_math.mjs（比例锁定吸附、拖拽映射、等像素预算、快捷尺寸阶梯）；后端为 V3 io.ComfyNode，前端卡片 web/qg_canvas_size/index.js 自写、复用 QG 共享微调/齿轮/隐藏控件模块，零依赖 AusBoss 前端模块。 |
+| `QG_AlignImage` | 对齐图像 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Align Image 🆎」的用法，代码重写）；封装自写。节点形态与工作流契约参考 AusBoss「Align Image 🆎」（MIT），对齐算法移植为 nodes/_qg_align_helpers.py（复用 QG 自有 _qg_pad_helpers 原语，MIT 版权注释保留、THIRD-PARTY-NOTICES 收录）；后端为 V3 io.ComfyNode，前端卡片 web/qg_align_image/index.js 自写，零依赖 AusBoss 前端模块。 |
+| `QG_IgnoreGroups` | 忽略多组 | 原创 | 本插件自己写（参考 Goohaitools-comfyui（GPL-3.0）「忽略多组 孤海」的用法，代码重写）；封装自写。节点形态与交互参考 Goohaitools-comfyui 的「忽略多组 孤海」（GPL-3.0）：画布编组开关列表、绕过/禁用路由、默认/始终1个/最多1个模式、筛选与设置浮层；后端为 V3 io.ComfyNode，前端 web/qg_ignore_groups/index.js 完全自行实现，零依赖上游前端模块。 |
 
 <!-- QG-ORIGINS:END -->

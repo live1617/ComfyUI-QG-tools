@@ -14,7 +14,7 @@
 // （shared/widget_visibility.mjs 的两套渲染器兼容都在那边处理了）。
 
 import { app } from "/scripts/app.js";
-import { setWidgetVisible } from "../shared/widget_visibility.mjs?v=202612252314";
+import { setWidgetVisible } from "../shared/widget_visibility.mjs?v=202612270950";
 
 const NODE_TYPE = "QG_ImageFitResize";
 
@@ -87,7 +87,9 @@ app.registerExtension({
         };
       }
 
-      // 首帧再收一次：有的前端在 onNodeCreated 之后还会重建 options
+      // 立即收一次：与尺寸表登记的新建高度一致，首帧就不会露出 11 个平铺控件；
+      // 首帧再收一次：有的前端在 onNodeCreated 之后还会重建 options。
+      applyVisibility(node, { resize: true });
       requestAnimationFrame(() => applyVisibility(node, { resize: true }));
       return result;
     };

@@ -42,8 +42,6 @@ Only the standard library is used -- no new dependency.
 
 from comfy_api.latest import io
 
-from ._qg_any_type import ANY
-
 # 没接线时参数就是这个对象；接上了但还没求值才是 None。两者必须分得开。
 _MISSING = object()
 

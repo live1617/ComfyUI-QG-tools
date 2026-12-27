@@ -5,7 +5,7 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**110 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**117 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
@@ -31,7 +31,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202612252314";
+import { chainCallback } from "./index.mjs?v=202612270950";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -125,9 +125,11 @@ export const SIZES = {
     QG_DisplayAny: { w: 270, minW: 250, h: 270, minH: 96, own: true },  // 预览区跟着图片比例
     QG_ExportImage: { w: 430, minW: 270, h: 645, minH: 22, own: true },  // 概要行布局
     QG_ImageCompare: { w: 430, minW: 220, h: 645, minH: 220, own: true },  // 对比台
-    QG_ImageCropRotatePad: { w: 430, minW: 330, h: 696, minH: 456, own: true },  // 高度随预览图比例浮动（692~726）,  // 三个并列面板
+    // 高度随预览图比例浮动（实测经典 677 / Vue 732，注释旧范围 692~726 已过时），h 只是新建时的名义值
+    QG_ImageCropRotatePad: { w: 430, minW: 330, h: 696, minH: 456, own: true },  // 三个并列面板
     QG_LoadImage: { w: 430, minW: 250, h: 645, minH: 312, own: true },  // 选择行 + 舞台 + 底栏，2:3
-    QG_LoraLoader: { w: 430, minW: 320, h: 202, minH: 160, own: true },  // LoRA 面板
+    // LoRA 面板：新建实测 430x210（settleHeight 按 computeSize 收敛后的高度）
+    QG_LoraLoader: { w: 430, minW: 320, h: 210, minH: 160, own: true },  // LoRA 面板
     QG_MDReader: { w: 400, minW: 140, h: 360, minH: 360, own: true },  // 文档预览（最小宽不额外限制）
     // 画板 + 底栏。预览面板是画布，压到 220 以下不能操作（见 index.js 的 PANEL_MIN_H），
     // 所以节点地板 = 面板地板 + 标题/底栏，由面板自报，表里只给新建时的高度。
@@ -153,19 +155,16 @@ export const SIZES = {
     // 长短边：3 个输入槽 + 3 个输出槽、无控件，纯后端。h 为真机 computeSize 实测值。
     QG_LongShortSide: { w: 270, minW: 220, h: 66, minH: 60 },
     // QG LoRA堆：动态高度节点（行数 = SLOT_COUNT = 24，可零行）。
-    // h 登记「24 行全填满」的实测高度 678（tmp 真机探针 _measure_slot24 实测：
-    // 零行 computeSize=102、24 行全展开 node.size[1]=678）。按最大登记才不会在
-    // 满栈时被裁掉底部输出槽；_probe_sizes_vs_table 测的是零行基准，678 也满足。
-    // 改 SLOT_COUNT / ROW_HEIGHT 后必须重测回填。
+    // 新建空堆按零行自然高 102 给紧凑默认 120；加行时前端 fitHeight() 自行长高，
+    // 24 行全展开实测 678，不需要在尺寸表里预占 678（否则空堆下方一大片空白）。
     // 宽度 430 = 与 QG_LoraLoader（LoRA 加载器）同宽（用户 2026-11-22 要求）。
-    // 行绘制宽度按 nodeWidth 算，加宽后行/强度条/× 会自动铺满，不用另调；
-    // 高度与宽度无关，678 仍是满栈实测值。
-    QG_LoraSwitchStack: { w: 430, minW: 430, h: 678, minH: 120 },
+    // 行绘制宽度按 nodeWidth 算，加宽后行/强度条/× 会自动铺满，不用另调。
+    QG_LoraSwitchStack: { w: 430, minW: 430, h: 120, minH: 120 },
     // 图像适配缩放：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     // h 是「全部 10 个控件都可见」时的实测高度（334）。这是动态显隐节点：
-    // 前端按目标模式收起无关控件，新建后实际停在 190/238/262 之一，但表里
-    // 必须按最大值登记，否则 _probe_sizes_vs_table 判「会被裁」。
-    QG_ImageFitResize: { w: 300, minW: 280, h: 358, minH: 120 },
+    // 前端在 onNodeCreated 里按目标模式收起无关控件，新建默认 megapixels 实测 190；
+    // 切到宽高 / 补边会按内容增高（最多 262），切换时节点自己重算高度。
+    QG_ImageFitResize: { w: 300, minW: 280, h: 190, minH: 120 },
     // 批次拆分：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_BatchSplit: { w: 300, minW: 280, h: 78, minH: 78 },
     // 批次合并：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
@@ -259,6 +258,24 @@ export const SIZES = {
     QG_TileMerge: { w: 300, minW: 280, h: 146, minH: 146 },
     // 接缝评估：无折叠，高度即 computeSize（210x122，槽 7 / 控件 2）。
     QG_TileSeamMetrics: { w: 300, minW: 280, h: 122, minH: 122 },
+    // 文本卡片：对齐参考卡片节点外观（宽 340 / 高 190，文本框随高度撑开）
+    QG_Text: { w: 340, minW: 300, h: 190, minH: 160 },
+    // 编辑锁定：h 为 8199 实测值（computeSize 210x142）。
+    QG_EditLock: { w: 320, minW: 280, h: 160, minH: 142 },
+    // 编辑锁定还原：h 为 8199 实测值（computeSize 210x122）。
+    QG_EditLockRestore: { w: 320, minW: 280, h: 140, minH: 122 },
+    // 保留细节：预览默认关闭，默认/最小高按内容净高收紧（卡片 148 + 底栏 26 + 间距 6 + 标题/插槽 86 = 266）；
+    // 打开预览时前端自动增高到约 352，不会在底部留大片空白。
+    QG_KeepDetail: { w: 320, minW: 280, h: 256, minH: 256 },
+    // 画布尺寸：实测 computeSize=320x531（节点自己按面板净高定高，新建即收敛到 531）。
+    QG_CanvasSize: { w: 340, minW: 320, h: 531, minH: 320 },
+    // 对齐图像：实测 computeSize=210x188（宽度被 pinNodeWidth 钉成 320）；默认 resize 模式
+    // floorHeight = CHROME_H(96) + 卡片(82) + 6 = 184，卡片按模式自适应加高（crop/pad 220、pad+color 256）。
+    QG_AlignImage: { w: 320, minW: 280, h: 184, minH: 176 },
+    // 忽略多组：空面板根元素 88（外框 16 + 提示区 60 + 底部留白 12），节点高 = 根元素 + 22
+    // （DOM 包装内缩 16 + 经典画布行距 6）= 110；1 组时根元素 62 → 节点 84（minH），
+    // 随编组数自动增高（5 组：根元素 230 → 节点 252）。改高度公式要同步这里。
+    QG_IgnoreGroups: { w: 350, minW: 280, h: 110, minH: 84, own: true },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */
@@ -355,13 +372,18 @@ export function pinNodeSize(nodeType, nodeData) {
     // LiteGraph 各版本对 minWidth / minHeight 的处理不一致（有的只在拖拽时读，setSize 不读），
     // 所以既写属性给拖拽用，也在 setSize / onResize 之后直接把 size 夹回来。
     // 🔴 chainCallback 是**后置**执行（原函数跑完再跑我们的），所以这里改的是 this.size，不是参数。
+    // 🔴 1.58.5 起 node.size 是 Float64Array，而且来自前端另一个 JS realm：
+    //    Array.isArray / ArrayBuffer.isView 实测两者皆 false，按类型判断会整条失效。
+    //    不看类型，只看能不能按下标读到两个数字（普通数组 / 跨 realm 类数组都认）。
+    const isSizeLike = (value) => Boolean(value)
+        && typeof value.length === "number"
+        && typeof value[0] === "number"
+        && typeof value[1] === "number";
     chainCallback(nodeType.prototype, "onResize", function () {
-        // 🔴 1.58.5 起 node.size 是 Float64Array，Array.isArray 判不到 → 最小宽/高夹取整体失效。
-        if (Array.isArray(this.size) || ArrayBuffer.isView(this.size)) clamp(this);
+        if (isSizeLike(this.size)) clamp(this);
     });
     chainCallback(nodeType.prototype, "setSize", function () {
-        // 🔴 1.58.5 起 node.size 是 Float64Array，Array.isArray 判不到 → 最小宽/高夹取整体失效。
-        if (Array.isArray(this.size) || ArrayBuffer.isView(this.size)) clamp(this);
+        if (isSizeLike(this.size)) clamp(this);
     });
 }
 

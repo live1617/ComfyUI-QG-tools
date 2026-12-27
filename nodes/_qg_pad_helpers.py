@@ -1,3 +1,6 @@
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026 ausboss · MIT（全文见 licenses/ComfyUI-AusBoss-LICENSE.txt）
+# Modified for ComfyUI-QG-tools on 2026-12-27；移植自 ComfyUI-AusBoss 的 nodes/_pad_helpers.py（MIT）。
 """Image padding shared by QG-tools nodes.
 
 Four fill mechanisms behind one geometry: the original always lands

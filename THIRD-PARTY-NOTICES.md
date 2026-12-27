@@ -7,8 +7,8 @@
 > 要增删节点或改来源，改 `ORIGINS.json` 后重跑脚本。
 
 - 本插件：ComfyUI-QG-tools · GPL-3.0-or-later · https://github.com/live1617/ComfyUI-QG-tools
-- 依据：`ORIGINS.json`（更新于 2026-12-22）
-- 规模：110 个节点 = **0 个搬运** + **110 个原创**
+- 依据：`ORIGINS.json`（更新于 2026-12-27）
+- 规模：117 个节点 = **0 个搬运** + **117 个原创**
 
 ## 口径
 
@@ -30,6 +30,25 @@
 `Modified for ComfyUI-QG-tools on <日期>` 的修改声明 —— GPL-3.0 §5(a) 要求
 分发修改版时明确声明改动并给出日期。
 
+## MIT 部分移植（算法 / 几何模块）
+
+下列节点的节点层与前端界面由本插件自行实现，但包含来自 ComfyUI-AusBoss
+（MIT，作者 ausboss）的算法 / 几何模块移植。移植文件头部保留了
+`Copyright (c) 2026 ausboss · MIT` 与修改声明；MIT 全文见
+`licenses/ComfyUI-AusBoss-LICENSE.txt`。
+
+| 本插件节点 | 上游节点 | 移植文件 | 修改 / 保留说明 |
+|---|---|---|---|
+| `QG_EditLock` | ComfyUI-AusBoss「Edit Lock 🆎」 | `nodes/_qg_edit_lock_helpers.py`, `nodes/_qg_realign_helpers.py` | 节点层与界面自写；后端算法辅助模块移植自 AusBoss（MIT），已保留署名与修改声明。 |
+| `QG_EditLockRestore` | ComfyUI-AusBoss「Edit Lock Restore 🆎」 | `nodes/_qg_edit_lock_helpers.py`, `nodes/_qg_edit_tint_helpers.py`, `nodes/_qg_realign_helpers.py` | 节点层与界面自写；后端算法辅助模块移植自 AusBoss（MIT），已保留署名与修改声明。 |
+| `QG_KeepDetail` | ComfyUI-AusBoss「Keep Detail 🆎」 | `nodes/_qg_detail_helpers.py` | 节点层、前端卡片与实时预览自写；线性光细节分离与引导滤波辅助模块移植自 AusBoss（MIT）。 |
+| `QG_CanvasSize` | ComfyUI-AusBoss「Latent Size 🆎」 | `web/qg_canvas_size/resolution_math.mjs` | 节点层与前端卡片自写；纯几何运算模块移植自 AusBoss（MIT），并已移除面板未使用的上游导出。 |
+| `QG_AlignImage` | ComfyUI-AusBoss「Align Image 🆎」 | `nodes/_qg_align_helpers.py`, `nodes/_qg_pad_helpers.py` | 节点层与前端卡片自写；倍数对齐辅助模块移植自 AusBoss（MIT），复用本包填充原语。 |
+
+此外，多节点共享的 `nodes/_qg_color_helpers.py` 含 ComfyUI-AusBoss
+`nodes/_color_helpers.py`（MIT）的 LAB 转换与色彩匹配实现移植，
+文件头已保留 `Copyright (c) 2026 ausboss · MIT` 与修改声明。
+
 ## GPL-3.0 来源
 
 下列上游与本插件同为 GPL-3.0，按 GPL-3.0 §5 的要求：保留原作者署名、
@@ -40,8 +59,8 @@
 
 ## 原创节点里的参考对象
 
-下面这些节点**代码由本插件作者实现**，不含下列项目的代码；列出参考对象只是
-说明思路来源，便于溯源。
+下面列出原创节点的参考对象；其中部分节点含上节标注的上游 MIT 算法移植，
+其余代码均由本插件作者实现。列出参考对象只是说明思路来源，便于溯源。
 
 | 本插件节点 | 显示名 | 参考对象 | 许可证 | 关系 |
 |---|---|---|---|---|
@@ -132,10 +151,16 @@
 | `QG_LayoutBox` | 布局框（画板） | ComfyUI-QG-LayoutBox「QG 布局框（画板·四输出）」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
 | `QG_TiledSquareUpscale` | 切块(分辨率) | ItsGemTools「Tiled Square Upscale (ItsGemTools)」 | MIT | 参考思路，代码自行实现 |
 | `QG_TileMerge` | 切块拼回(高级) | ComfyUI-AusBoss「Tiled Upscale Stitch 🆎」 | MIT | 参考思路，代码自行实现 |
+| `QG_EditLock` | 编辑锁定 | ComfyUI-AusBoss「Edit Lock 🆎」 | MIT | 参考思路；含上游 MIT 算法移植（见上节） |
+| `QG_EditLockRestore` | 编辑锁定还原 | ComfyUI-AusBoss「Edit Lock Restore 🆎」 | MIT | 参考思路；含上游 MIT 算法移植（见上节） |
+| `QG_KeepDetail` | 保留细节 | ComfyUI-AusBoss「Keep Detail 🆎」 | MIT | 参考思路；含上游 MIT 算法移植（见上节） |
+| `QG_CanvasSize` | 画布尺寸 | ComfyUI-AusBoss「Latent Size 🆎」 | MIT | 参考思路；含上游 MIT 算法移植（见上节） |
+| `QG_AlignImage` | 对齐图像 | ComfyUI-AusBoss「Align Image 🆎」 | MIT | 参考思路；含上游 MIT 算法移植（见上节） |
+| `QG_IgnoreGroups` | 忽略多组 | Goohaitools-comfyui「忽略多组 孤海」 | GPL-3.0 | 参考思路，代码自行实现 |
 
 ## 完全原创（无上游参考）
 
-23 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_SaveVideo`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`、`QG_TileSeamMetrics`。
+24 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_SaveVideo`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`、`QG_TileSeamMetrics`、`QG_Text`。
 
 另有 24 个节点合并自作者自己的插件（`QG_RemoveBGByMask`、`QG_MaskBlend`、`QG_MaskAnalysis`、`QG_MaskDetect`、`QG_RunTimer`、`QG_AddWatermark`、`QG_EmptyLatentResolution`、`QG_ImageScale`、`QG_RatioResolution`、`QG_MDReader`、`QG_TripleLoader`、`QG_PromptLine`、`QG_ImageNormalize`、`QG_Note`、`QG_ColorPicker`、`QG_DualColorPicker`、`QG_ColorConvert`、`QG_CustomColor`、`QG_DominantColor`、`QG_ImageBatchBuilder`、`QG_ImageComposite`、`QG_MaskOrderFilter`、`QG_ImageMaskPreview`、`QG_LayoutBox`），版权同属作者。
 

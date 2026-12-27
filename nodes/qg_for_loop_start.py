@@ -123,7 +123,6 @@ class QGForLoopStart(io.ComfyNode):
     @classmethod
     def fingerprint_inputs(cls, cache_iterations=False, **kwargs):
         """缓存策略：开启时返回 None（允许复用），关闭时返回 NaN（强制重算）。"""
-        import math
         return None if cache_iterations else float("NaN")
 
 

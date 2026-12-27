@@ -30,8 +30,6 @@ import torch
 
 from comfy_api.latest import io
 
-from ._qg_any_type import ANY
-
 try:  # 旧版本 ComfyUI 没有这个模块，缺了也不影响判定
     from comfy_execution.graph import ExecutionBlocker
 except Exception:  # pragma: no cover

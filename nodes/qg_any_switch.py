@@ -45,7 +45,7 @@ import re
 
 from comfy_api.latest import io
 
-from ._qg_any_type import ANY, family_of, is_blank
+from ._qg_any_type import family_of, is_blank
 
 # 上限写在这里，前端 web/any_switch/index.js 有同样一个数。改的话两边一起改：
 # 后端的槽名决定了存档里的键，前端只决定画几个槽。

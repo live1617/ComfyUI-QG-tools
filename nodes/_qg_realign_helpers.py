@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# Copyright (c) 2026 ausboss · MIT（全文见 licenses/ComfyUI-AusBoss-LICENSE.txt）
+# Modified for ComfyUI-QG-tools on 2026-12-27；移植自 ComfyUI-AusBoss（MIT）。
 # 把「改过的图」量回「原图」的位置：测出编辑模型加的缩放和位移，再反变换回去。
 #
 # 搬自 ComfyUI-AusBoss v2.14.0 的 nodes/_realign_helpers.py（MIT）。

@@ -13,9 +13,9 @@
 
 ---
 
-> 🎉 **Continuously updated** — 110 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 117 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
-> A ComfyUI custom node pack, currently containing 108 nodes:
+> A ComfyUI custom node pack, currently containing 117 nodes:
 
 ---
 
@@ -41,8 +41,8 @@
 
 ---
 
-- **Current version**: v0.11.2 (supports Nodes 2.0 / Vue rendering)
-- **Nodes**: 108 (see the purpose-grouped table at the top for the complete list; not repeated here —
+- **Current version**: v0.11.3 (supports Nodes 2.0 / Vue rendering)
+- **Nodes**: 117 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in fourteen subcategories
   `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
@@ -84,12 +84,12 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.11.2  |  110 nodes loaded  |  14 categories
+  QG-tools v0.11.3  |  117 nodes loaded  |  14 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
 
-No `pip install` is needed. All 108 nodes are under the `QG-tools` category
+No `pip install` is needed. All 117 nodes are under the `QG-tools` category
 (subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
 Tiling / Size / Loop / Latent / Video / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
 遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分);
@@ -3562,6 +3562,139 @@ See [Implementation Notes](docs/implementation-notes.md#采样预览不重启按
 
 ---
 
+## Text Card
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Origin**: Original (`QG_Text`)
+<!-- QG-ORIGIN:END -->
+
+A card-style multiline text box: write a prompt, caption, or shared text and output it verbatim as a STRING, ready for multiple encoders or simply kept next to the nodes that use it.
+
+```
+Text Card (e.g. "a red fox in snow, cinematic light")  ->  CLIP Text Encode / Show Text / any STRING input
+```
+
+- **Versus Text (`QG_TextEditOutput`)**: both output a STRING; Text Card is a card-style input with a Chinese placeholder and big-letter mode that always passes text through unchanged, while Text is a canvas scratch pad that can also display an incoming wire.
+- **Verbatim**: unlike Multiline String Constant (which collapses newlines by default), this node neither trims nor rewrites your text.
+- **Card look**: Chinese placeholder "提示词、字幕或共用文字", native pencil and assistant icons; the title-bar gear (left of the `?`) or the node menu "Use big letters" switches to centred big letters, saved with the workflow.
+- **Keys**: both input and output are named `text`; the box can be converted into an input socket.
+
+---
+
+## Edit Lock
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Origin**: Original (`QG_EditLock`) - inspired by ComfyUI-AusBoss (MIT) "Edit Lock 🆎"; backend algorithm helpers ported from AusBoss (MIT), see THIRD-PARTY-NOTICES.md
+<!-- QG-ORIGIN:END -->
+
+Sits between an edit model and the sampler so local edits do not drift in untouched areas. Every sampling step compares the prediction with the original and puts the unchanged regions back before continuing.
+
+```
+Model -> Edit Lock (same source image + same VAE) -> Sampler -> VAE Decode -> Edit Lock Restore
+```
+
+- **No mask required**: without a mask it infers the edited region from the difference; with a mask, white is editable and everything else stays locked.
+- **Lock mode**: `auto` (default) yields on global style/light/weather changes; `always` locks even when the whole image changes; `off` passes through.
+- **Tolerance**: raise to tighten the lock and suppress subtle drift, lower to allow finer edits.
+- **Pairing**: wire this node's `edit_lock` output to Edit Lock Restore's `edit_lock` input (shared `QG_EDIT_LOCK` contract).
+
+---
+
+## Edit Lock Restore
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Origin**: Original (`QG_EditLockRestore`) - inspired by ComfyUI-AusBoss (MIT) "Edit Lock Restore 🆎"; backend algorithm helpers ported from AusBoss (MIT), see THIRD-PARTY-NOTICES.md
+<!-- QG-ORIGIN:END -->
+
+Follows VAE Decode and replaces the regions Edit Lock remembered with the source pixels, so untouched areas match bit-for-bit and only the edited area is new.
+
+```
+VAE Decode -> Edit Lock Restore (with edit_lock) -> image / edit mask / report
+```
+
+- **Feather**: soft transition width in pixels between source and edited regions, applied outside the edit so it never erodes the edit itself.
+- **Remove tint**: detects and removes the even pinkish tint some edit models add to the whole image; turn it off when a global color grade is intentional.
+- **Outputs**: `image`, `edit_mask` (white = changed), and `report` (kept ratio and tint handling; wire to Show Any to inspect).
+
+---
+
+## Keep Detail
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Origin**: Original (`QG_KeepDetail`) - inspired by ComfyUI-AusBoss (MIT) "Keep Detail 🆎"; linear-light detail split ported from AusBoss (MIT), see THIRD-PARTY-NOTICES.md
+<!-- QG-ORIGIN:END -->
+
+After editing, relighting or upscaling, skin and fabric can look too smooth. This node puts the original's fine texture back: the edited picture keeps its shapes, light and color, while details smaller than "detail size" come from the source.
+
+```
+Edited image -> Keep Detail (detail source = original) -> output image
+```
+
+- **Must be aligned**: both images need pixel alignment. Use Realign to Source first if the edit was scaled or shifted, otherwise textures land in the wrong place.
+- **Detail size**: details smaller than this many pixels come from the original; 2-6 is typical for skin and fabric. Larger values also bring back the original's light and shapes.
+- **Strength**: 0 outputs the edited image unchanged, 1 replaces its detail with the original's, >1 boosts it.
+- **Detail mode**: `Luma only` moves brightness detail only (colors stay exact); `Color + Luma` also restores colored details such as freckles and woven fabric.
+- **Protect edges**: always visible, on by default; prevents luma halos along strong edges (jawline against a bright wall). Turn off if the edit also blurred a strong edge you want back.
+- **Mask**: optional; detail is restored only where the mask is white (e.g. skin only).
+- **Preview / live preview**: `Preview` is off by default (no temporary preview image written when off); "Fit / 100%" switches between whole image and true pixels (drag to pan at 100%), and dragging parameters recomputes live in the browser with an equivalent algorithm.
+
+---
+
+## Ignore Groups
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Origin**: Original (`QG_IgnoreGroups`) - inspired by Goohaitools-comfyui (GPL-3.0) "忽略多组 孤海"; code written in-house
+<!-- QG-ORIGIN:END -->
+
+Turns every group in the workflow into a toggle row so a whole group can be bypassed or disabled in one click, without box-selecting nodes. Handy for switching branches inside one workflow ("1. Image & Mod…", "2. Upscale Setti…", "3. Resize & Tiling", ...).
+
+- **Route control**: turning a group off uses Bypass (mode=4, data passes through) or Disable (mode=2, fully inactive); turning it back on restores mode=0.
+- **Switch mode**: Default (any number on), Always 1 on (single choice, cannot turn all off), At most 1 on (single choice, all off allowed).
+- **Filter and sort**: keyword filter, quick group selection, sort by canvas position or name; groups inside subgraphs are marked with ↳.
+- **Look**: the title-bar gear (left of `?`) adjusts UI scale and text color; light/dark follows the QG palette. External `Ctrl+B` / `Ctrl+M` and extensions such as rgthree are synced automatically.
+- No inputs, no outputs, no wires; all settings live in `node.properties` and travel with the workflow.
+
+---
+
+## Align Image
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Origin**: Original (`QG_AlignImage`) - inspired by ComfyUI-AusBoss (MIT) "Align Image 🆎"; backend alignment helpers ported from AusBoss (MIT), see THIRD-PARTY-NOTICES.md
+<!-- QG-ORIGIN:END -->
+
+Snaps image width and height to a model-friendly multiple (8 / 16 / 32 / 64...) without manual arithmetic. Width and height are also emitted as INTs so downstream empty-latent or scale nodes always match the real image.
+
+```
+Load Image -> Align Image (multiple 16) -> image / width / height
+```
+
+- **Scale**: resize to the nearest multiple (ties round up); slight stretch, nothing cropped. Default.
+- **Crop**: crop down to the previous multiple, no distortion; `anchor` picks which side is kept.
+- **Pad**: pad up to the next multiple, no distortion; `anchor` picks where the new pixels go, and `fill` offers edge extend or solid color (`color` accepts hex / RGB / CSS names).
+- If either dimension is smaller than one multiple, every mode pads it up to exactly one multiple, never cropping to zero.
+
+---
+
+## Canvas Size
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Origin**: Original (`QG_CanvasSize`) - inspired by ComfyUI-AusBoss (MIT) "Latent Size 🆎"; pure geometry module ported from AusBoss (MIT), see THIRD-PARTY-NOTICES.md
+<!-- QG-ORIGIN:END -->
+
+Pick a canvas by "shape x budget": ratio buttons set the shape, the central stage lets you drag edges and corners of the rectangle directly, and the size ladder below lists common grid-aligned sizes for the current ratio. Outputs width, height (both INT) and a matching empty `LATENT`, ready for KSampler in place of Empty Latent Image.
+
+```
+Canvas Size (width / height / latent) -> KSampler
+```
+
+- **Shape**: the flip button swaps portrait/landscape; ratio buttons convert at the current megapixel budget (`1:1 / 4:3 / 3:2 / 16:9 / 7:4 / 2:1`, editable in the gear, custom ratios such as `21:9` supported).
+- **Stage**: dragging left/right/bottom edges changes one axis; dragging the bottom-right corner scales proportionally; `Shift` unlocks the corner ratio, `Alt` temporarily disables grid snap, `Esc` cancels a drag; arrow keys nudge when the stage is focused. Teal curves mark equal-cost lines (0.5 / 1 / 2 MP); an amber dot means the current size is off the snap grid.
+- **Size & budget**: W / H / MP can be scrubbed or typed; typed values stay exact and are not forced onto the grid. "⇄" swaps width and height; the gear sets snap step (8/16/32/64), latent family, batch size and workflow sizes.
+- **Workflow sizes**: the gear accepts a list of allowed `W x H` pairs as suggestions or a strict whitelist; with "only allow listed sizes" enabled, connected width/height values are validated at runtime too.
+- **Latent family**: `16ch` (8x, SD3 / Flux 1 / Krea 2 / Qwen / Z-Image), `4ch` (8x, SD1.5 / SDXL), `128ch` (16x, Flux 2 Klein). Unlike Size Selector and Empty Latent Resolution (widget-driven), this node picks sizes on a draggable canvas with a ratio ladder.
+
+---
+
 ## Nodes 2.0 (Vue rendering)
 
 With Vue rendering enabled, this pack migrates the nodes originally drawn on canvas (number / toggle / run timer / Export Image)
@@ -3717,11 +3850,11 @@ For where the alias file lives, how to add terms, and why at most 2 are promoted
 <!-- QG-ORIGINS-LINK:START -->
 ## Node Origins (Original / Ported)
 
-106 nodes = **106 original** (of which 61 were rewritten based on upstream ideas and 23 were ported from the author's own plugins) + **0 ported**.
+117 nodes = **117 original** (of which 69 were rewritten based on upstream ideas and 24 were ported from the author's own plugins) + **0 ported**.
 
-Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin.
+Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin. Five original nodes include ported MIT algorithm helpers from ComfyUI-AusBoss; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the exact file list.
 
-See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 106 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 117 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 <!-- QG-ORIGINS-LINK:END -->
 
 ---
@@ -3732,7 +3865,7 @@ This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) fo
 
 Node extraction sources:
 
-Of the 110 nodes, **0 are ported** and **110 are original** — of those, 64
+Of the 117 nodes, **0 are ported** and **117 are original** — of those, 71
 were inspired by others' ideas but rewritten from scratch, 24 come from the author's own older plugins, and 22 were written from zero.
 The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
 referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names

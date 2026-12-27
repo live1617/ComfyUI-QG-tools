@@ -12,8 +12,8 @@
 //
 // 数据源：nodes/_qg_combo_legacy.py 的 LEGACY 表（Python 侧执行期兜底用的是同一张表）。
 
-import { wantsChinese } from "./zh.mjs?v=202612252314";
-import { chainCallback } from "./index.mjs?v=202612252314";
+import { wantsChinese } from "./zh.mjs?v=202612270950";
+import { chainCallback } from "./index.mjs?v=202612270950";
 
 export const COMBO_ZH = {
     QG_ImageScaleRange: {
@@ -681,6 +681,38 @@ export const COMBO_ZH = {
         seam_mode: {
             "none": "无",
             "dp": "动态规划",
+        },
+    },
+    QG_EditLock: {
+        lock: {
+            "auto": "自动",
+            "always": "始终",
+            "off": "关",
+        },
+    },
+    QG_AlignImage: {
+        mode: {
+            "resize": "缩放",
+            "crop": "裁剪",
+            "pad": "扩边",
+        },
+        crop_position: {
+            "center": "居中",
+            "top": "上",
+            "bottom": "下",
+            "left": "左",
+            "right": "右",
+        },
+        pad_position: {
+            "center": "居中",
+            "top": "上",
+            "bottom": "下",
+            "left": "左",
+            "right": "右",
+        },
+        pad_fill: {
+            "replicate": "边缘延伸",
+            "color": "纯色",
         },
     },
 };

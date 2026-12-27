@@ -16,7 +16,7 @@
  */
 
 import { app } from "/scripts/app.js";
-import { chainCallback } from "../shared/index.mjs?v=202612252314";
+import { chainCallback } from "../shared/index.mjs?v=202612270950";
 
 const NODE_CLASS = "QG_SizeSelector";
 

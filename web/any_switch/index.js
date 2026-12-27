@@ -9,8 +9,8 @@
 // languages.
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612252314";
-import { zhPair } from "../shared/zh.mjs?v=202612252314";
+import { sizeFor } from "../shared/node_width.mjs?v=202612270950";
+import { zhPair } from "../shared/zh.mjs?v=202612270950";
 
 const MAX_INPUTS = 16;
 const MIN_INPUTS = 2;
@@ -27,9 +27,12 @@ const slotName = (index) => `any_${String(index + 1).padStart(2, "0")}`;
 const slotNumber = (index) => String(index + 1).padStart(2, "0");
 const heightForInputCount = (count) =>
   Math.max(MIN_INPUTS, Number(count) || 0) * INPUT_ROW_HEIGHT + BOTTOM_PADDING;
+// node.size 可能是跨 realm 的 Float64Array：Array.isArray / ArrayBuffer.isView 都判不到，
+// 直接按下标读；{ width, height } 形态（Rectangle 类对象）也兼容。
 const validSize = (size) => {
-  const width = Array.isArray(size) || ArrayBuffer.isView(size) ? size[0] : size?.width;
-  const height = Array.isArray(size) || ArrayBuffer.isView(size) ? size[1] : size?.height;
+  if (!size) return null;
+  const width = typeof size.length === "number" ? size[0] : size.width;
+  const height = typeof size.length === "number" ? size[1] : size.height;
   return Number.isFinite(Number(width)) &&
     Number.isFinite(Number(height)) &&
     Number(width) > 0 &&

@@ -47,7 +47,6 @@ Only core modules are used -- no new dependency.
 
 from comfy_api.latest import io
 
-from ._qg_any_type import ANY
 from ._qg_combo_legacy import coerce
 
 try:  # 旧版本 ComfyUI 没有这个模块；缺了就只有 empty 一种模式
