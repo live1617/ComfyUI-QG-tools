@@ -23,11 +23,14 @@ import comfy.quant_ops
 from comfy.ldm.modules.attention import AttentionTensorContainer, optimized_attention
 
 from .constants import LAYER_NORM_EPS, RMS_NORM_EPS, ROPE_BASE
+from .fused_triton import KernelBackend
 
 
 def _apply_adaln(x: torch.Tensor, scale: torch.Tensor, shift: torch.Tensor,
-                 fused: bool = True) -> torch.Tensor:
+                 fused: bool = True, backend: KernelBackend | None = None) -> torch.Tensor:
     """自适应层归一化：LN(x) * (1+scale) + shift，全程 FP32 运算后回投输入 dtype。"""
+    if backend is not None:
+        return backend.adaln(x, scale, shift, LAYER_NORM_EPS)
     if fused and _kitchen_adaln_ready(x):
         return comfy.quant_ops.ck.adaln(
             x, scale.to(device=x.device, dtype=x.dtype),
@@ -62,7 +65,10 @@ def _rotate_eager(vec: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor:
 
 def _qk_norm_and_rope(q: torch.Tensor, k: torch.Tensor, matrix: torch.Tensor,
                       q_norm: nn.Module, k_norm: nn.Module,
-                      fused: bool = True) -> tuple[torch.Tensor, torch.Tensor]:
+                      fused: bool = True,
+                      backend: KernelBackend | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+    if backend is not None:
+        return backend.qk_norm_rope(q, k, matrix, q_norm, k_norm, RMS_NORM_EPS)
     if fused and _kitchen_rope_ready(q, k):
         with q_norm.cast_weight(q) as (qw, _), k_norm.cast_weight(k) as (kw, _):
             comfy.quant_ops.ck.rms_rope_(q, k, matrix, qw, kw, RMS_NORM_EPS)
@@ -130,7 +136,8 @@ class SelfAttention(nn.Module):
         self.k_norm = ops.RMSNorm(head_dim, eps=RMS_NORM_EPS)
         self.proj = ops.Linear(dim, dim, bias=True)
 
-    def forward(self, x: torch.Tensor, rope: torch.Tensor, toks: dict) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, rope: torch.Tensor, toks: dict,
+                backend: KernelBackend | None = None) -> torch.Tensor:
         b, n, _ = x.shape
         if self.to_qkv is not None:
             qkv = self.to_qkv(x).view(b, n, 3, self.heads, self.head_dim)
@@ -139,7 +146,7 @@ class SelfAttention(nn.Module):
             q = self.to_query(x).view(b, n, self.heads, self.head_dim)
             k = self.to_key(x).view(b, n, self.heads, self.head_dim)
             v = self.to_value(x).view(b, n, self.heads, self.head_dim)
-        q, k = _qk_norm_and_rope(q, k, rope, self.q_norm, self.k_norm)
+        q, k = _qk_norm_and_rope(q, k, rope, self.q_norm, self.k_norm, backend=backend)
         out = optimized_attention(
             AttentionTensorContainer(q.transpose(1, 2)),
             AttentionTensorContainer(k.transpose(1, 2)),
@@ -170,14 +177,24 @@ class VisualBlock(nn.Module):
         self.register_buffer("attn_bias", torch.empty(rows, dim, dtype=torch.float32))
 
     def forward(self, x: torch.Tensor, rope: torch.Tensor, row: int,
-                toks: dict) -> torch.Tensor:
+                toks: dict, backend: KernelBackend | None = None) -> torch.Tensor:
         dev = x.device
         sh_a, sc_a, gt_a, sh_f, sc_f, gt_f = self.modulations[row].to(dev).unbind(0)
-        attn_in = _apply_adaln(x, sc_a.view(1, 1, -1), sh_a.view(1, 1, -1))
+        sc_a, sh_a, gt_a = sc_a.view(1, 1, -1), sh_a.view(1, 1, -1), gt_a.view(1, 1, -1)
+        sc_f, sh_f, gt_f = sc_f.view(1, 1, -1), sh_f.view(1, 1, -1), gt_f.view(1, 1, -1)
+        if backend is not None:
+            # 融合路径：① AdaLN、② q/k RMSNorm+RoPE、③+④ 门控残差+AdaLN、⑤ FF 残差
+            attn_in = backend.adaln(x, sc_a, sh_a, LAYER_NORM_EPS)
+            attended = self.attention(attn_in, rope, toks, backend=backend)
+            bias = self.attn_bias[row].to(dev)
+            x, ff_in = backend.residual_adaln(x, gt_a, attended, bias,
+                                              sc_f, sh_f, LAYER_NORM_EPS)
+            return backend.gated_residual(x, gt_f, self.ffn(ff_in))
+        attn_in = _apply_adaln(x, sc_a, sh_a)
         attended = self.attention(attn_in, rope, toks)
         bias = self.attn_bias[row].to(dev)
         x = (x.float() + gt_a.float() * attended.float() + bias.float()).to(dtype=x.dtype)
-        ff_in = _apply_adaln(x, sc_f.view(1, 1, -1), sh_f.view(1, 1, -1))
+        ff_in = _apply_adaln(x, sc_f, sh_f)
         return (x.float() + gt_f.float() * self.ffn(ff_in).float()).to(dtype=x.dtype)
 
 
@@ -190,9 +207,9 @@ class OutputProjection(nn.Module):
         self.proj = ops.Linear(dim, math.prod(patch) * visual_dim, bias=True)
 
     def forward(self, x: torch.Tensor, shape: tuple[int, int, int, int],
-                row: int) -> torch.Tensor:
+                row: int, backend: KernelBackend | None = None) -> torch.Tensor:
         shift, scale = self.modulations[row].to(x.device).unbind(0)
-        x = _apply_adaln(x, scale.view(1, 1, -1), shift.view(1, 1, -1))
+        x = _apply_adaln(x, scale.view(1, 1, -1), shift.view(1, 1, -1), backend=backend)
         out = self.proj(x)
         b, t, h, w = shape
         pt, ph, pw = self.patch
@@ -237,7 +254,8 @@ class ImageSRDenoiser(nn.Module):
 
     def forward(self, x: torch.Tensor, row: int,
                 rope: torch.Tensor | None = None,
-                toks: dict | None = None) -> torch.Tensor:
+                toks: dict | None = None,
+                backend: KernelBackend | None = None) -> torch.Tensor:
         squeezed = x.ndim == 4
         if squeezed:
             x = x.unsqueeze(2)
@@ -252,10 +270,10 @@ class ImageSRDenoiser(nn.Module):
             for i, block in enumerate(self.blocks):
                 opts["block_index"] = i
                 comfy.model_prefetch.prefetch_queue_pop(queue, x.device, block, flat.dtype)
-                flat = block(flat, rope, row, opts)
+                flat = block(flat, rope, row, opts, backend=backend)
             comfy.model_prefetch.prefetch_queue_pop(queue, x.device, self.head, flat.dtype)
         finally:
             if queue:
                 comfy.model_prefetch.prefetch_queue_pop(queue, x.device, None)
-        out = self.head(flat, shape, row)
+        out = self.head(flat, shape, row, backend=backend)
         return out.squeeze(2) if squeezed else out

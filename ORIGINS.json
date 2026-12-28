@@ -1387,14 +1387,6 @@
       "note": "自写，无参考实现：本包有 If/Else 但没有从文本内容产生布尔值的节点（唯一布尔来源是 QG_Math 的数值比较）。六种标准字符串判定用 Python 原生语义，正则用 re.search；大小写折叠与反相是独立开关；非法正则抛 ValueError 而不是静默 False，避免写错正则时 workflow 悄悄走错分支。自带 tools/_check_text_condition.py（23 项）收进 regress。"
     },
     {
-      "id": "QG_SaveVideo",
-      "display": "保存视频",
-      "file": "nodes/qg_save_video.py",
-      "origin": "original",
-      "upstream": null,
-      "note": "自写，无参考实现：本包输入侧能读视频帧，输出侧只能存单帧，链路断在末尾。用 PyAV 的 Python API 编码（与内核视频节点同一依赖），刻意不起 ffmpeg 子进程——nodes/ 禁子进程；av 延迟导入，缺依赖的节点仍可加载、用时给明确报错。格式与编码做兼容校验；奇数宽高补 1 像素到偶数（yuv420p 要求），NHWC 张量的 F.pad 元组必须写成 (0,0,0,W补,0,H补)，自测踩过写成 (0,W补,0,H补) 会补到通道维。输出路径走 folder_paths.get_save_image_path，防子目录穿越。自带 tools/_check_save_video.py（21 项，含 mp4/mkv/webm 真实编码）收进 regress。"
-    },
-    {
       "id": "QG_AspectRatioScale",
       "display": "按宽高比缩放",
       "file": "nodes/qg_aspect_ratio_scale.py",
@@ -1596,6 +1588,20 @@
         "license": "GPL-3.0",
         "relation": "idea",
         "node": "忽略多组 孤海"
+      }
+    },
+    {
+      "id": "QG_TiledRedraw",
+      "display": "切块重绘",
+      "file": "nodes/qg_tiled_redraw.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点（完全自写，零代码复制第三方）。用户以本机第三方插件 ComfyUI-TiledUpscale（MIT）的 TiledUpscale 为用法参照（切块 → 逐块采样 → 拼回一体化），并要求完全自写实现；因其名为「分块放大」而实际不放大，本节点定名为「切块重绘」并在描述中明确不放大。切块规划 plan_redraw_tiles 自写（列数/行数/重叠率/倍数对齐，保证块无缝隙全覆盖）；拼回复用本包 _qg_tile_image_helpers._join（与 QG_TiledUpscaleStitch 同一套羽化融合与 LAB 保色）；逐块采样走 comfy.sample.sample 公开 API（与 KSamplerAdvanced 的 add_noise=enable / return_with_leftover_noise=disable 等价，每块 batch=1 编码避免视频类 VAE 把 batch 当帧打包）；输出 stitcher 沿用 QG_TILE_STITCHER 契约，可接 QG_TileSeamMetrics。自带 tools/_check_qg_tiled_redraw.py 收进 regress。",
+      "reference": {
+        "plugin": "ComfyUI-TiledUpscale",
+        "node": "TiledUpscale",
+        "license": "MIT",
+        "relation": "idea"
       }
     }
   ],
@@ -2174,12 +2180,6 @@
       ]
     },
     {
-      "anchor": "## 保存视频",
-      "nodes": [
-        "QG_SaveVideo"
-      ]
-    },
-    {
       "anchor": "## 按宽高比缩放",
       "nodes": [
         "QG_AspectRatioScale"
@@ -2285,6 +2285,12 @@
       "anchor": "## 忽略多组",
       "nodes": [
         "QG_IgnoreGroups"
+      ]
+    },
+    {
+      "anchor": "## 切块重绘",
+      "nodes": [
+        "QG_TiledRedraw"
       ]
     }
   ],

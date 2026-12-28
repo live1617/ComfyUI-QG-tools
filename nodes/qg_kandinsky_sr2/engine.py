@@ -364,7 +364,7 @@ def can_use_multi_gpu(requested: bool, device_count: int) -> bool:
 
 def _denoise_dual(loaded: LoadedDenoiser, latents: list[torch.Tensor],
                   timestep: float, row: int, rope: torch.Tensor,
-                  dtype: torch.dtype) -> list[torch.Tensor]:
+                  dtype: torch.dtype, backend=None) -> list[torch.Tensor]:
     """实验性双卡去噪：DiT 副本驻留第二卡，奇偶 tile 分流、线程池交错。
 
     仅当 can_use_multi_gpu() 为真时由 _denoise 调用；任何异常向上传播，
@@ -399,11 +399,11 @@ def _denoise_dual(loaded: LoadedDenoiser, latents: list[torch.Tensor],
                 torch.cuda.set_device(dev.index)
             use_dtype = active_dtype
             x = chunk.to(device=dev, dtype=use_dtype)
-            pred = net(x, row, rope=rope_t)
+            pred = net(x, row, rope=rope_t, backend=backend)
             if use_dtype == torch.float16 and not bool(torch.isfinite(pred).all()):
                 use_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
                 x = chunk.to(device=dev, dtype=use_dtype)
-                pred = net(x, row, rope=rope_t)
+                pred = net(x, row, rope=rope_t, backend=backend)
             return chunk - timestep * pred.float().cpu()
 
     # 预热：各用第一个真实 tile 跑一次，避免首次 FX/编译路径交错互相干扰。
@@ -433,7 +433,7 @@ def _denoise_dual(loaded: LoadedDenoiser, latents: list[torch.Tensor],
 
 def _denoise(loaded: LoadedDenoiser, latents: list[torch.Tensor], timestep: float,
              tile_batch: int, progress: comfy.utils.ProgressBar,
-             multi_gpu: bool = False) -> list[torch.Tensor]:
+             multi_gpu: bool = False, backend=None) -> list[torch.Tensor]:
     """阶段二：单步流预测与校正。
 
     tile_batch=0 表示自动（由调用方解析为正数）；OOM 时把当前 chunk 降到 1 逐块重试，
@@ -452,10 +452,12 @@ def _denoise(loaded: LoadedDenoiser, latents: list[torch.Tensor], timestep: floa
     rope = net.rope_for(lat, lat, device)
     row = net.row_of(timestep)
 
+    if backend is None:
+        backend = getattr(loaded, "backend", None)
     # 实验性双卡：仅显式开启且 >=2 卡时尝试；任何失败回退单卡，保证可用。
     if multi_gpu and can_use_multi_gpu(True, torch.cuda.device_count()):
         try:
-            dual = _denoise_dual(loaded, latents, timestep, row, rope, compute)
+            dual = _denoise_dual(loaded, latents, timestep, row, rope, compute, backend)
             for _ in dual:
                 progress.update(1)
             log.info("双 GPU 去噪完成：%d 个 tile", len(dual))
@@ -471,11 +473,11 @@ def _denoise(loaded: LoadedDenoiser, latents: list[torch.Tensor], timestep: floa
 
     def run_chunk(chunk: torch.Tensor, dtype: torch.dtype):
         x = chunk.to(device=device, dtype=dtype)
-        pred = net(x, row, rope=rope)
+        pred = net(x, row, rope=rope, backend=backend)
         if dtype == torch.float16 and not bool(torch.isfinite(pred).all()):
             fallback = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
             x = chunk.to(device=device, dtype=fallback)
-            pred = net(x, row, rope=rope)
+            pred = net(x, row, rope=rope, backend=backend)
             dtype = fallback
         fixed = chunk - timestep * pred.float().cpu()
         del x, pred
@@ -742,12 +744,16 @@ def upscale(loaded: LoadedDenoiser, vae, images: torch.Tensor,
             sharpen_sigma: float = 1.5,
             refine_creativity: int | None = None,
             color_align_mode: str = "off",
-            multi_gpu: bool = False) -> torch.Tensor:
+            multi_gpu: bool = False,
+            kernels: str | None = None) -> torch.Tensor:
     """主入口：把 IMAGE [B,H,W,3|4] 放大 factor 倍，返回同布局张量。
 
     1/2/4 走单次超分；8/16 走两阶段级联。保锐与色彩对齐只对 1x 生效；
     refine_creativity 只对 8x/16x 的第二段生效，默认 None 沿用锁定值 1。
+    kernels 为 None 时沿用 loaded 上现有的融合核档位（默认 auto）。
     """
+    if kernels is not None and hasattr(loaded, "set_kernels"):
+        loaded.set_kernels(kernels)
     if factor not in SUPPORTED_FACTORS:
         raise ValueError(f"放大倍率只支持 {SUPPORTED_FACTORS}，收到 {factor}")
     if not 0 <= creativity <= 8:
@@ -785,7 +791,8 @@ def upscale_masked_dual(loaded: LoadedDenoiser, vae, images: torch.Tensor,
                         feather: int, overlap: float,
                         tile_batch: int = 1,
                         decode_mode: str = "fast_pixel_blend",
-                        override: Any = "auto") -> torch.Tensor:
+                        override: Any = "auto",
+                        kernels: str | None = None) -> torch.Tensor:
     """遮罩双创造力：保护区域（mask>0.5）用低创造力，其余用高创造力。
 
     对两组结果按羽化后的 mask 逐像素混合。这是双通策略，
@@ -793,6 +800,8 @@ def upscale_masked_dual(loaded: LoadedDenoiser, vae, images: torch.Tensor,
     """
     if mask is None:
         raise ValueError("遮罩双创造力模式需要提供 MASK")
+    if kernels is not None and hasattr(loaded, "set_kernels"):
+        loaded.set_kernels(kernels)
     # override 同时作用于两组：显式指定时两通用同一时间步，创造力档位被绕过。
     base = upscale(loaded, vae, images, factor, creativity_base, overlap,
                    tile_batch, override=override, decode_mode=decode_mode)

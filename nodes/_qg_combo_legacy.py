@@ -620,18 +620,6 @@ LEGACY = {
             "regex": "正则表达式",
         },
     },
-    "QG_SaveVideo": {
-        "format": {
-            "mp4": "MP4",
-            "mkv": "MKV",
-            "webm": "WebM",
-        },
-        "codec": {
-            "h264": "H.264",
-            "mpeg4": "MPEG-4",
-            "vp9": "VP9",
-        },
-    },
     "QG_AspectRatioScale": {
         "aspect_ratio": {
             "original": "原始比例",
@@ -690,10 +678,12 @@ LEGACY = {
             "mean-std": "均值标准差",
             "lab": "Lab 低频",
         },
+        "kernels": {"auto": "自动", "triton": "Triton 融合", "exact": "精确对照"},
     },
     "QG_KandinskyMaskedDual": {
         "precision": {"auto": "自动", "bfloat16": "BF16", "float16": "FP16"},
         "scale_factor": {"1": "1 倍", "2": "2 倍", "4": "4 倍", "8": "8 倍", "16": "16 倍"},
+        "kernels": {"auto": "自动", "triton": "Triton 融合", "exact": "精确对照"},
     },
     "QG_ForLoopStart": {
         "mode": {"simple": "简单", "List": "列表"},

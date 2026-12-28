@@ -235,12 +235,10 @@ export const SIZES = {
     QG_LatentCrop: { w: 300, minW: 240, h: 310, minH: 210 },
     // 文本条件判断：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_TextCondition: { w: 300, minW: 240, h: 220, minH: 160 },
-    // 保存视频：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
-    QG_SaveVideo: { w: 300, minW: 240, h: 250, minH: 180 },
     // 按宽高比缩放：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_AspectRatioScale: { w: 210, minW: 180, h: 330, minH: 260 },
-    // Kandinsky SR2 超分：实测 computeSize 210x370（15 输入 + 14 控件 + 1 输出）
-    QG_KandinskyUpscale: { w: 320, minW: 260, h: 370, minH: 370 },
+    // Kandinsky SR2 超分：新增 kernels 下拉后实测 computeSize 210x394（16 输入 + 15 控件 + 1 输出）
+    QG_KandinskyUpscale: { w: 320, minW: 260, h: 394, minH: 394 },
     // Kandinsky SR2 遮罩双创造力：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
     QG_KandinskyMaskedDual: { w: 320, minW: 260, h: 320, minH: 240 },
     // 一键抠图：2026-12-10 实测 computeSize()=210x102。
@@ -276,6 +274,8 @@ export const SIZES = {
     // （DOM 包装内缩 16 + 经典画布行距 6）= 110；1 组时根元素 62 → 节点 84（minH），
     // 随编组数自动增高（5 组：根元素 230 → 节点 252）。改高度公式要同步这里。
     QG_IgnoreGroups: { w: 350, minW: 280, h: 110, minH: 84, own: true },
+    // 切块重绘：实测 computeSize 210x450（宽度会被钉成 330），h 取 450 贴合全部 14 个控件。
+    QG_TiledRedraw: { w: 330, minW: 280, h: 450, minH: 300 },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */

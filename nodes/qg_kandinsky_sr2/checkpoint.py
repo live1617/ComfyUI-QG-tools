@@ -23,6 +23,7 @@ import comfy.ops
 import comfy.utils
 
 from .constants import BAKED_TIMESTEPS, COMPUTE_DTYPE_CHOICES, MODEL_TAG
+from .fused_triton import KernelBackend
 from .network import ImageSRDenoiser
 
 log = logging.getLogger("QGKandinskySR2")
@@ -249,7 +250,7 @@ def _remap_key_names(state: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
 
 
 class LoadedDenoiser:
-    """轻量包装：携带 patcher、烘焙时间步与瓦片规格。"""
+    """轻量包装：携带 patcher、烘焙时间步、瓦片规格与融合核后端。"""
     def __init__(self, patcher: comfy.model_patcher.CoreModelPatcher,
                  cfg: dict[str, Any], compute_dtype: torch.dtype | None = None):
         self.patcher = patcher
@@ -260,6 +261,18 @@ class LoadedDenoiser:
         self.blocks = int(cfg["num_visual_blocks"])
         # 实际计算精度：load_checkpoint 里解析后的 dtype，供 _denoise 使用。
         self.compute_dtype = compute_dtype or next(patcher.model.parameters()).dtype
+        # 融合核策略随模型实例携带，不用全局单例，避免多卡/并发串扰。
+        self.kernel_backend = KernelBackend("auto", patcher.load_device)
+
+    @property
+    def backend(self) -> KernelBackend:
+        return self.kernel_backend
+
+    def set_kernels(self, mode: str) -> KernelBackend:
+        """切换融合核档位（auto / triton / exact）；缓存复用的模型每次执行前都会重设。"""
+        if mode != self.kernel_backend.mode:
+            self.kernel_backend = KernelBackend(mode, self.patcher.load_device)
+        return self.kernel_backend
 
     @property
     def network(self) -> ImageSRDenoiser:

@@ -53,8 +53,8 @@ function suppressWidget(node, flag, method, targetName, elementOf) {
 export function suppressCoreVideoPreview(node) {
   // Nodes 2.0 has no video-preview widget to hide: it draws the node's
   // output under the widgets itself unless the node sets this flag (the
-  // classic renderer never reads it). Without it Save Video showed its clip
-  // twice there, once in the panel and once underneath.
+  // classic renderer never reads it). Without it a video-saving node showed its
+  // clip twice there, once in the panel and once underneath.
   if (node) node.hideOutputImages = true;
   suppressWidget(
     node,
@@ -64,7 +64,7 @@ export function suppressCoreVideoPreview(node) {
     (widget, args) => args[2] || widget?.element || node.videoContainer,
   );
   // A clip saved as an animated webp arrives in the animated widget instead.
-  // Left alone, Save Video drew it a second time under its stage in the
+  // Left alone, a video-saving node drew it a second time under its stage in the
   // classic renderer, and the node's smallest height grew to hold it.
   suppressWidget(
     node,

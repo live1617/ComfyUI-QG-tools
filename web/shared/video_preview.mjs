@@ -48,7 +48,7 @@ export function mediaViewQuery(metaValue, fallbackType = "output") {
   }).toString();
 }
 
-// Every file Save Video can save, by the tag that shows it. gif and webp are
+// Every video file a saving node can write, by the tag that shows it. gif and webp are
 // animated images, not video: a <video> element cannot play either, so the
 // same saved file needs an <img> to preview at all. The two lists once sat
 // in two files and only the first was asked whether a run had saved

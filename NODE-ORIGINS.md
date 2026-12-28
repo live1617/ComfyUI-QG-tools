@@ -6,7 +6,7 @@
 
 ## 节点来源（原创 / 搬运）
 
-117 个节点 = **117 原创**（其中 69 个参考上游思路重写、24 个搬自作者自有插件） + **0 搬运**。
+117 个节点 = **117 原创**（其中 70 个参考上游思路重写、24 个搬自作者自有插件） + **0 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**
 
@@ -117,7 +117,6 @@
 | `QG_LatentScale` | Latent 缩放 | 原创 | 本插件自己写；自写，无参考实现：本包此前只能新建空 latent 与读 latent 尺寸，无法改变尺寸。张量缩放走内核 comfy.utils.common_upscale，4D/5D 都按官方 reshape 规则处理；三种模式（倍率/指定像素/长边）先换算成 latent 格数再按 align_latent 取整；除 samples 外 latent 字典所有键原样保留，downscale_ratio_spacial 用于像素↔格换算。插值六种含 bislerp/lanczos。上界 16384 像素防 MemoryError。自带 tools/_check_latent_scale.py（23 项）收进 regress。 |
 | `QG_LatentCrop` | Latent 裁剪 | 原创 | 本插件自己写；自写，无参考实现：图像/遮罩能裁剪而 latent 不能，这条链缺一半。像素坐标按 downscale_ratio_spacial 换算成 latent 格，归一化模式直接用 0~1 比例；越界两档 clamp（收缩到图内）与 pad_black（补黑边，负起点也支持）；除 samples 外字典键保留。自带 tools/_check_latent_crop.py（20 项）收进 regress。 |
 | `QG_TextCondition` | 文本条件判断 | 原创 | 本插件自己写；自写，无参考实现：本包有 If/Else 但没有从文本内容产生布尔值的节点（唯一布尔来源是 QG_Math 的数值比较）。六种标准字符串判定用 Python 原生语义，正则用 re.search；大小写折叠与反相是独立开关；非法正则抛 ValueError 而不是静默 False，避免写错正则时 workflow 悄悄走错分支。自带 tools/_check_text_condition.py（23 项）收进 regress。 |
-| `QG_SaveVideo` | 保存视频 | 原创 | 本插件自己写；自写，无参考实现：本包输入侧能读视频帧，输出侧只能存单帧，链路断在末尾。用 PyAV 的 Python API 编码（与内核视频节点同一依赖），刻意不起 ffmpeg 子进程——nodes/ 禁子进程；av 延迟导入，缺依赖的节点仍可加载、用时给明确报错。格式与编码做兼容校验；奇数宽高补 1 像素到偶数（yuv420p 要求），NHWC 张量的 F.pad 元组必须写成 (0,0,0,W补,0,H补)，自测踩过写成 (0,W补,0,H补) 会补到通道维。输出路径走 folder_paths.get_save_image_path，防子目录穿越。自带 tools/_check_save_video.py（21 项，含 mp4/mkv/webm 真实编码）收进 regress。 |
 | `QG_AspectRatioScale` | 按宽高比缩放 | 原创 | 本插件自己写（参考 ComfyUI_LayerStyle（GPL-3.0-or-later）「LayerUtility: ImageScaleByAspectRatio V2」的用法，代码重写）；自写。实现前按用户要求读过本机 LayerStyle 的 image_scale_by_aspect_ratio_v2.py 与 imagefunc.py（fit_resize_image / num_round_up_to_multiple），据此确定输入项、下拉选项与数值语义，代码全部用本包 V3 + torch/PIL 体系自己实现，未复制其任何一行、不依赖该插件。保留原实现的 ratio>1/<=1 分支、letterbox/crop/fill 三种 fit、向上取整倍数与 total_pixel 千像素口径；改进：输入为空报错、颜色解析校验、尺寸上限保护、遮罩缺路用黑色占位保住固定输出口（与 QG_ImageScale 一致）。BOX 输出在 V3 无对应类型，改为 STRING 'WIDTHxHEIGHT'。自带 tools/_check_aspect_ratio_scale.py（35 项）收进 regress。 |
 | `QG_KandinskyUpscale` | Kandinsky SR2 超分 | 原创 | 本插件自己写；用户自有插件 QG-KandinskySR2 v0.1.0 合并进本包。原插件全部 Python 源码由用户独立编写（见其 SOURCE-NOTES.md），算法原理参考 Kandinsky-ImageSR-2.0 公开模型规格、diffusers 算子语义与 ComfyUI 原生 API，未复制第三方代码。合并时保留 qg_ksr2/ 五模块子包（constants/network/checkpoint/engine/nodes）与全部算法/数值契约不变，仅按本包规范把节点 widget 标识由中文改为英文、分类归入 QG-tools/Upscale、display_name 改英文并补中文别名与汉化词条。依赖 ComfyUI 原生接口与可选 comfy-kitchen（缺失自动降级），需外部权重：Kandinsky ImageSR 2.0（models/diffusion_models）+ FLUX ae.safetensors（models/vae），本机无权重故只做静态验证。 |
 | `QG_KandinskyMaskedDual` | Kandinsky SR2 遮罩双创造力 | 原创 | 本插件自己写；用户自有插件 QG-KandinskySR2 v0.1.0 合并进本包。原插件全部 Python 源码由用户独立编写（见其 SOURCE-NOTES.md），算法原理参考 Kandinsky-ImageSR-2.0 公开模型规格、diffusers 算子语义与 ComfyUI 原生 API，未复制第三方代码。合并时保留 qg_ksr2/ 五模块子包与全部算法/数值契约不变，仅按本包规范把节点 widget 标识由中文改为英文、分类归入 QG-tools/Upscale、display_name 改英文并补中文别名与汉化词条。遮罩内低创造力忠实重建、遮罩外高创造力补细节，边界羽化融合。依赖 ComfyUI 原生接口与可选 comfy-kitchen（缺失自动降级），需外部权重：Kandinsky ImageSR 2.0 + FLUX ae.safetensors，本机无权重故只做静态验证。 |
@@ -136,5 +135,6 @@
 | `QG_CanvasSize` | 画布尺寸 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Latent Size 🆎」的用法，代码重写）；封装自写。节点形态与工作流契约参考 AusBoss「Latent Size 🆎」（MIT），纯几何算法移植为 web/qg_canvas_size/resolution_math.mjs（比例锁定吸附、拖拽映射、等像素预算、快捷尺寸阶梯）；后端为 V3 io.ComfyNode，前端卡片 web/qg_canvas_size/index.js 自写、复用 QG 共享微调/齿轮/隐藏控件模块，零依赖 AusBoss 前端模块。 |
 | `QG_AlignImage` | 对齐图像 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Align Image 🆎」的用法，代码重写）；封装自写。节点形态与工作流契约参考 AusBoss「Align Image 🆎」（MIT），对齐算法移植为 nodes/_qg_align_helpers.py（复用 QG 自有 _qg_pad_helpers 原语，MIT 版权注释保留、THIRD-PARTY-NOTICES 收录）；后端为 V3 io.ComfyNode，前端卡片 web/qg_align_image/index.js 自写，零依赖 AusBoss 前端模块。 |
 | `QG_IgnoreGroups` | 忽略多组 | 原创 | 本插件自己写（参考 Goohaitools-comfyui（GPL-3.0）「忽略多组 孤海」的用法，代码重写）；封装自写。节点形态与交互参考 Goohaitools-comfyui 的「忽略多组 孤海」（GPL-3.0）：画布编组开关列表、绕过/禁用路由、默认/始终1个/最多1个模式、筛选与设置浮层；后端为 V3 io.ComfyNode，前端 web/qg_ignore_groups/index.js 完全自行实现，零依赖上游前端模块。 |
+| `QG_TiledRedraw` | 切块重绘 | 原创 | 本插件自己写（参考 ComfyUI-TiledUpscale（MIT）「TiledUpscale」的用法，代码重写）；自写节点（完全自写，零代码复制第三方）。用户以本机第三方插件 ComfyUI-TiledUpscale（MIT）的 TiledUpscale 为用法参照（切块 → 逐块采样 → 拼回一体化），并要求完全自写实现；因其名为「分块放大」而实际不放大，本节点定名为「切块重绘」并在描述中明确不放大。切块规划 plan_redraw_tiles 自写（列数/行数/重叠率/倍数对齐，保证块无缝隙全覆盖）；拼回复用本包 _qg_tile_image_helpers._join（与 QG_TiledUpscaleStitch 同一套羽化融合与 LAB 保色）；逐块采样走 comfy.sample.sample 公开 API（与 KSamplerAdvanced 的 add_noise=enable / return_with_leftover_noise=disable 等价，每块 batch=1 编码避免视频类 VAE 把 batch 当帧打包）；输出 stitcher 沿用 QG_TILE_STITCHER 契约，可接 QG_TileSeamMetrics。自带 tools/_check_qg_tiled_redraw.py 收进 regress。 |
 
 <!-- QG-ORIGINS:END -->

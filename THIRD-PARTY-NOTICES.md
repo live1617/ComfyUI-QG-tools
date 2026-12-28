@@ -157,10 +157,11 @@
 | `QG_CanvasSize` | 画布尺寸 | ComfyUI-AusBoss「Latent Size 🆎」 | MIT | 参考思路；含上游 MIT 算法移植（见上节） |
 | `QG_AlignImage` | 对齐图像 | ComfyUI-AusBoss「Align Image 🆎」 | MIT | 参考思路；含上游 MIT 算法移植（见上节） |
 | `QG_IgnoreGroups` | 忽略多组 | Goohaitools-comfyui「忽略多组 孤海」 | GPL-3.0 | 参考思路，代码自行实现 |
+| `QG_TiledRedraw` | 切块重绘 | ComfyUI-TiledUpscale「TiledUpscale」 | MIT | 参考思路，代码自行实现 |
 
 ## 完全原创（无上游参考）
 
-24 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_SaveVideo`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`、`QG_TileSeamMetrics`、`QG_Text`。
+23 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`、`QG_TileSeamMetrics`、`QG_Text`。
 
 另有 24 个节点合并自作者自己的插件（`QG_RemoveBGByMask`、`QG_MaskBlend`、`QG_MaskAnalysis`、`QG_MaskDetect`、`QG_RunTimer`、`QG_AddWatermark`、`QG_EmptyLatentResolution`、`QG_ImageScale`、`QG_RatioResolution`、`QG_MDReader`、`QG_TripleLoader`、`QG_PromptLine`、`QG_ImageNormalize`、`QG_Note`、`QG_ColorPicker`、`QG_DualColorPicker`、`QG_ColorConvert`、`QG_CustomColor`、`QG_DominantColor`、`QG_ImageBatchBuilder`、`QG_ImageComposite`、`QG_MaskOrderFilter`、`QG_ImageMaskPreview`、`QG_LayoutBox`），版权同属作者。
 

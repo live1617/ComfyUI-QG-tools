@@ -168,13 +168,18 @@ def _map_frames(tile: torch.Tensor, fn):
 def _join(redrawn: list[torch.Tensor], stitcher: dict, strength: float,
           align: bool = False, color_match: str = "keep_colors",
           max_shift: int = 64, blend_band: int = 0, align_mode: str = "off",
-          diagnostics: list[str] | None = None) -> torch.Tensor:
+          diagnostics: list[str] | None = None,
+          ramp_px: int | None = None) -> torch.Tensor:
     """One picture from its redrawn tiles, blended at the joins.
 
     ``align_mode='translation'`` switches to neighbour-domain phase-correlation
     alignment with a pixel shift limit and per-tile diagnostics; ``blend_band>0``
     switches the overlap to exclusive narrow-band blending with tone matching.
     Both defaults reproduce the original symmetric full-overlap behaviour.
+    ``ramp_px`` caps how many pixels of each shared edge fade (the usual
+    ``_ramp`` feather): ``None`` keeps the full-overlap ramp, ``0`` blends flat
+    (plain average over the whole overlap), a positive number caps at that many
+    pixels. It only applies to the default (non band) path.
     """
     plan = stitcher["plan"]
     boxes = plan["boxes"]
@@ -267,7 +272,13 @@ def _join(redrawn: list[torch.Tensor], stitcher: dict, strength: float,
                 * ramp_edge(tile_width, share_left, share_right, band)[None, :]
             )
         else:
-            mask = _ramp(tile_height, share_top, share_bottom)[:, None] * _ramp(tile_width, share_left, share_right)[None, :]
+            rise_top, fall_bottom = share_top, share_bottom
+            rise_left, fall_right = share_left, share_right
+            if ramp_px is not None:
+                limit = max(0, int(ramp_px))
+                rise_top, fall_bottom = min(rise_top, limit), min(fall_bottom, limit)
+                rise_left, fall_right = min(rise_left, limit), min(fall_right, limit)
+            mask = _ramp(tile_height, rise_top, fall_bottom)[:, None] * _ramp(tile_width, rise_left, fall_right)[None, :]
         total[:, top:bottom, left:right, :] += tile * mask[None, :, :, None]
         weight[top:bottom, left:right] += mask
         if enhanced:

@@ -371,9 +371,6 @@ export const NODE_ALIASES = {
     QG_TextCondition: [
         "text condition", "string condition", "text contains", "string match", "regex text", "if text contains", "文本判断", "字符串判断", "包含判断", "正则判断", "qg",
     ],
-    QG_SaveVideo: [
-        "save video", "export video", "images to video", "frames to mp4", "保存视频", "导出视频", "帧转视频", "图像转视频", "qg",
-    ],
     QG_AspectRatioScale: [
         "aspect ratio scale", "scale by aspect ratio", "image scale aspect ratio", "letterbox resize", "fit to aspect ratio", "resize to ratio", "按宽高比缩放", "宽高比缩放", "比例缩放", "letterbox", "qg",
     ],
@@ -424,6 +421,9 @@ export const NODE_ALIASES = {
     ],
     QG_IgnoreGroups: [
         "ignore groups", "group toggle", "bypass group", "disable group", "group switch", "ignore group", "multi groups", "忽略多组", "编组开关", "分组开关", "绕过编组", "禁用编组", "多组控制", "qg",
+    ],
+    QG_TiledRedraw: [
+        "tiled redraw", "tileredraw", "tile redraw", "tiled sampling", "tile sampling", "tiled resample", "tile resample", "tiled resampling", "tiled refine", "tile refine", "切块重绘", "分块重绘", "分块采样", "切块采样", "逐块采样", "切块精修", "分块精修", "分块细化", "qg",
     ],
 };
 

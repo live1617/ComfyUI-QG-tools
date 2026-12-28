@@ -2614,7 +2614,7 @@ ValueError: No mask painted: right-click your picture, choose Open in MaskEditor
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.11.3  |  117 nodes loaded  |  14 categories
+  QG-tools v0.11.4  |  117 nodes loaded  |  13 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
@@ -3512,3 +3512,15 @@ schema inputs 决定。`_check_mask_crop_align.py` 有 19 处按位置调用 exe
 10 个值逐个、新存档不误迁、无报错，全 PASS；`_probe_mask_crop_api.py` 端到端跑通
 （之前 400，现在出图 qg_maskcrop_00001_.png）；`_check_mask_crop_align.py` 37 项 0 失败；
 76 节点双模式体检 FAIL 0；门禁全绿。模块版本串 `202611231635`。
+
+## Kandinsky SR2 自写 Triton 融合核（2026-12-28，原创）
+
+`nodes/qg_kandinsky_sr2/fused_triton.py` 四个自写核，按本包 `network.py` 张量契约与舍入点独立推导，未复制任何第三方源码；`ORIGINS.json` 仍为 117/117 原创。
+
+- **核清单**：`qg_adaln`（①④）、`qg_residual_adaln`（③+④，核心）、`qg_rms_rope`（②）、`qg_gated_residual`（⑤）。全部 FP32 算术、仅推理路径、`enable_fp_fusion=False`、非原地写；AdaLN 两遍 reduction 与 Torch Welford 末位有差，属预期。
+- **关键契约**：步骤③是 `(x.float() + gt_a.float() * attended.float() + bias.float()).to(x.dtype)` **单次 FP32 累加后单次回投**，不能拆成两段 cast；`qg_rms_rope` 在 `DH//2` 非 2 的幂时必须安全回落 eager（`tl.arange` 要求 2 的幂，真实 Dh=128 不受影响）。
+- **后端分发**：`KernelBackend` 随 `LoadedDenoiser` 携带（不用全局单例，避免多卡串扰）；`auto` = `ck.adaln`/`ck.rms_rope_` 优先 → 自写核 → eager，`triton` = 强制自写核，`exact` = 纯 eager 基准。两节点各增 optional socketless `kernels` 下拉；`_resolve_model` 命中缓存时也调用 `set_kernels`，否则切换档位无效。
+- **登记连锁**：节点数不变；`kernels` 走正规汉化（`_qg_combo_legacy.py` + `locales/zh/nodeDefs.json` → `gen_combo_zh.py --apply` / `gen_zh_node_defs.py --apply`）；新增控件使 `QG_KandinskyUpscale` computeSize 高 370→394，同步 `web/shared/node_width.mjs`；两份 object_info 基线同步 `input.optional.kernels` 与 `input_order.optional`。
+- **测试与坑**：`tools/_check_qg_fused_triton.py`(156) 与 `_check_qg_kandinsky_backend_integration.py`(26) 均已入 `regress.py:CHECKS`。PyTorch 默认 `torch.is_grad_enabled()==True` 且生产路径是 `torch.inference_mode()`，单测若漏包 no_grad/inference_mode 会全走 eager 回落——已加四核启动计数断言防假绿。三个脚本支持 `QG_COMFY_DIR` / `QG_PLUGIN_DIR` / `QG_WORK_DIR` 环境变量覆盖默认路径，便于跨机测试。
+- **性能口径**：GTX 1650 4GB（sm_75，BF16 模拟）上 S=4096 逐 token 三段 8.02→1.02 ms（7.87×，50 层省约 350 ms），但整块 VisualBlock 只快 3.7%（GEMM 主导）。RTX 5060 Ti 16GB（sm_120，真实 BF16 Tensor Core）端到端 1024×1024 4x int8 实测：formal 38.134 s → `auto` 28.731 s（降 24.66%，PSNR 52.26 dB）/ `triton` 28.609 s（降 24.98%，PSNR 52.33 dB），峰值显存均 5.299 GB，两节点三档全成功；`auto` 保持默认。清单与归档见工作区 `plans/qg_kandinsky_fused_remote_test_checklist.md`、`reports/qg_kandinsky_fused_5060Ti_conclusion.md`。
+- **离线夹具坑**：`comfy.ops.manual_cast` 的参数与 `VisualBlock.modulations` / `attn_bias` 等 buffer 一样，设计上由真实 checkpoint 加载覆盖；离线随机权重夹具若不显式初始化，未初始化内存会让 BF16 下的 exact 基准自身溢出为 NaN，误报 6 项「融合核不一致」。接入单测已对全部参数与这些 buffer 做 `normal_(0, 0.02)` 并固定随机种子。

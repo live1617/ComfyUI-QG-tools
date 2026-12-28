@@ -34,9 +34,8 @@ export const CATEGORY_ZH = {
     Image: "图像",
     // 2026-11-25 新增：颜色五件套从 Multipack 搬进来后单独成类。
     Color: "颜色",
-    // 2026-12-06 新增：潜空间与视频各自成类。
+    // 2026-12-06 新增：潜空间独立成类（原「视频」类随保存视频节点迁出到 QG-VideoTools）。
     Latent: "潜空间",
-    Video: "视频",
     // 2026-12-10 新增：Kandinsky ImageSR 2.0 单步超分。
     Upscale: "超分",
     // 2026-11-29 分类重排：分块 / 尺寸 / 循环各自成类，原 Inpaint 并入 Tiling。

@@ -15,6 +15,12 @@ from comfy_api.latest import io
 from .qg_kandinsky_sr2 import checkpoint, engine
 from .qg_kandinsky_sr2.constants import COMPUTE_DTYPE_CHOICES, DECODE_MODES
 from .qg_kandinsky_sr2.engine import COLOR_ALIGN_MODES
+from .qg_kandinsky_sr2.fused_triton import KernelBackend
+
+KERNEL_MODES = list(KernelBackend.VALID_MODES)
+KERNEL_TOOLTIP = (
+    "Triton fused kernel backend: auto prefers comfy-kitchen and fuses residual steps; "
+    "triton forces self-written kernels; exact disables all fusion for numerical comparison.")
 
 
 def _candidate_models() -> list[str]:
@@ -82,18 +88,23 @@ def _load_model_cached(path: str, precision: str):
     return checkpoint.load_checkpoint(path, COMPUTE_DTYPE_CHOICES.get(precision))
 
 
-def _resolve_model(model, precision="auto"):
+def _resolve_model(model, precision="auto", kernels="auto"):
     """下拉字符串 -> 加载后的模型对象；已是对象则原样返回。
 
     int8-convrot 权重由 checkpoint 自动识别 `.comfy_quant` 标记，走混合精度算子；
     这里的 precision 决定 int8 反量化后的计算 dtype（auto/BF16/FP16）。
+    kernels 在缓存命中的模型上也会重设，保证切换档位立即生效。
     """
     if not isinstance(model, str):
+        if hasattr(model, "set_kernels"):
+            model.set_kernels(kernels)
         return model
     if not model:
         raise ValueError("未找到 Kandinsky ImageSR 2.0 权重，请把 .safetensors 放入 models/diffusion_models。")
     path = folder_paths.get_full_path_or_raise("diffusion_models", _model_full_name(model))
-    return _load_model_cached(path, precision)
+    loaded = _load_model_cached(path, precision)
+    loaded.set_kernels(kernels)
+    return loaded
 
 
 def _resolve_vae(vae):
@@ -148,6 +159,8 @@ class QGKandinskyUpscale(io.ComfyNode):
                                  tooltip="Experimental: split DiT tiles across two GPUs; auto-falls back to single GPU if unavailable."),
                 io.String.Input("timestep_override", default="auto", socketless=True,
                                 tooltip="Explicit baked timestep (e.g. 0.18) or 'auto' to use the creativity ladder."),
+                io.Combo.Input("kernels", options=KERNEL_MODES, default="auto",
+                               optional=True, socketless=True, tooltip=KERNEL_TOOLTIP),
             ],
             outputs=[io.Image.Output("image", tooltip="Upscaled image.")],
         )
@@ -160,15 +173,15 @@ class QGKandinskyUpscale(io.ComfyNode):
     def execute(cls, image, model, vae, scale_factor="4", creativity=4, overlap=0.25,
                 tile_batch=1, decode_mode="fast_pixel_blend", precision="auto",
                 sharpen_strength=1.0, sharpen_sigma=1.5, timestep_override="auto",
-                refine_creativity=1, color_align="off", multi_gpu=False):
-        loaded = _resolve_model(model, precision)
+                refine_creativity=1, color_align="off", multi_gpu=False, kernels="auto"):
+        loaded = _resolve_model(model, precision, kernels)
         v = _resolve_vae(vae)
         return io.NodeOutput(engine.upscale(
             loaded, v, image, int(scale_factor), int(creativity), float(overlap),
             int(tile_batch), override=timestep_override, decode_mode=decode_mode,
             sharpen_strength=float(sharpen_strength), sharpen_sigma=float(sharpen_sigma),
             refine_creativity=int(refine_creativity), color_align_mode=color_align,
-            multi_gpu=bool(multi_gpu)))
+            multi_gpu=bool(multi_gpu), kernels=kernels))
 
 
 class QGKandinskyMaskedDual(io.ComfyNode):
@@ -207,6 +220,8 @@ class QGKandinskyMaskedDual(io.ComfyNode):
                              tooltip="Tiles per batch; 0 = auto from free VRAM (falls back to 1)."),
                 io.String.Input("timestep_override", default="auto", socketless=True,
                                 tooltip="Explicit baked timestep (e.g. 0.18) or 'auto' to use the creativity ladder."),
+                io.Combo.Input("kernels", options=KERNEL_MODES, default="auto",
+                               optional=True, socketless=True, tooltip=KERNEL_TOOLTIP),
             ],
             outputs=[io.Image.Output("image", tooltip="Upscaled image.")],
         )
@@ -220,13 +235,13 @@ class QGKandinskyMaskedDual(io.ComfyNode):
     @classmethod
     def execute(cls, image, mask, model, vae, scale_factor="4", base_creativity=6,
                 protect_creativity=2, feather=24, overlap=0.25, tile_batch=1, precision="auto",
-                timestep_override="auto"):
-        loaded = _resolve_model(model, precision)
+                timestep_override="auto", kernels="auto"):
+        loaded = _resolve_model(model, precision, kernels)
         v = _resolve_vae(vae)
         return io.NodeOutput(engine.upscale_masked_dual(
             loaded, v, image, mask, int(scale_factor), int(base_creativity),
             int(protect_creativity), int(feather), float(overlap), int(tile_batch),
-            override=timestep_override))
+            override=timestep_override, kernels=kernels))
 
 
 NODE_CLASS_MAPPINGS = {

@@ -13,7 +13,7 @@
 
 ---
 
-> 🎉 **Continuously updated** — 117 nodes covering images, masks, text, logic, numbers, loaders, Latent, video, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 117 nodes covering images, masks, text, logic, numbers, loaders, Latent, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
 > A ComfyUI custom node pack, currently containing 117 nodes:
 
@@ -24,29 +24,28 @@
 | **Loaders** | Triple Loader, LoRA Loader, LoRA Switch Stack |
 | **Canvas Editing** | Image Crop + Rotate + Pad, Outpaint Board, Layout Box, Image Compare, Load Image, Export Image, Step Preview, Image Mask Preview |
 | **Masks** | Remove BG by Mask, One-click BG Remove, Mask Blend, Mask Analysis, Mask Detect, Mask Refine, Mask Crop, Crop Restore, Mask Align, Mask Colorize, Mask Concat, Mask Order Filter, Crop For Inpaint, Stitch Inpaint, Mask Invert, Image To Mask |
-| **Images** | Image Scale, Image Fit Resize, Resize Image / Mask, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Square Upscale, Tiled Upscale Stitch, Seam Tile Merge, Seam Metrics, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match (Exact), Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
+| **Images** | Image Scale, Image Fit Resize, Resize Image / Mask, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Square Upscale, Tiled Upscale Stitch, Seam Tile Merge, Tiled Redraw, Seam Metrics, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match (Exact), Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
 | **Upscale** | Kandinsky SR2 Upscale, Kandinsky SR2 Masked Dual |
 | **Colors** | Color Picker, Dual Color Picker, Color Convert, Custom Color, Dominant Color |
 | **Text** | Prompt Line, Ideogram Magic Prompt, Text, String Constant, String Constant Multiline, Text Concat, Text Replace, Text Split, String Select, Load Document |
 | **Logic** | Any Switch, Display Any, Route Blocker, If / Else, Exists, String Switch, Boolean Toggle, Bool To Int, Batch Count, For Loop Start, For Loop End, Text Condition |
 | **Numbers** | Number, Number Slider, Math Expression, Dual Math Expression, Long / Short Sides, Seed, Size Selector, Empty Latent Resolution, Image or Latent Size, Ratio Resolution, Free Memory, Latent Scale, Latent Crop |
-| **Video** | Save Video |
 | **Workflow** | Workflow Note, Workflow Switches, Run Timer, Note, Clear Cache |
 
-> The table above groups nodes by **purpose**; in the node menu they are arranged under fourteen subcategories under `QG-tools` (Loaders / Text / Logic /
-> Display / Workflow / Mask / Image / Color / Tiling / Size / Loop / Latent / Video / Upscale), which do not correspond one-to-one.
+> The table above groups nodes by **purpose**; in the node menu they are arranged under thirteen subcategories under `QG-tools` (Loaders / Text / Logic /
+> Display / Workflow / Mask / Image / Color / Tiling / Size / Loop / Latent / Upscale), which do not correspond one-to-one.
 
 > Which nodes are **original to this plugin** and which are **ported from other plugins** (with the upstream node names and licenses): see
 > [NODE-ORIGINS.md](NODE-ORIGINS.md) for the complete source list; each node section also has a line under its heading.
 
 ---
 
-- **Current version**: v0.11.3 (supports Nodes 2.0 / Vue rendering)
+- **Current version**: v0.11.4 (supports Nodes 2.0 / Vue rendering)
 - **Nodes**: 117 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
-- **Categories**: all under `QG-tools`, in fourteen subcategories
+- **Categories**: all under `QG-tools`, in thirteen subcategories
   `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
-  `Tiling` / `Size` / `Loop` / `Latent` / `Video` / `Upscale`
+  `Tiling` / `Size` / `Loop` / `Latent` / `Upscale`
   (shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 / 遮罩 / 图像 / 颜色 /
   分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分)
 - **Dependencies**: no extra pip packages. Only modules bundled with the ComfyUI runtime are used (torch / numpy / PIL / PyAV / folder_paths / comfy.*);
@@ -84,15 +83,15 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.11.3  |  117 nodes loaded  |  14 categories
+  QG-tools v0.11.4  |  117 nodes loaded  |  13 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
 
 No `pip install` is needed. All 117 nodes are under the `QG-tools` category
 (subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
-Tiling / Size / Loop / Latent / Video / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
-遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 视频 / 超分);
+Tiling / Size / Loop / Latent / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
+遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 超分);
 node titles follow the UI language (Chinese UI `添加水印`, English UI `Add Watermark`),
 and searching for English words such as `lora`, `crop`, `note`, `switch`, `timer`, `text`, `load`,
 `watermark`, `mask`, `size`, `compare` works too (see "Chinese and English search" below).
@@ -684,24 +683,13 @@ Text ──→ [Text Condition] ──→ Boolean ──→ [If / Else]
 
 ---
 
-## Save Video (image frames to MP4 / MKV / WebM)
+## Moved: Save Video → ComfyUI-QG-VideoTools
 
-<!-- QG-ORIGIN:BEGIN -->
-> **Source**: Original (`QG_SaveVideo`)
-<!-- QG-ORIGIN:END -->
+> **Note**: `QG_SaveVideo` (Save Video) has been **removed** from this pack and moved to the standalone plugin **[ComfyUI-QG-VideoTools](https://github.com/live1617/ComfyUI-QG-VideoTools)**. The node ID stays `QG_SaveVideo`, the category is now `QG-VideoTools/Video`, and the parameters (fps / container / codec / quality / filename prefix) and behaviour are unchanged, plus an in-UI video preview.
 
-Completes the output side: the pack could read video frames but previously exported only a still.
-
-```
-Image batch ──→ [Save Video] ──→ file path in the output folder
-                  fps / container / codec / quality
-```
-
-- **Container / codec**: MP4 and MKV take H.264 or MPEG-4; WebM takes VP9. Incompatible pairs are rejected.
-- **FPS** 0.1..120. **CRF** is the H.264/VP9 quality factor: lower means better quality and larger files.
-- Odd widths and heights gain one pixel to become even, as the codec requires; nothing is cropped. Alpha is dropped from RGBA input (the codec has no transparency) and single-channel images are expanded to RGB.
-- The filename prefix may include a subfolder, but the file always stays inside the ComfyUI output directory. The relative path is returned and a video preview is shown.
-- PyAV is the same dependency core video nodes use; if it is missing the node still loads and reports a clear error when run.
+- **Existing workflows**: workflows that still contain Save Video keep working after installing ComfyUI-QG-VideoTools; without it the node shows as missing.
+- **Install**: `cd ComfyUI/custom_nodes && git clone https://github.com/live1617/ComfyUI-QG-VideoTools`, then restart ComfyUI.
+- This pack no longer ships a video output node; all other nodes and workflows are unaffected.
 
 ---
 
@@ -3010,6 +2998,29 @@ Finished: 2464×1632, seams gradient-blended, each tile's color pulled back to t
 
 ---
 
+## Tiled Redraw
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_TiledRedraw`) · based on the usage of "TiledUpscale" from ComfyUI-TiledUpscale (MIT), code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Cuts the picture into overlapping tiles, runs each tile through encode → sample → decode on its own, and blends them back with feather weights: one node does "split + per-tile sampling + stitch". Output keeps the input size — **this node does not enlarge**; to upscale, enlarge first with Tiled Upscale or an upscale model, then refine here.
+
+```
+A 1024×1024 image → 4 columns, 4 rows, overlap 0.25
+     ↓ Tiled Redraw (model / positive / negative / VAE)
+Finished: 1024×1024 (same size), overlaps feather-blended, colours pulled back to the original
+```
+
+- **Split**: `tiles_x` / `tiles_y` set the columns / rows; each tile side is snapped to a multiple of `multiple` (16 works for 8× and 16× VAEs; values below the VAE's own stride are raised to it); first and last tiles sit flush on the edges; 1 means no split
+- **Per-tile sampling**: each tile is encoded alone (batch of one), so video-style VAEs never pack tiles into frames; `steps` is the sigma-grid length (distilled LoRAs need their native count), `start_at_step` / `end_at_step` pick the slice, default 3→4 runs only the last step; tile k uses `seed + k`
+- **Stitch**: overlaps are feather-weighted; `keep_colors` (default 1) pulls each tile's colour to its source area with a LAB straight-line fit; 0 turns it off
+- **Stitcher**: the `stitcher` output is the same `QG_TILE_STITCHER` as the tiling nodes — connect it to Seam Metrics, or to Tiled Upscale Stitch / Seam Tile Merge to rejoin
+- **Batches**: frames are processed one after another, each restarting tile seeds from `seed`
+- Compared with Tiled Upscale + sampler + Tiled Upscale Stitch: the split chain lets you swap the sampler or intermediate nodes and tune the advanced stitch; this node is the one-node shortcut with fewer controls
+
+---
+
 ## Kandinsky SR2 Upscale
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -3033,6 +3044,7 @@ Image → [Kandinsky SR2 Upscale] → Image
 - **Timestep override**: `auto` (default) picks the timestep from the creativity ladder; enter a baked value (e.g. `0.18`) to specify it directly and bypass the ladder. Values outside the baked table are rejected. At 8x/16x a numeric override applies only to the first cascade stage.
 - **Model**: int8_convrot, official BF16 or packed v2 weights under `models/diffusion_models`; filenames must contain `kandinsky`, `imagesr` or `image_sr`. First-generation weights (19-row baked table) support 2x/4x only; selecting 1x gives a clear hint to switch weights.
 - **VAE**: FLUX.1 `ae.safetensors` under `models/vae`
+- **Kernel backend (`kernels`)**: execution backend for the DiT per-layer operators — `auto` (default), `triton`, or `exact`. `auto` prefers `comfy-kitchen` AdaLN and RMSNorm+RoPE, and uses self-written Triton kernels for the two gated-residual steps; it falls back to the self-written kernels when kitchen is unavailable or shape-incompatible, then warns and falls back to standard ops on non-CUDA or no-Triton setups. `triton` forces the self-written kernels (kitchen-free comparison); `exact` is the pure standard path for numerical debugging. Older workflows leave this unset and run as `auto`; output contracts are unchanged
 - Weights are cached by path and precision, so the same model is read only once; no extra pip package is required
 
 The companion node "Kandinsky SR2 Masked Dual" rebuilds the masked region faithfully at low creativity and adds detail outside the mask at high creativity.
@@ -3056,6 +3068,7 @@ Image + Mask → [Kandinsky SR2 Masked Dual] → Image
 - **Protect creativity**: creativity inside the mask; lower values stay closer to the source
 - **Feather**: transition radius at the mask boundary, avoiding a visible seam between the two results
 - **Timestep override**: `auto` (default) picks each region's timestep from its own creativity ladder; a baked value makes both regions share that single timestep
+- **Kernel backend**: same as in Kandinsky SR2 Upscale (default `auto`)
 - Other inputs (model, precision, VAE, scale factor, overlap, tile batch) behave the same as in Kandinsky SR2 Upscale
 
 ---
@@ -3850,7 +3863,7 @@ For where the alias file lives, how to add terms, and why at most 2 are promoted
 <!-- QG-ORIGINS-LINK:START -->
 ## Node Origins (Original / Ported)
 
-117 nodes = **117 original** (of which 69 were rewritten based on upstream ideas and 24 were ported from the author's own plugins) + **0 ported**.
+117 nodes = **117 original** (of which 70 were rewritten based on upstream ideas and 24 were ported from the author's own plugins) + **0 ported**.
 
 Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin. Five original nodes include ported MIT algorithm helpers from ComfyUI-AusBoss; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the exact file list.
 
@@ -3865,8 +3878,8 @@ This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) fo
 
 Node extraction sources:
 
-Of the 117 nodes, **0 are ported** and **117 are original** — of those, 71
-were inspired by others' ideas but rewritten from scratch, 24 come from the author's own older plugins, and 22 were written from zero.
+Of the 117 nodes, **0 are ported** and **117 are original** — of those, 70
+were inspired by others' ideas but rewritten from scratch, 24 come from the author's own older plugins, and 23 were written from zero.
 The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
 referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names
 and copy, counts as ported.
