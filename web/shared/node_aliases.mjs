@@ -425,6 +425,12 @@ export const NODE_ALIASES = {
     QG_TiledRedraw: [
         "tiled redraw", "tileredraw", "tile redraw", "tiled sampling", "tile sampling", "tiled resample", "tile resample", "tiled resampling", "tiled refine", "tile refine", "切块重绘", "分块重绘", "分块采样", "切块采样", "逐块采样", "切块精修", "分块精修", "分块细化", "qg",
     ],
+    QG_ConditionalResize: [
+        "conditional resize", "resize if larger", "shrink to max", "max size", "long side", "short side", "downscale", "条件缩放", "只缩不放", "长边缩放", "短边缩放", "尺寸上限", "qg",
+    ],
+    QG_RetouchPrompt: [
+        "retouch prompt", "retouch prompt builder", "edit prompt", "inpaint prompt", "修图指令", "修图提示词", "修图指令构造器", "提示词", "qg",
+    ],
 };
 
 export const NODE_ALIAS_COUNT = Object.keys(NODE_ALIASES).length;

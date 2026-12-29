@@ -5518,5 +5518,132 @@ export const ZH_NODE_DEFS =   {
           "tooltip": "一句话说明：网格、块尺寸、重叠、采样步区间、种子与保色强度。"
         }
       }
+    },
+    "QG_ConditionalResize": {
+      "display_name": "条件缩放（只缩不放）",
+      "description": "按所选边（长边或短边）设置尺寸上限：该边大于上限时等比缩放到上限，否则直接返回原图、逐像素不变。可选 MASK 同步缩放、VAE 倍数向下对齐、容差放行与输出宽高。与「图像缩放」的区别是条件判断始终针对所选边；与「图像缩放（范围）」的区别是只需一个尺寸值且插值可选。",
+      "inputs": {
+        "image": {
+          "name": "图像",
+          "tooltip": "输入图像 [B,H,W,C]；未超限时整批原样透传。"
+        },
+        "edge": {
+          "name": "比较边",
+          "tooltip": "按哪条边与尺寸上限比较并作为缩放基准。",
+          "options": {
+            "long_side": "长边",
+            "short_side": "短边"
+          }
+        },
+        "max_size": {
+          "name": "尺寸上限",
+          "tooltip": "所选边的尺寸上限（像素）；大于该值才缩放，等于或小于则原样输出。"
+        },
+        "upscale_method": {
+          "name": "重采样滤镜",
+          "tooltip": "重采样滤镜，与 ComfyUI 内置 ImageScale 同一底层；>2x 缩小推荐 area。",
+          "options": {
+            "lanczos": "Lanczos",
+            "bicubic": "双三次",
+            "area": "区域",
+            "bilinear": "双线性",
+            "nearest-exact": "邻近-精确"
+          }
+        },
+        "align_to": {
+          "name": "尺寸对齐",
+          "tooltip": "输出宽高向下对齐到 1/8/16/32/64 的倍数；向下取整保证所选边仍不超过上限，适合 VAE 倍数要求。"
+        },
+        "tolerance": {
+          "name": "容差",
+          "tooltip": "容差（像素）：所选边超出上限不超过该值时视为已合规、直接透传，避免为几个像素重采样整图。0 表示严格判断。"
+        },
+        "mask": {
+          "name": "遮罩",
+          "tooltip": "可选 MASK [B,H,W]，与图像同步缩放（bilinear）；未接时输出同尺寸全黑 MASK 占位。"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "图像",
+          "tooltip": "缩放后或原样透传的图像。"
+        },
+        "1": {
+          "name": "遮罩",
+          "tooltip": "与图像同尺寸同步缩放的 MASK；未接 mask 时为全黑占位。"
+        },
+        "2": {
+          "name": "宽度",
+          "tooltip": "输出图像宽（像素），可直接送尺寸类节点。"
+        },
+        "3": {
+          "name": "高度",
+          "tooltip": "输出图像高（像素），可直接送尺寸类节点。"
+        },
+        "4": {
+          "name": "是否缩放",
+          "tooltip": "是否实际发生了缩放。"
+        },
+        "5": {
+          "name": "信息",
+          "tooltip": "原尺寸、所选边实测值、阈值、目标尺寸与比例。"
+        }
+      }
+    },
+    "QG_RetouchPrompt": {
+      "display_name": "修图指令构造器",
+      "description": "按「动作 + 对象 + 保留清单 + 补充说明」拼出稳定的修图指令，保留项用一行标签统一管理（等效多选卡片），支持中文 / English 双语输出，直接接到 Qwen-Image-2.1 文本编码、Ideogram 或其他提示词增强器前使用。内置去杂物 / 换背景 / 换装 / 轻度精修 / 老照片修复 / 改文字 / 调色 / 去水印 / 清晰化九种模板。「改文字」场景提供原文字 / 新文字双输入，自动生成「将 X 改为 Y」的准确指令。",
+      "inputs": {
+        "scene": {
+          "name": "修图场景",
+          "tooltip": "修图场景模板。",
+          "options": {
+            "remove_object": "去杂物",
+            "replace_background": "换背景",
+            "change_outfit": "换装",
+            "light_retouch": "轻度精修",
+            "restore_old_photo": "老照片修复",
+            "replace_text": "改文字",
+            "color_grade": "调色",
+            "remove_watermark": "去水印",
+            "sharpen": "清晰化",
+            "custom": "自定义"
+          }
+        },
+        "target": {
+          "name": "修改对象",
+          "tooltip": "要改的内容，如「画面左侧的路人」「红色连衣裙」。留空用默认描述。"
+        },
+        "text_from": {
+          "name": "原文字",
+          "tooltip": "仅「改文字」场景使用：画面中要替换的原文字。"
+        },
+        "text_to": {
+          "name": "新文字",
+          "tooltip": "仅「改文字」场景使用：要改成的新文字。"
+        },
+        "keep": {
+          "name": "保留项",
+          "tooltip": "保留项标签（7 项合一，等效多选卡片）：从 面部身份与五官 / 发型 / 姿势与表情 / 背景 / 画面文字 / 光线与色调 / 构图与视角 中挑选，用逗号或顿号分隔；留空则不加保留句。场景天然会改动的项会自动忽略，避免指令矛盾。"
+        },
+        "extra": {
+          "name": "补充说明",
+          "tooltip": "补充说明，追加在指令末尾。"
+        },
+        "language": {
+          "name": "输出语言",
+          "tooltip": "输出语言；英文版适配 Ideogram / Flux 等英文模型。",
+          "options": {
+            "Chinese": "中文",
+            "English": "English"
+          }
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "修图指令",
+          "tooltip": "拼好的单段修图指令。"
+        }
+      }
     }
   };

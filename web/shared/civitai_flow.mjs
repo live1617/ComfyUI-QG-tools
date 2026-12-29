@@ -15,7 +15,7 @@ import {
     pickCivitaiPicture,
     pictureError,
     smallPictureUrl,
-} from "./civitai_lookup.mjs?v=202612270950";
+} from "./civitai_lookup.mjs?v=202612291715";
 
 const defaultFetch = (...args) => fetch(...args);
 

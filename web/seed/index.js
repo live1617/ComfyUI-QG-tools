@@ -15,20 +15,20 @@
  */
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612270950";
+import { sizeFor } from "../shared/node_width.mjs?v=202612291715";
 import {
   BRAND,
   chainCallback,
   keepDomWidgetWidthAuto,
   notifyQgChange,
   zhPair,
-} from "../shared/index.mjs?v=202612270950";
-import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612270950";
-import { copyToClipboard } from "../shared/clipboard.mjs?v=202612270950";
-import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612270950";
-import { holdNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612270950";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612270950";
-import { formatSeed, pushSeed, seedFromExecuted } from "../shared/seed_history.mjs?v=202612270950";
+} from "../shared/index.mjs?v=202612291715";
+import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612291715";
+import { copyToClipboard } from "../shared/clipboard.mjs?v=202612291715";
+import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612291715";
+import { holdNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612291715";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612291715";
+import { formatSeed, pushSeed, seedFromExecuted } from "../shared/seed_history.mjs?v=202612291715";
 
 const NODE_ID = "QG_Seed";
 const STYLE_ID = "qgtools-seed-css";

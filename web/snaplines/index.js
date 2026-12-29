@@ -18,6 +18,11 @@
 //
 //   ⚠️ 与 ComfyUI-QG-Multipack 同时安装会双份注册（同名扩展、同名设置、
 //   两套 pointer 钩子）。本机未装该插件；换机器时二选一。
+//
+//   P1 自写增量（2026-12-29，用户确认「按思路自写」）：
+//   不抄 ComfyUI-Majordomo 任何代码；新增 web/snaplines/layout_p1.mjs 纯几何模块，
+//   在本文件的同一套排列面板 / 右键菜单 / 撤销快照里补：匹配最大与最小、
+//   各自收紧到最小尺寸、尺寸调整推开新重叠。
 // ============================================================
 
 // QG-Multipack v8 —— 拖动/缩放对齐参考线 + 多选排列（二合一）
@@ -33,7 +38,7 @@
 //
 // 【模块二：QG 排列】
 // 选中两个以上节点或分组后，选区上方工具栏出现一个图标按钮，
-// 点开一个图形化浮动面板（12 个 SVG 图标工具，三段分组）；
+// 点开一个图形化浮动面板（三段分组共 14 个 SVG 图标工具；「各自收紧」等全部 15 项也在右键菜单）；
 // 面板跟随工具栏移动，Esc 或点击面板外关闭。
 // 同时保留画布右键菜单入口。
 //   · 六种对齐：左/垂直居中/右/顶/水平居中/底
@@ -64,8 +69,11 @@
 import { app } from "/scripts/app.js";
 // 界面文案：本包规范是 zhPair(英文, 中文)，按 ComfyUI 当前语言取值。
 // 源插件只做了中文，搬进来后英文界面会看到中文按钮 —— scan_frontend_zh.py 会拦。
-import { zhPair } from "../shared/zh.mjs?v=202612270950";
-import { showToast } from "../shared/index.mjs?v=202612270950";
+import { zhPair } from "../shared/zh.mjs?v=202612291715";
+import { showToast } from "../shared/index.mjs?v=202612291715";
+import {
+  LAYOUT_P1_VERSION, sizeRectsP1, tightenRects, resolveSizeOverlaps,
+} from "./layout_p1.mjs?v=202612291715";
 
 // ================== 可调参数（两个模块共用） ==================
 // 参考线的颜色不再是写死的橙色：appearance 扩展把当前该用的颜色写进
@@ -875,14 +883,9 @@ function alignRects(rects, how) {
   });
 }
 
-// 统一尺寸：取最值，另一维保持不变
+// 统一尺寸：取最值，另一维保持不变（P1 扩展最大/最小在纯逻辑模块里）
 function sizeRects(rects, how) {
-  if (!rects.length) return [];
-  const ws = rects.map((r) => r.w);
-  const hs = rects.map((r) => r.h);
-  const w = how === "widest" ? Math.max(...ws) : how === "narrowest" ? Math.min(...ws) : null;
-  const h = how === "tallest" ? Math.max(...hs) : how === "shortest" ? Math.min(...hs) : null;
-  return rects.map((r) => ({ w: w ?? r.w, h: h ?? r.h }));
+  return sizeRectsP1(rects, how);
 }
 
 // 等间距：按中线排序，选区外缘保持不动；间距不足 MIN_GAP 时抬到 MIN_GAP
@@ -912,45 +915,88 @@ function spreadRects(rects, axis) {
 // ---------- 工具定义与执行 ----------
 
 const TOOLS = [
-  { kind: "align",   how: "left",     en: "Align left",           zh: "左对齐" },
-  { kind: "align",   how: "middleX",  en: "Center horizontally",  zh: "垂直居中" },
-  { kind: "align",   how: "right",    en: "Align right",          zh: "右对齐" },
-  { kind: "align",   how: "top",      en: "Align top",            zh: "顶对齐" },
-  { kind: "align",   how: "middleY",  en: "Center vertically",    zh: "水平居中" },
-  { kind: "align",   how: "bottom",   en: "Align bottom",         zh: "底对齐" },
-  { kind: "size",    how: "widest",   en: "Match widest",         zh: "同最宽" },
-  { kind: "size",    how: "narrowest",en: "Match narrowest",      zh: "同最窄" },
-  { kind: "size",    how: "tallest",  en: "Match tallest",        zh: "同最高" },
-  { kind: "size",    how: "shortest", en: "Match shortest",       zh: "同最矮" },
-  { kind: "spacing", how: "across",   en: "Distribute horizontally", zh: "横向等距" },
-  { kind: "spacing", how: "down",     en: "Distribute vertically",   zh: "纵向等距" },
+  { kind: "align",     how: "left",      en: "Align left",              zh: "左对齐" },
+  { kind: "align",     how: "middleX",   en: "Center horizontally",     zh: "垂直居中" },
+  { kind: "align",     how: "right",     en: "Align right",             zh: "右对齐" },
+  { kind: "align",     how: "top",       en: "Align top",               zh: "顶对齐" },
+  { kind: "align",     how: "middleY",   en: "Center vertically",       zh: "水平居中" },
+  { kind: "align",     how: "bottom",    en: "Align bottom",            zh: "底对齐" },
+  { kind: "size",      how: "widest",    en: "Match widest",            zh: "同最宽" },
+  { kind: "size",      how: "narrowest", en: "Match narrowest",         zh: "同最窄" },
+  { kind: "size",      how: "tallest",   en: "Match tallest",           zh: "同最高" },
+  { kind: "size",      how: "shortest",  en: "Match shortest",          zh: "同最矮" },
+  { kind: "size",      how: "largest",   en: "Match largest",           zh: "同最大" },
+  { kind: "size",      how: "smallest",  en: "Match smallest",          zh: "同最小" },
+  { kind: "tighten",   how: "tighten",   en: "Shrink to minimum size",  zh: "各自收紧" },
+  { kind: "spacing",   how: "across",    en: "Distribute horizontally", zh: "横向等距" },
+  { kind: "spacing",   how: "down",      en: "Distribute vertically",   zh: "纵向等距" },
 ];
 
 /** 工具名按当前界面语言取。原来是写死的中文 label，英文界面上全是中文。 */
 const toolLabel = (tool) => zhPair(tool.en, tool.zh);
 
 function enoughFor(kind, count) {
+  if (kind === "tighten") return count >= 1;
   return kind === "spacing" ? count >= 3 : count >= 2;
 }
 
+// ---------- P1：尺寸调整 + 推开新重叠 ----------
+// 仅推「调整前不重叠、调整后才重叠」的相邻节点，保留用户原有的有意叠放。
+function applySizeChanges(units, targets) {
+  const canvas = app.canvas;
+  const before = units.map((u) => u.rect);
+  const after = before.map((r, i) => ({ ...r, w: targets[i].w, h: targets[i].h }));
+  const chosen = new Set(units.map((u) => u.item));
+  const neighbours = [];
+  for (const it of getNodes(canvas?.graph)) {
+    if (chosen.has(it) || !hasPos(it) || isGroup(it)) continue;
+    neighbours.push({ ...outlineOf(it), fixed: isPinned(it), item: it });
+  }
+  const shifts = resolveSizeOverlaps({ before, after, neighbours, pad: 12 });
+  after.forEach((t, i) => resizeUnit(units[i], t));
+  shifts.neighbours.forEach((s, i) => {
+    if (!s) return;
+    const n = neighbours[i];
+    moveUnit({ item: n.item, group: false, rect: n }, { x: n.x + s.x, y: n.y + s.y });
+  });
+  shifts.resized.forEach((s, i) => {
+    if (!s) return;
+    moveUnit(units[i], { x: before[i].x + s.x, y: before[i].y + s.y });
+  });
+}
+
+function runTighten(units) {
+  const targets = tightenRects(units.map((u) => ({
+    rect: u.rect,
+    least: u.item.computeSize?.() ?? [0, 0],
+    extra: [u.rect.w - u.item.size[0], u.rect.h - u.item.size[1]],
+    eligible: !u.group && !isPinned(u.item) && !u.item.flags?.collapsed,
+  })));
+  applySizeChanges(units, targets);
+}
+
+// ---------- 入口：排列工具执行 ----------
 function runTool(tool) {
   const canvas = app.canvas;
   if (!canvas?.graph) return;
   const units = selectionUnits();
   if (!enoughFor(tool.kind, units.length)) {
-    showToast({
-      severity: "info",
-      summary: zhPair("QG Align", "QG 对齐"),
-      detail: tool.kind === "spacing"
-        ? zhPair("Select at least three nodes or groups first", "请先选中三个以上节点或分组")
-        : zhPair("Select at least two nodes or groups first", "请先选中两个以上节点或分组"),
-      life: 3000,
-    });
+    let detail;
+    if (tool.kind === "spacing") {
+      detail = zhPair("Select at least three nodes or groups first", "请先选中三个以上节点或分组");
+    } else if (tool.kind === "tighten") {
+      detail = zhPair("Select at least one node first", "请先选中至少一个节点");
+    } else {
+      detail = zhPair("Select at least two nodes or groups first", "请先选中两个以上节点或分组");
+    }
+    showToast({ severity: "info", summary: zhPair("QG Align", "QG 对齐"), detail, life: 3000 });
     return;
   }
   const rects = units.map((u) => u.rect);
-  if (tool.kind === "size") {
-    sizeRects(rects, tool.how).forEach((t, i) => resizeUnit(units[i], t));
+  if (tool.kind === "tighten") {
+    runTighten(units);
+  } else if (tool.kind === "size") {
+    applySizeChanges(units, sizeRects(rects, tool.how));
   } else {
     const places = tool.kind === "align" ? alignRects(rects, tool.how) : spreadRects(rects, tool.how);
     places.forEach((t, i) => moveUnit(units[i], t));
@@ -1034,6 +1080,23 @@ const I_ACROSS = {
   heads: [],
 };
 
+// P1 新增图标：最大/最小、各自收紧
+const I_LARGEST = {
+  boxes: [ibox(3, 3, 18, 7), ibox(8, 14, 8, 7)],
+  lines: [[8, 12, 3, 11], [16, 12, 21, 11]],
+  heads: [[3, 11, "l"], [21, 11, "r"]],
+};
+const I_SMALLEST = {
+  boxes: [ibox(8, 4, 8, 6), ibox(8, 14, 8, 6)],
+  lines: [[4, 12, 7, 12], [20, 12, 17, 12]],
+  heads: [[7, 12, "r"], [17, 12, "l"]],
+};
+const I_TIGHTEN = {
+  boxes: [ibox(6, 6, 12, 12)],
+  lines: [[3, 3, 5, 5], [21, 3, 19, 5], [3, 21, 5, 19], [21, 21, 19, 19]],
+  heads: [[5, 5, "r"], [19, 5, "l"], [5, 19, "r"], [19, 19, "l"]],
+};
+
 const ICONS = {
   left: I_LEFT,
   middleX: I_MIDX,
@@ -1045,6 +1108,9 @@ const ICONS = {
   narrowest: I_NARROW,
   tallest: iturn(I_WIDEST),
   shortest: iturn(I_NARROW),
+  largest: I_LARGEST,
+  smallest: I_SMALLEST,
+  tighten: I_TIGHTEN,
   across: I_ACROSS,
   down: iturn(I_ACROSS),
 };
@@ -1123,26 +1189,34 @@ function styleSheet() {
 
 // ---------- 入口一：右键菜单（官方 Context Menu API） ----------
 
-// 选中两个以上节点/分组时，在右键菜单插入「QG 对齐」子菜单。
+// 选中节点/分组时在右键菜单插入「QG 对齐」子菜单。
 function extraMenuOptions(canvas) {
-  const count = selectionUnits().length;
-  if (count < 2) return [];
+  const units = selectionUnits();
+  const count = units.length;
+  if (count < 1) return [];
   const options = [];
-  const alignItems = TOOLS.filter((t) => t.kind === "align");
-  const sizeItems = TOOLS.filter((t) => t.kind === "size");
-  const spacingItems = TOOLS.filter((t) => t.kind === "spacing");
-  const pushGroup = (title, items) => {
-    options.push(null); // 分隔线
-    options.push({ content: title, disabled: true, className: "qyh-align-menu-title" });
-    for (const t of items) options.push({ content: toolLabel(t), callback: () => runTool(t) });
-  };
-  options.push({ content: zhPair("Open arrange panel…", "排列面板…"), callback: () => togglePanel() });
-  pushGroup(zhPair("── QG Align ──", "── QG 对齐 ──"), alignItems);
-  pushGroup(zhPair("Match size", "统一尺寸"), sizeItems);
-  options.push(null);
-  options.push({ content: zhPair("Distribute spacing", "等间距分布"), disabled: true, className: "qyh-align-menu-title" });
-  for (const t of spacingItems) {
-    if (count >= 3) options.push({ content: toolLabel(t), callback: () => runTool(t) });
+  if (count >= 2) {
+    const alignItems = TOOLS.filter((t) => t.kind === "align");
+    const sizeItems = TOOLS.filter((t) => t.kind === "size");
+    const tightenItem = TOOLS.find((t) => t.kind === "tighten");
+    const spacingItems = TOOLS.filter((t) => t.kind === "spacing");
+    const pushGroup = (title, items) => {
+      options.push(null); // 分隔线
+      options.push({ content: title, disabled: true, className: "qyh-align-menu-title" });
+      for (const t of items) options.push({ content: toolLabel(t), callback: () => runTool(t) });
+    };
+    options.push({ content: zhPair("Open arrange panel…", "排列面板…"), callback: () => togglePanel() });
+    pushGroup(zhPair("── QG Align ──", "── QG 对齐 ──"), alignItems);
+    pushGroup(zhPair("Match size", "统一尺寸"), [...sizeItems, tightenItem]);
+    options.push(null);
+    options.push({ content: zhPair("Distribute spacing", "等间距分布"), disabled: true, className: "qyh-align-menu-title" });
+    for (const t of spacingItems) {
+      if (count >= 3) options.push({ content: toolLabel(t), callback: () => runTool(t) });
+    }
+  } else {
+    const tightenItem = TOOLS.find((t) => t.kind === "tighten");
+    options.push(null);
+    options.push({ content: toolLabel(tightenItem), callback: () => runTool(tightenItem) });
   }
   return options;
 }
@@ -1625,6 +1699,10 @@ app.registerExtension({
 window.__qyhAlignRun = runTool;
 window.__qyhAlignUnits = selectionUnits;
 window.__qyhAlignToggle = togglePanel;
+window.__qyhAlignP1 = () => ({
+  version: LAYOUT_P1_VERSION,
+  tools: TOOLS.map((t) => `${t.kind}:${t.how}`),
+});
 window.__qyhLinkState = () => ({
   enabled: linkEnabled,
   before: link.before ? [...link.before.values()].map((s) => ({ pos: s.pos, size: s.size })) : null,

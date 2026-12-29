@@ -6,7 +6,7 @@
 
 ## 节点来源（原创 / 搬运）
 
-117 个节点 = **117 原创**（其中 70 个参考上游思路重写、24 个搬自作者自有插件） + **0 搬运**。
+119 个节点 = **119 原创**（其中 70 个参考上游思路重写、26 个搬自作者自有插件） + **0 搬运**。
 
 口径：**原创看代码是不是自己写的，搬运看是不是整段抄的。**
 
@@ -136,5 +136,7 @@
 | `QG_AlignImage` | 对齐图像 | 原创 | 本插件自己写（参考 ComfyUI-AusBoss（MIT）「Align Image 🆎」的用法，代码重写）；封装自写。节点形态与工作流契约参考 AusBoss「Align Image 🆎」（MIT），对齐算法移植为 nodes/_qg_align_helpers.py（复用 QG 自有 _qg_pad_helpers 原语，MIT 版权注释保留、THIRD-PARTY-NOTICES 收录）；后端为 V3 io.ComfyNode，前端卡片 web/qg_align_image/index.js 自写，零依赖 AusBoss 前端模块。 |
 | `QG_IgnoreGroups` | 忽略多组 | 原创 | 本插件自己写（参考 Goohaitools-comfyui（GPL-3.0）「忽略多组 孤海」的用法，代码重写）；封装自写。节点形态与交互参考 Goohaitools-comfyui 的「忽略多组 孤海」（GPL-3.0）：画布编组开关列表、绕过/禁用路由、默认/始终1个/最多1个模式、筛选与设置浮层；后端为 V3 io.ComfyNode，前端 web/qg_ignore_groups/index.js 完全自行实现，零依赖上游前端模块。 |
 | `QG_TiledRedraw` | 切块重绘 | 原创 | 本插件自己写（参考 ComfyUI-TiledUpscale（MIT）「TiledUpscale」的用法，代码重写）；自写节点（完全自写，零代码复制第三方）。用户以本机第三方插件 ComfyUI-TiledUpscale（MIT）的 TiledUpscale 为用法参照（切块 → 逐块采样 → 拼回一体化），并要求完全自写实现；因其名为「分块放大」而实际不放大，本节点定名为「切块重绘」并在描述中明确不放大。切块规划 plan_redraw_tiles 自写（列数/行数/重叠率/倍数对齐，保证块无缝隙全覆盖）；拼回复用本包 _qg_tile_image_helpers._join（与 QG_TiledUpscaleStitch 同一套羽化融合与 LAB 保色）；逐块采样走 comfy.sample.sample 公开 API（与 KSamplerAdvanced 的 add_noise=enable / return_with_leftover_noise=disable 等价，每块 batch=1 编码避免视频类 VAE 把 batch 当帧打包）；输出 stitcher 沿用 QG_TILE_STITCHER 契约，可接 QG_TileSeamMetrics。自带 tools/_check_qg_tiled_redraw.py 收进 regress。 |
+| `QG_ConditionalResize` | 条件缩放（只缩不放） | 原创 | 本插件自己写（作者自有插件 ComfyUI-QG-Retouch v0.2.6（GPL-3.0-or-later）「QG_ConditionalResize」合并进来）；2026-12-28 从作者自有插件 ComfyUI-QG-Retouch v0.2.6 合并进来（用户明确确认可直接搬）：核心算法与参数契约原样保留，仅按 QG-tools 规范把 CATEGORY / display_name / DESCRIPTION / tooltip 英文化，中文显示名与说明收进 locales/zh/nodeDefs.json。edge 的「长边 / 短边」等中文 combo 值作为预设模式数据保留，以兼容原插件工作流；upscale_method 按采样算法名走 combo 两套豁免。前端卡片 web/retouch_cards/index.js 同源合并，改为复用共享 widget_visibility.mjs 与 node_width.mjs。自带 71 项契约测试通过。 |
+| `QG_RetouchPrompt` | 修图指令构造器 | 原创 | 本插件自己写（作者自有插件 ComfyUI-QG-Retouch v0.2.6（GPL-3.0-or-later）「QG_RetouchPrompt」合并进来）；2026-12-28 从作者自有插件 ComfyUI-QG-Retouch v0.2.6 合并进来（用户明确确认可直接搬）：核心模板、场景冲突过滤、改文字双输入兼容逻辑原样保留，仅按 QG-tools 规范把 CATEGORY / display_name / description / tooltip 英文化，中文收进 locales/zh/nodeDefs.json。scene 的十个中文场景名作为预设模板数据保留；language 的「中文 / English」走 combo 两套豁免。前端卡片 web/retouch_cards/index.js 同源合并，复用共享隐藏与尺寸模块。自带 71 项契约测试通过。 |
 
 <!-- QG-ORIGINS:END -->

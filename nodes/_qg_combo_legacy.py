@@ -750,6 +750,32 @@ LEGACY = {
             "color": "纯色",
         },
     },
+    # 12-29 从自研 QG-Retouch 合并的两个节点：源包选项值全是中文，按本包规范
+    # 换成英文 key，老存档（原 QG-Retouch 工作流）的中文值靠这张表换回来。
+    "QG_ConditionalResize": {
+        "edge": {
+            "long_side": "长边",
+            "short_side": "短边",
+        },
+    },
+    "QG_RetouchPrompt": {
+        "scene": {
+            "remove_object": "去杂物",
+            "replace_background": "换背景",
+            "change_outfit": "换装",
+            "light_retouch": "轻度精修",
+            "restore_old_photo": "老照片修复",
+            "replace_text": "改文字",
+            "color_grade": "调色",
+            "remove_watermark": "去水印",
+            "sharpen": "清晰化",
+            "custom": "自定义",
+        },
+        "language": {
+            "Chinese": "中文",
+            "English": "English",
+        },
+    },
 }
 
 

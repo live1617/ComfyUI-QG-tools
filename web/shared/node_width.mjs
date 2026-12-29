@@ -5,7 +5,7 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**117 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**119 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
@@ -31,7 +31,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202612270950";
+import { chainCallback } from "./index.mjs?v=202612291715";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -257,6 +257,8 @@ export const SIZES = {
     // 接缝评估：无折叠，高度即 computeSize（210x122，槽 7 / 控件 2）。
     QG_TileSeamMetrics: { w: 300, minW: 280, h: 122, minH: 122 },
     // 文本卡片：对齐参考卡片节点外观（宽 340 / 高 190，文本框随高度撑开）
+    QG_ConditionalResize: { w: 320, minW: 300, h: 354, minH: 216, own: true },  // 条件缩放自绘卡片（实测 computeSize 210x354）
+    QG_RetouchPrompt: { w: 320, minW: 300, h: 312, minH: 274, own: true },  // 修图指令自绘卡片（实测 computeSize 210x312）
     QG_Text: { w: 340, minW: 300, h: 190, minH: 160 },
     // 编辑锁定：h 为 8199 实测值（computeSize 210x142）。
     QG_EditLock: { w: 320, minW: 280, h: 160, minH: 142 },

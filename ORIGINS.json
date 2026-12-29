@@ -1,14 +1,14 @@
 {
   "pack": "ComfyUI-QG-tools",
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "about": "每个节点的来源清单。发布前由 tools/verify_origin.py 校验：本文件的 ID 集合必须等于实际注册的节点集合；README「节点来源」表与本表必须一致；搬运节点的源文件头必须保留上游出处。",
   "legend": {
     "original": "原创 —— 代码是自己写的，三种都算：① 从零实现；② 参考过上游的用法/思路后自己重写（reference.relation = idea）；③ 合并作者自己的旧插件（relation = own）。reference 只记录参考对象，不代表代码来自上游",
     "ported": "搬运 —— 整段照抄上游代码，只改类名 / 节点 ID / 分类 / 显示名 / 中文文案，逻辑一行没动"
   },
   "counts": {
-    "total": 117,
-    "original": 117,
+    "total": 119,
+    "original": 119,
     "ported": 0
   },
   "upstreams": {
@@ -1603,6 +1603,34 @@
         "license": "MIT",
         "relation": "idea"
       }
+    },
+    {
+      "id": "QG_ConditionalResize",
+      "display": "条件缩放（只缩不放）",
+      "file": "nodes/qg_conditional_resize.py",
+      "origin": "original",
+      "upstream": null,
+      "reference": {
+        "plugin": "ComfyUI-QG-Retouch v0.2.6",
+        "node": "QG_ConditionalResize",
+        "license": "GPL-3.0-or-later",
+        "relation": "own"
+      },
+      "note": "2026-12-28 从作者自有插件 ComfyUI-QG-Retouch v0.2.6 合并进来（用户明确确认可直接搬）：核心算法与参数契约原样保留，仅按 QG-tools 规范把 CATEGORY / display_name / DESCRIPTION / tooltip 英文化，中文显示名与说明收进 locales/zh/nodeDefs.json。edge 的「长边 / 短边」等中文 combo 值作为预设模式数据保留，以兼容原插件工作流；upscale_method 按采样算法名走 combo 两套豁免。前端卡片 web/retouch_cards/index.js 同源合并，改为复用共享 widget_visibility.mjs 与 node_width.mjs。自带 71 项契约测试通过。"
+    },
+    {
+      "id": "QG_RetouchPrompt",
+      "display": "修图指令构造器",
+      "file": "nodes/qg_retouch_prompt.py",
+      "origin": "original",
+      "upstream": null,
+      "reference": {
+        "plugin": "ComfyUI-QG-Retouch v0.2.6",
+        "node": "QG_RetouchPrompt",
+        "license": "GPL-3.0-or-later",
+        "relation": "own"
+      },
+      "note": "2026-12-28 从作者自有插件 ComfyUI-QG-Retouch v0.2.6 合并进来（用户明确确认可直接搬）：核心模板、场景冲突过滤、改文字双输入兼容逻辑原样保留，仅按 QG-tools 规范把 CATEGORY / display_name / description / tooltip 英文化，中文收进 locales/zh/nodeDefs.json。scene 的十个中文场景名作为预设模板数据保留；language 的「中文 / English」走 combo 两套豁免。前端卡片 web/retouch_cards/index.js 同源合并，复用共享隐藏与尺寸模块。自带 71 项契约测试通过。"
     }
   ],
   "sections": [
@@ -2291,6 +2319,18 @@
       "anchor": "## 切块重绘",
       "nodes": [
         "QG_TiledRedraw"
+      ]
+    },
+    {
+      "anchor": "## 条件缩放（只缩不放）",
+      "nodes": [
+        "QG_ConditionalResize"
+      ]
+    },
+    {
+      "anchor": "## 修图指令构造器",
+      "nodes": [
+        "QG_RetouchPrompt"
       ]
     }
   ],

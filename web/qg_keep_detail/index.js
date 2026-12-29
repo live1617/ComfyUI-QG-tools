@@ -11,11 +11,11 @@
  * 重算与 nodes/_qg_detail_helpers.py 等价的算法。
  */
 import { app } from "/scripts/app.js";
-import { chainCallback, notifyQgChange, zhPair } from "../shared/index.mjs?v=202612270950";
-import { hideWidget, suppressCoreImagePreview } from "../shared/widget_visibility.mjs?v=202612270950";
+import { chainCallback, notifyQgChange, zhPair } from "../shared/index.mjs?v=202612291715";
+import { hideWidget, suppressCoreImagePreview } from "../shared/widget_visibility.mjs?v=202612291715";
 import {
     drawImage, imageElementToImage, keepDetail, resizeImage,
-} from "./live_detail.mjs?v=202612270950";
+} from "./live_detail.mjs?v=202612291715";
 
 const NODE_TYPE = "QG_KeepDetail";
 const STYLE_ID = "qgtools-keep-detail-css";

@@ -11,11 +11,11 @@
 
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612270950";
-import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202612270950";
-import { keepDomWidgetWidthAuto } from "../shared/index.mjs?v=202612270950";
-import { hideCanvasWidget } from "../shared/core_preview.mjs?v=202612270950";
-import { zhPair } from "../shared/zh.mjs?v=202612270950";
+import { sizeFor } from "../shared/node_width.mjs?v=202612291715";
+import { fillNodeHeight } from "../shared/panel_layout.mjs?v=202612291715";
+import { keepDomWidgetWidthAuto } from "../shared/index.mjs?v=202612291715";
+import { hideCanvasWidget } from "../shared/core_preview.mjs?v=202612291715";
+import { zhPair } from "../shared/zh.mjs?v=202612291715";
 
 const NODE_TYPE = "QG_StepPreview";
 const PANEL_WIDGET = "qg_step_preview_panel";

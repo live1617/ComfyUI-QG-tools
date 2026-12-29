@@ -26,9 +26,9 @@
  * 后端节点：nodes/qg_note.py。改本文件只需 F5 刷新页面。
  */
 import { app } from "/scripts/app.js";
-import { zhPair } from "../shared/zh.mjs?v=202612270950";
-import { pinCategory } from "../shared/category_zh.mjs?v=202612270950";
-import { sizeFor } from "../shared/node_width.mjs?v=202612270950";
+import { zhPair } from "../shared/zh.mjs?v=202612291715";
+import { pinCategory } from "../shared/category_zh.mjs?v=202612291715";
+import { sizeFor } from "../shared/node_width.mjs?v=202612291715";
 
 const NODE_TYPE = "QG_Note";
 // 尺寸表的唯一真相源：默认 560×120、最小 120×60。

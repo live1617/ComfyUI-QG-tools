@@ -4,18 +4,18 @@
 // API 格式与无头运行全走 LiteGraph 默认通路，不引入状态 blob 和队列期注入。
 
 import { app } from "/scripts/app.js";
-import { chainCallback, notifyQgChange, zhPair } from "../shared/index.mjs?v=202612270950";
-import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612270950";
-import { makeScrubInput } from "../shared/scrub_input.mjs?v=202612270950";
-import { WIDGET_FRAME, fillNodeHeight, holdVueNodeMinWidth } from "../shared/panel_layout.mjs?v=202612270950";
-import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612270950";
+import { chainCallback, notifyQgChange, zhPair } from "../shared/index.mjs?v=202612291715";
+import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612291715";
+import { makeScrubInput } from "../shared/scrub_input.mjs?v=202612291715";
+import { WIDGET_FRAME, fillNodeHeight, holdVueNodeMinWidth } from "../shared/panel_layout.mjs?v=202612291715";
+import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612291715";
 import {
   closeSettingsMenu,
   gearIconSvg,
   loadSettings,
   openSettingsMenu,
   saveSetting,
-} from "../shared/settings_menu.mjs?v=202612270950";
+} from "../shared/settings_menu.mjs?v=202612291715";
 import {
   DEFAULT_RAIL,
   DEFAULT_SNAP,
@@ -48,7 +48,7 @@ import {
   sizeForMegapixels,
   strideWarning,
   workflowRatios,
-} from "./resolution_math.mjs?v=202612270950";
+} from "./resolution_math.mjs?v=202612291715";
 
 const NODE_CLASS = "QG_CanvasSize";
 const CUSTOM_WIDGET = "qg_canvas_size_panel";

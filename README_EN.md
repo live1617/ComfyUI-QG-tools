@@ -13,9 +13,9 @@
 
 ---
 
-> 🎉 **Continuously updated** — 117 nodes covering images, masks, text, logic, numbers, loaders, Latent, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 119 nodes covering images, masks, text, logic, numbers, loaders, Latent, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
-> A ComfyUI custom node pack, currently containing 117 nodes:
+> A ComfyUI custom node pack, currently containing 119 nodes:
 
 ---
 
@@ -40,8 +40,8 @@
 
 ---
 
-- **Current version**: v0.11.4 (supports Nodes 2.0 / Vue rendering)
-- **Nodes**: 117 (see the purpose-grouped table at the top for the complete list; not repeated here —
+- **Current version**: v0.11.5 (supports Nodes 2.0 / Vue rendering)
+- **Nodes**: 119 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in thirteen subcategories
   `Loaders` / `Text` / `Logic` / `Display` / `Workflow` / `Mask` / `Image` / `Color` /
@@ -83,12 +83,12 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.11.4  |  117 nodes loaded  |  13 categories
+  QG-tools v0.11.5  |  119 nodes loaded  |  13 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
 
-No `pip install` is needed. All 117 nodes are under the `QG-tools` category
+No `pip install` is needed. All 119 nodes are under the `QG-tools` category
 (subdivided into: Loaders / Text / Logic / Display / Workflow / Mask / Image / Color /
 Tiling / Size / Loop / Latent / Upscale, shown in the Chinese UI as 加载器 / 文本 / 逻辑 / 展示 / 工作流 /
 遮罩 / 图像 / 颜色 / 分块处理 / 尺寸 / 循环与批处理 / 潜空间 / 超分);
@@ -3860,14 +3860,36 @@ For where the alias file lives, how to add terms, and why at most 2 are promoted
    Also, holding Shift while dragging temporarily disables guide snapping.
 
 ---
-<!-- QG-ORIGINS-LINK:START -->
-## Node Origins (Original / Ported)
+## Conditional Resize (Shrink Only)
 
-117 nodes = **117 original** (of which 70 were rewritten based on upstream ideas and 24 were ported from the author's own plugins) + **0 ported**.
+<!-- QG-ORIGIN:BEGIN -->
+<!-- QG-ORIGIN:END -->
+
+Sets a size limit for either the long or the short side: only when the chosen side exceeds the limit (+ tolerance) is the image scaled down proportionally and aligned down to the chosen multiple; otherwise the input is passed through bitwise unchanged. An optional MASK is resized with bilinear filtering (all-black placeholder when omitted). Width, height, whether scaling occurred and a decision note are also returned.
+
+- **Versus Image Scale**: the condition always targets the chosen side and takes a single limit value
+- **Versus Image Scale (Range)**: the resampling filter is selectable, with VAE-multiple alignment and tolerance pass-through
+- **Shrink only**: alignment is downward and capped by the input size, so images are never enlarged
+
+## Retouch Prompt Builder
+
+<!-- QG-ORIGIN:BEGIN -->
+<!-- QG-ORIGIN:END -->
+
+Assembles a stable retouching instruction from action, target, keep list and extra notes. The keep list is managed as a single tag line (equivalent to a multi-select card), with Chinese / English output ready for text encoders or prompt enhancers.
+
+- **Scene templates**: object removal, background change, outfit change, light retouching, old photo restoration, text replacement, color grading, watermark removal, sharpening, custom
+- **Text replacement**: switches to source / destination text inputs and generates an exact "change X to Y" instruction; legacy "X改为Y" in the target field is still accepted
+- **Conflict guard**: keep items inherently changed by the scene are ignored automatically
+
+---
+<!-- QG-ORIGINS-LINK:START -->## Node Origins (Original / Ported)
+
+119 nodes = **119 original** (of which 70 were rewritten based on upstream ideas and 26 were ported from the author's own plugins) + **0 ported**.
 
 Convention: **original means the code was written in-house; ported means it's a wholesale copy.** See the badge line under each section heading for each node's origin. Five original nodes include ported MIT algorithm helpers from ComfyUI-AusBoss; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the exact file list.
 
-See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 117 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+See [NODE-ORIGINS.md](NODE-ORIGINS.md) for the **complete source list of all 119 nodes** (ID / display name / type / upstream and license / modification notes). The machine-readable version is in `ORIGINS.json`, and third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 <!-- QG-ORIGINS-LINK:END -->
 
 ---
@@ -3878,8 +3900,8 @@ This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) fo
 
 Node extraction sources:
 
-Of the 117 nodes, **0 are ported** and **117 are original** — of those, 70
-were inspired by others' ideas but rewritten from scratch, 24 come from the author's own older plugins, and 23 were written from zero.
+Of the 119 nodes, **0 are ported** and **119 are original** — of those, 70
+were inspired by others' ideas but rewritten from scratch, 26 come from the author's own older plugins, and 23 were written from zero.
 The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
 referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names
 and copy, counts as ported.
