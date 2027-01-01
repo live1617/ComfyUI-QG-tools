@@ -13,7 +13,10 @@
 // in; it lives on the same row so a new scheme cannot ship without one (the
 // fallback below is the pack teal, which would look wrong on a Plum card).
 // The five rows after Navy are the 2026-11-22 additions: hues the table did
-// not cover yet (gold / wine / indigo / emerald / sand).
+// not cover yet (gold / wine / indigo / emerald / sand). Lake Blue is the
+// 2026-12-31 addition: the user-chosen lake blue #0b87b8 (H=197°) for both
+// title and accent, paired with a darker lake-blue body #0a5778 (same hue,
+// L=25.5% vs 38.2%) so the title bar and node body stay distinct.
 //
 // 🔴 2026-11-24 全面重调除 QG-tools/Theme default 外的 12 套（同色相、只调
 // 明度/饱和度），依据 WCAG + Radix Colors 深色标度：① 强调色饱和度从 79-87%
@@ -36,6 +39,7 @@ export const NODE_COLOR_SCHEMES = [
   { name: "Indigo", colors: { title: "#111122", body: "#1c1d3b" }, accent: "#272ccb" },
   { name: "Emerald", colors: { title: "#132a21", body: "#1d4434" }, accent: "#2ec486" },
   { name: "Sand", colors: { title: "#292219", body: "#403526" }, accent: "#b18341" },
+  { name: "Lake Blue", colors: { title: "#0b87b8", body: "#0a5778" }, accent: "#0b87b8" },
 ];
 
 export const DEFAULT_SCHEME = NODE_COLOR_SCHEMES[0].name;

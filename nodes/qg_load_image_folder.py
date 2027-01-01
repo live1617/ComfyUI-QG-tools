@@ -22,7 +22,12 @@ from PIL import Image, ImageOps
 from comfy_api.latest import io
 
 from ._qg_execution_helpers import advance_progress, progress_bar, raise_if_interrupted
+from ._qg_folder_browse import register_folder_browse_routes
 from ._qg_transform_engine import stable_file_fingerprint
+
+# The "Browse folder" buttons on the two folder-loading cards list folders
+# through this route; it lives here because this module loads first.
+register_folder_browse_routes()
 
 _IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".tga", ".bmp")
 _ASPECT_MODES = ("crop", "pad", "stretch")

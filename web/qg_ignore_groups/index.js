@@ -15,10 +15,10 @@
  *   - 所有设置存进 node.properties，随工作流存档往返
  */
 import { app } from "/scripts/app.js";
-import { BRAND, chainCallback, chainHandler, zhPair } from "../shared/index.mjs?v=202612291715";
-import { gearIconSvg } from "../shared/settings_menu.mjs?v=202612291715";
-import { ensureCardCss } from "../shared/widget_card.mjs?v=202612291715";
-import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202612291715";
+import { BRAND, chainCallback, chainHandler, zhPair } from "../shared/index.mjs?v=202701011340";
+import { gearIconSvg } from "../shared/settings_menu.mjs?v=202701011340";
+import { ensureCardCss } from "../shared/widget_card.mjs?v=202701011340";
+import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202701011340";
 
 const NODE_TYPE = "QG_IgnoreGroups";
 const STYLE_ID = "qgtools-ignore-groups-css";

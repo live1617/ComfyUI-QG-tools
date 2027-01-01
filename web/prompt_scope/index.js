@@ -19,13 +19,40 @@
 
 import { api } from "/scripts/api.js";
 import { app } from "/scripts/app.js";
-import { isQgNode } from "../shared/index.mjs?v=202612291715";
-import { nodeByExecutionId, outputKey, runScope } from "../shared/prompt_scope.mjs?v=202612291715";
+import { isQgNode } from "../shared/index.mjs?v=202701011340";
+import { createSeedsOfRuns, nodeByExecutionId, outputKey, runScope } from "../shared/prompt_scope.mjs?v=202701011340";
 
 const rootGraph = () => app.rootGraph ?? app.graph ?? null;
 const graphOwner = (graph) => graph?.rootGraph?.id ?? graph?.id ?? null;
 
 runScope.setActiveOwner(() => graphOwner(rootGraph()));
+
+// 缓存命中或极快运行时，节点的 onExecuted 不会带着种子来（见 prompt_scope.mjs
+// 的 createSeedsOfRuns）：排队时从 prompt 记住每个 QG_Seed 的 seed，等服务器
+// 点名它跑过/被缓存时，以 onExecuted 的形状补交给它。
+const SEED_CLASS = "QG_Seed";
+const seedsOfRuns = createSeedsOfRuns();
+
+function handOverSeeds(results) {
+  for (const detail of results) {
+    if (runScope.isForeign(detail.prompt_id)) {
+      withhold({ prompt_id: detail.prompt_id, node: detail.node, output: detail.output });
+      continue;
+    }
+    const node = nodeByExecutionId(rootGraph(), detail.node);
+    if (!node || !isQgNode(node)) continue;
+    if (String(node.comfyClass ?? node.type ?? "") !== SEED_CLASS) continue;
+    runScope.during(detail.prompt_id, () => node.onExecuted?.(detail.output));
+  }
+}
+
+function noteRan(promptId, nodes) {
+  try {
+    handOverSeeds(seedsOfRuns.ran(promptId, nodes));
+  } catch (_error) {
+    // 种子节点保留原来的历史。
+  }
+}
 
 // 页面上可能同时存在几个「api 实例」。全部找出来，一个都不放过。
 function apiCandidates() {
@@ -54,6 +81,7 @@ function wrapQueue(target) {
     const result = await queue.call(this, number, data, ...rest);
     try {
       runScope.queued(result?.prompt_id, owner);
+      handOverSeeds(seedsOfRuns.sent(result?.prompt_id, data?.output));
     } catch (_error) {
       // 没记上的运行按老样子处理。
     }
@@ -141,9 +169,16 @@ function install() {
     // 扩展比 app 自己的处理器先加载，这里排在核心的 "executed" 之前：
     // 任何节点的 onExecuted 被调用之前，作用域已经知道这是哪次运行。
     target.addEventListener("execution_start", ({ detail }) => runScope.started(detail?.prompt_id));
+    // 命中缓存的节点不会收到 executed，只有这份点名名单；种子节点要从这里
+    // 补上这一次用的种子（否则「上次运行 / 用上次」停在上一轮）。
+    target.addEventListener("execution_cached", ({ detail }) => {
+      noteRan(detail?.prompt_id, detail?.nodes);
+    });
     target.addEventListener("executed", ({ detail }) => {
       if (!detail) return;
       runScope.started(detail.prompt_id);
+      // 极快运行可能比 queuePrompt 的响应先到：排队时记下的种子此时补交。
+      noteRan(detail.prompt_id, [detail.node]);
       if (!runScope.isForeign(detail.prompt_id)) {
         forgetWithheld(detail);
         return;

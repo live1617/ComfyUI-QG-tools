@@ -1,30 +1,30 @@
 import { api } from "/scripts/api.js";
 import { app } from "/scripts/app.js";
-import { zh, zhOn, zhPair, zhReady, zhSep } from "./zh.mjs?v=202612291715";
-import { hideInputsInDef, hideWidget, suppressCoreImagePreview } from "./widget_visibility.mjs?v=202612291715";
-import { mountTransformTrim } from "./transform_trim.mjs?v=202612291715";
-import { clipOutputRate, inputNumber } from "./clip_rate.mjs?v=202612291715";
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast } from "./index.mjs?v=202612291715";
-import { WIDGET_FRAME, fillNodeHeight, holdVueNodeMinWidth } from "./panel_layout.mjs?v=202612291715";
-import { mediaViewQuery, unlistedMedia } from "./media_list.mjs?v=202612291715";
-import { createMediaPicker } from "./media_picker.mjs?v=202612291715";
-import { normalizeFillColor } from "./fill_color.mjs?v=202612291715";
-import { sizeFor } from "./node_width.mjs?v=202612291715";
-import { makeScrubInput } from "./scrub_input.mjs?v=202612291715";
-import { confirmDiscard } from "./discard_prompt.mjs?v=202612291715";
-import { keepKeyInField } from "./canvas_passthrough.mjs?v=202612291715";
-import { vueNodesEnabled } from "./vue_mode.mjs?v=202612291715";
-import { featherGeneratedMask, generatedAreaMask, overlayPlan, seeThroughMap, stitchBlendFromMask } from "./stitch_preview.mjs?v=202612291715";
-import { suppressCoreVideoPreview } from "./core_preview.mjs?v=202612291715";
-import { gearIconSvg, loadSettings, openSettingsMenu } from "./settings_menu.mjs?v=202612291715";
-import { createSettle } from "./settle.mjs?v=202612291715";
+import { zh, zhOn, zhPair, zhReady, zhSep } from "./zh.mjs?v=202701011340";
+import { hideInputsInDef, hideWidget, suppressCoreImagePreview } from "./widget_visibility.mjs?v=202701011340";
+import { mountTransformTrim } from "./transform_trim.mjs?v=202701011340";
+import { clipOutputRate, inputNumber } from "./clip_rate.mjs?v=202701011340";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast } from "./index.mjs?v=202701011340";
+import { WIDGET_FRAME, fillNodeHeight, holdVueNodeMinWidth } from "./panel_layout.mjs?v=202701011340";
+import { mediaViewQuery, unlistedMedia } from "./media_list.mjs?v=202701011340";
+import { createMediaPicker } from "./media_picker.mjs?v=202701011340";
+import { normalizeFillColor } from "./fill_color.mjs?v=202701011340";
+import { sizeFor } from "./node_width.mjs?v=202701011340";
+import { makeScrubInput } from "./scrub_input.mjs?v=202701011340";
+import { confirmDiscard } from "./discard_prompt.mjs?v=202701011340";
+import { keepKeyInField } from "./canvas_passthrough.mjs?v=202701011340";
+import { vueNodesEnabled } from "./vue_mode.mjs?v=202701011340";
+import { featherGeneratedMask, generatedAreaMask, overlayPlan, seeThroughMap, stitchBlendFromMask } from "./stitch_preview.mjs?v=202701011340";
+import { suppressCoreVideoPreview } from "./core_preview.mjs?v=202701011340";
+import { gearIconSvg, loadSettings, openSettingsMenu } from "./settings_menu.mjs?v=202701011340";
+import { createSettle } from "./settle.mjs?v=202701011340";
 import {
   INPUT_FOLDER_MODE,
   LOCAL_PATH_MODE,
   normalizeVideoOptions,
   mediaSourceState,
   videoSourceState,
-} from "./video_source_card.mjs?v=202612291715";
+} from "./video_source_card.mjs?v=202701011340";
 import {
   alignChanges,
   aspectMatches,
@@ -79,9 +79,9 @@ import {
   turnedCrop,
   wrapDegrees,
   zoomAround,
-} from "./transform_geometry.mjs?v=202612291715";
-import { clampFrame, clipInfo, frameTime } from "./timeline_math.mjs?v=202612291715";
-import { liftSocket } from "./widget_card.mjs?v=202612291715";
+} from "./transform_geometry.mjs?v=202701011340";
+import { clampFrame, clipInfo, frameTime } from "./timeline_math.mjs?v=202701011340";
+import { liftSocket } from "./widget_card.mjs?v=202701011340";
 
 const HIDDEN_WIDGETS = [
   "image", "upload",

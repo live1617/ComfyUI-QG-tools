@@ -17,7 +17,7 @@
 // 2048 长边足够；不压的话 4000 × 3000 的图每笔都要在 1200 万像素上做模糊。
 
 import { api } from "/scripts/api.js";
-import { BRAND, notifyQgChange, showToast } from "./index.mjs?v=202612291715";
+import { BRAND, notifyQgChange, showToast } from "./index.mjs?v=202701011340";
 import {
   brushAdjusts,
   brushCore,
@@ -32,10 +32,10 @@ import {
   steppedSoft,
   startAdjust,
   moveAdjust,
-} from "./brush.mjs?v=202612291715";
-import { fitRect } from "./compare_erase.mjs?v=202612291715";
-import { encodeRgbaPng } from "./png_encode.mjs?v=202612291715";
-import { zh, zhPair } from "./zh.mjs?v=202612291715";
+} from "./brush.mjs?v=202701011340";
+import { fitRect } from "./compare_erase.mjs?v=202701011340";
+import { encodeRgbaPng } from "./png_encode.mjs?v=202701011340";
+import { zh, zhPair } from "./zh.mjs?v=202701011340";
 
 const CSS_ID = "qgtools-mask-editor-css";
 
@@ -45,6 +45,18 @@ const PREVIEW_SIDE = 2048;
 const ZOOM_MIN = 0.05;
 const ZOOM_MAX = 12;
 const BRUSH_RANGE = [2, 600];
+// 笔宽滑条走对数刻度（跟 Procreate / Clip Studio 一样）：2~50 这些最常用的
+// 细笔占约一半行程，大笔也能一路到 600，一像素一像素地调不会一拖就跳几十。
+const SIZE_SLIDER_MAX = 1000;
+const SIZE_LOG_LO = Math.log(BRUSH_RANGE[0]);
+const SIZE_LOG_HI = Math.log(BRUSH_RANGE[1]);
+const sizeToSlider = (size) => Math.round(
+  (Math.log(clampBrushSize(size, BRUSH_RANGE)) - SIZE_LOG_LO) / (SIZE_LOG_HI - SIZE_LOG_LO) * SIZE_SLIDER_MAX,
+);
+const sliderToSize = (pos) => clampBrushSize(
+  Math.round(Math.exp(SIZE_LOG_LO + (Number(pos) / SIZE_SLIDER_MAX) * (SIZE_LOG_HI - SIZE_LOG_LO))),
+  BRUSH_RANGE,
+);
 // 打开遮罩编辑器时的固定笔宽：每次都一样，不随图片尺寸变（用户 2026-11-23
 // 定 50px，比孤海的 30px 稍大，适合大面积涂抹）。以前沿用「图像对比」的
 // defaultBrushSize（长边/24×2），一张 2560×3413 的图会算到 284px —— 用户报
@@ -58,6 +70,27 @@ const MAX_UNDO = 60;
 // 软度 0 的软边实测 4px 宽（谷 3px），3 轮足够填平；软度大了本来就在渐变里，
 // 多一点也看不出来。
 const FILL_EDGE = 3;
+
+// 裁剪取整倍数：AI 绘图常用 8 的倍数（SD / SDXL / Flux 的 latent 网格），
+// 默认 8，可改成 1（不取整）或任意正整数；选择记在 localStorage，下次打开沿用。
+const CROP_MULTIPLE_KEY = "qgtools.mask.cropMultiple";
+const CROP_MULTIPLE_MAX = 1024;
+function normalizeCropMultiple(value, fallback = 8) {
+  const raw = String(value ?? "").trim();
+  // 空串 / 非数字回退当前倍数：Number("") === 0 会被夹成 1（= 不取整），
+  // 清空输入框再失焦时会悄悄把倍数改成 1 并写进 localStorage。
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.min(CROP_MULTIPLE_MAX, Math.max(1, Math.round(n))) : fallback;
+}
+function savedCropMultiple(fallback) {
+  try {
+    const raw = localStorage.getItem(CROP_MULTIPLE_KEY);
+    return raw === null ? fallback : normalizeCropMultiple(raw, fallback);
+  } catch {
+    return fallback;
+  }
+}
 
 const TINT_ORDER = ["white", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "gray"];
 const TINT_HEX = {
@@ -112,6 +145,10 @@ function ensureCss() {
 .qgtools-mask-head .qgtools-mask-spacer{flex:1 1 0}
 .qgtools-mask-bars{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #1b2124;background:#101416}
 .qgtools-mask-foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #22292c;background:#12171a}
+.qgtools-mask-foot[hidden]{display:none}
+/* 裁剪模式只藏底栏里的笔参数、不撤掉这一行高度：否则画布行会变高、fit 重算，来回切工具画面一大一小 */
+.qgtools-mask-foot.qgtools-crop-foot{background:#080b0c;border-top-color:#080b0c}
+.qgtools-mask-foot.qgtools-crop-foot>*{visibility:hidden}
 .qgtools-mask-foot .qgtools-mask-spacer{flex:1 1 0}
 .qgtools-mask-btn{height:28px;display:inline-flex;align-items:center;padding:0 12px;box-sizing:border-box;border:1px solid #2a3437;border-radius:6px;background:#16201f;color:#d8ecea;font:600 12px/1 inherit;cursor:pointer;white-space:nowrap}
 .qgtools-mask-btn:hover{border-color:${BRAND};color:#fff}
@@ -136,6 +173,13 @@ function ensureCss() {
 .qgtools-mask-range:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 1px #0b0f10,0 0 0 3px ${BRAND}}
 .qgtools-mask-range:focus-visible::-moz-range-thumb{box-shadow:0 0 0 1px #0b0f10,0 0 0 3px ${BRAND}}
 .qgtools-mask-field>span.qgtools-mask-readout{color:#dfeaee;font-weight:600;font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+.qgtools-mask-mult{height:28px;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;padding:0 8px;border:1px solid #2a3437;border-radius:6px;background:#16201f;color:#8ba3a1;font:600 12px/1 inherit;white-space:nowrap}
+.qgtools-mask-mult>span{color:#8ba3a1}
+.qgtools-mask-mult input{width:44px;height:22px;padding:0 2px;box-sizing:border-box;border:0;border-bottom:1px solid #2a3437;background:transparent;color:#dfeaee;font:600 12px/1 inherit;text-align:center;outline:none}
+.qgtools-mask-mult input:focus{border-bottom-color:${BRAND}}
+.qgtools-mask-mult input:disabled{opacity:.45;cursor:default}
+.qgtools-mask-mult input::-webkit-outer-spin-button,.qgtools-mask-mult input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.qgtools-mask-mult input[type=number]{-moz-appearance:textfield}
 .qgtools-mask-swatches{display:flex;align-items:center;gap:4px}
 .qgtools-mask-swatch{width:16px;height:16px;padding:0;border:1px solid rgba(255,255,255,.22);border-radius:50%;cursor:pointer;box-sizing:border-box}
 .qgtools-mask-swatch:hover{transform:scale(1.15)}
@@ -144,19 +188,26 @@ function ensureCss() {
 /* 画面和遮罩色装在这个框里，滚轮缩放只动它；笔尖圈在外层，永远 1px。 */
 .qgtools-mask-frame{position:absolute;inset:0;transform-origin:50% 50%;will-change:transform}
 .qgtools-mask-stage canvas{display:block;position:absolute;inset:0;width:100%;height:100%;cursor:none}
+.qgtools-mask-stage.qgtools-crop-mode,.qgtools-mask-stage.qgtools-crop-mode canvas{cursor:crosshair}
 .qgtools-mask-stage.panning,.qgtools-mask-stage.panning canvas{cursor:grab}
 .qgtools-mask-stage.panning.dragging,.qgtools-mask-stage.panning.dragging canvas{cursor:grabbing}
-.qgtools-mask-hint{position:absolute;left:14px;bottom:12px;padding:4px 9px;border-radius:5px;background:rgba(0,0,0,.62);color:#b9d3d0;font:11px/1.5 inherit;white-space:pre-line;pointer-events:none;max-width:min(560px,80%)}
+.qgtools-mask-hint{position:absolute;left:14px;bottom:12px;padding:4px 9px;border-radius:5px;background:rgba(0,0,0,.62);color:#b9d3d0;font:11px/1.5 inherit;white-space:pre-line;pointer-events:none;max-width:min(760px,88%)}
 .qgtools-mask-busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,11,12,.72);color:#cfe6e3;font-size:13px;pointer-events:none}
 .qgtools-mask-busy[hidden]{display:none}
 `;
   document.head.appendChild(style);
 }
 
+// 色层 / 洞层的「可能有内容」标记，挂在 canvas 实例上，随快照 Map 一起复制与恢复。
+// 保守策略：宁可多复制一层，也绝不因漏标把有笔迹的层裁丢；清空画布（含 sized 改尺寸）时归零。
+const LAYER_INK = "__qgLayerInk";
+
 function sized(canvas, width, height) {
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
+    // 设 canvas 尺寸会顺带清空画布，脏标记也要跟着归零。
+    canvas[LAYER_INK] = false;
   }
   return canvas.getContext("2d");
 }
@@ -164,6 +215,9 @@ function sized(canvas, width, height) {
 // 一笔画到遮罩上。`o` 是 1 画、0 擦；坐标一律是原图像素，这里按 scale 落到
 // 遮罩位图上。
 function paintStroke(ctx, stroke, scale, colour = "#000") {
+  // 凡是要往这层落笔（画或擦）都标脏：擦除也可能让层变空，但保守留着不跳过，
+  // 避免把层误判成干净而在裁剪时被丢掉。
+  ctx.canvas[LAYER_INK] = true;
   const soft = stroke.s / 100;
   const core = Math.max(0.01, brushCore(stroke.d, soft) * scale);
   const sigma = brushSigma(stroke.d, soft) * scale;
@@ -249,11 +303,15 @@ function saveScaleFor(width, height) {
  * @param {string} options.tint     初始叠加色
  * @param {number} [options.alpha]  初始叠加透明度（0~100，默认 50）
  * @param {boolean} [options.tintOutput] 初始输出档位：成品带不带色
+ * @param {boolean} [enableCrop]   启用画布内矩形裁剪（仅 QG_LoadImage 传 true）
+ * @param {number[]} [initialCrop] 打开时带入的归一化裁剪框 [x,y,w,h]
+ * @param {number} [cropMultiple]  裁剪框取整倍数（默认 8，1 = 不取整；会记住上次选择）
  * @param {(filename: string, tint?: {colour: string, alpha: number, tintOutput: boolean}) => void} options.onSaved
  *        存盘成功后回传新文件名，以及这次用的颜色、透明度和输出档位
  */
 export function openMaskEditor({
-  title, name, imageUrl, maskUrl = null, viewUrl = null, tint = "green", alpha = 50, tintOutput = false, onSaved,
+  title, name, imageUrl, maskUrl = null, viewUrl = null, tint = "green", alpha = 50, tintOutput = false,
+  enableCrop = false, initialCrop = null, cropMultiple = savedCropMultiple(8), onSaved,
 }) {
   ensureCss();
 
@@ -340,6 +398,14 @@ export function openMaskEditor({
     autoFillBeforeFrame: null,
     strokes: [], undone: [],
     tool: "paint",
+    // 画布内矩形裁剪（仅 enableCrop 时启用）：crop 是归一化 [x,y,w,h]，
+    // 应用裁剪时画面与所有遮罩层同比裁成新画布，后续画笔与保存全走原链路。
+    enableCrop: enableCrop === true,
+    cropMultiple: normalizeCropMultiple(cropMultiple, 8),
+    crop: [0, 0, 1, 1],
+    cropDrag: null,
+    cropSnapshot: null,
+    cropHover: null,
     size: DEFAULT_BRUSH_SIZE,
     // 软度默认 0（硬笔）：软边在交界处要多几像素才糊得开，画遮罩时硬边更好对准
     // 头发丝、衣领这种地方。想糊开按住 Shift+] 或拖滑条。
@@ -350,10 +416,12 @@ export function openMaskEditor({
     // 彩色叠加 = 存出去的成品带色；仅遮罩 / 原图 = 不带色。
     // 打开时按节点上的 `tint_output` 定初始档：带色 → 彩色叠加，不带色 → 仅遮罩。
     mode: tintOutput === true ? "tint" : "mask",
-    stroke: null, adjust: null, pointer: null, flip: false, flipKey: false,
+    stroke: null, strokeDrawn: 0, adjust: null, pointer: null, flip: false, flipKey: false,
     // 画框拖拽中的草稿：原图口径的 [x1,y1,x2,y2] + 按下那一刻定的画/擦。
     // 还没落到遮罩上，抬笔才变成一条正式 stroke。
     draft: null,
+    // 一笔/一次拖拽按下那一刻的 fit：画到一半窗口改尺寸也不让坐标基准偷偷换掉。
+    activeFit: null,
     fit: null, frame: 0, saving: false, dirty: false,
     name: String(name || ""),
   };
@@ -384,6 +452,7 @@ export function openMaskEditor({
   function clearColourLayers() {
     for (const canvas of ed.colours.values()) {
       canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+      canvas[LAYER_INK] = false;
     }
   }
 
@@ -403,6 +472,7 @@ export function openMaskEditor({
   function clearFillLayers() {
     for (const canvas of ed.fillLayers.values()) {
       canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+      canvas[LAYER_INK] = false;
     }
   }
 
@@ -452,6 +522,7 @@ export function openMaskEditor({
     const palette = TINT_ORDER.map((name) => ({ name, rgb: hexRgb(TINT_HEX[name]) }));
     const images = new Map();
     for (const name of TINT_ORDER) images.set(name, new ImageData(width, height));
+    const used = new Set();
     for (let i = 0; i < data.length; i += 4) {
       const alpha = data[i + 3];
       if (alpha <= 5) continue;
@@ -479,6 +550,7 @@ export function openMaskEditor({
         }
       }
       const target = images.get(best.name).data;
+      used.add(best.name);
       target[i] = best.rgb[0];
       target[i + 1] = best.rgb[1];
       target[i + 2] = best.rgb[2];
@@ -487,6 +559,7 @@ export function openMaskEditor({
     for (const [name, img] of images) {
       const canvas = blankColourLayer();
       canvas.getContext("2d").putImageData(img, 0, 0);
+      if (used.has(name)) canvas[LAYER_INK] = true;
       ed.baseLayers.set(name, canvas);
     }
   }
@@ -507,6 +580,7 @@ export function openMaskEditor({
     ctx.globalCompositeOperation = "source-in";
     ctx.fillStyle = TINT_HEX[ed.tint];
     ctx.fillRect(0, 0, ed.maskW, ed.maskH);
+    tmp[LAYER_INK] = true;
     return tmp;
   }
 
@@ -665,49 +739,39 @@ export function openMaskEditor({
     const fit = ed.fit;
     const ctx = layerContext(view);
     ctx.clearRect(0, 0, view.width, view.height);
-    if (!ed.pointer || !fit || !ed.picture) return;
-    // 画框不看笔宽 —— 画一个十字当光标，别画那个会让人误以为「笔宽影响框」的圆圈。
-    if (ed.tool === "frame") {
+    if (!fit || !ed.picture) return;
+    // 裁剪和画框都用跟裁剪一致的系统十字光标，不画自绘光标；只有涂抹/擦除才画圆笔尖。
+    if (ed.pointer && !(ed.enableCrop && ed.tool === "crop") && ed.tool !== "frame") {
+      const core = Math.max(1, brushCore(ed.size, ed.soft / 100) * fit.scale * ed.zoom);
+      const reach = Math.max(core, brushReach(ed.size, ed.soft / 100) * fit.scale * ed.zoom);
+      const wide = reach > core + 0.5;
       const [px, py] = ed.pointer;
       ctx.save();
-      ctx.strokeStyle = "rgba(255,120,120,.95)";
+      // 垫底：笔芯描粗一点的深色，软笔再加一圈更淡的深色
+      ctx.strokeStyle = "rgba(0,0,0,.6)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(px, py, core, 0, Math.PI * 2);
+      ctx.stroke();
+      if (wide) {
+        ctx.strokeStyle = "rgba(0,0,0,.32)";
+        ctx.beginPath();
+        ctx.arc(px, py, reach, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // 正面：白色（按住 Ctrl / 右键反色时偏红）
+      ctx.strokeStyle = ed.flip ? "rgba(255,120,120,.98)" : "rgba(255,255,255,.95)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(px - 7, py); ctx.lineTo(px + 7, py);
-      ctx.moveTo(px, py - 7); ctx.lineTo(px, py + 7);
+      ctx.arc(px, py, core, 0, Math.PI * 2);
       ctx.stroke();
+      if (wide) {
+        ctx.strokeStyle = ed.flip ? "rgba(255,120,120,.6)" : "rgba(255,255,255,.6)";
+        ctx.beginPath();
+        ctx.arc(px, py, reach, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
-    } else {
-    const core = Math.max(1, brushCore(ed.size, ed.soft / 100) * fit.scale * ed.zoom);
-    const reach = Math.max(core, brushReach(ed.size, ed.soft / 100) * fit.scale * ed.zoom);
-    const wide = reach > core + 0.5;
-    const [px, py] = ed.pointer;
-    ctx.save();
-    // 垫底：笔芯描粗一点的深色，软笔再加一圈更淡的深色
-    ctx.strokeStyle = "rgba(0,0,0,.6)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(px, py, core, 0, Math.PI * 2);
-    ctx.stroke();
-    if (wide) {
-      ctx.strokeStyle = "rgba(0,0,0,.32)";
-      ctx.beginPath();
-      ctx.arc(px, py, reach, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    // 正面：白色（按住 Ctrl / 右键反色时偏红）
-    ctx.strokeStyle = ed.flip ? "rgba(255,120,120,.98)" : "rgba(255,255,255,.95)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(px, py, core, 0, Math.PI * 2);
-    ctx.stroke();
-    if (wide) {
-      ctx.strokeStyle = ed.flip ? "rgba(255,120,120,.6)" : "rgba(255,255,255,.6)";
-      ctx.beginPath();
-      ctx.arc(px, py, reach, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
     }
     // 画框草稿：拖到哪儿就画到哪儿，松手前只是这层上的虚线，不碰遮罩。
     // 坐标从原图口径换回视图，跟 toPicture() 是逆运算，放大平移后也不会跑偏。
@@ -756,6 +820,7 @@ export function openMaskEditor({
       ctx.fillText(label, lx, ly);
       ctx.restore();
     }
+    drawCropBox(ctx);
   }
 
   // 画面缩放：只改 frame 的 transform，canvas 一个像素都不重画。
@@ -790,21 +855,401 @@ export function openMaskEditor({
 
   function relayout() {
     if (!ed.picture) return;
-    ed.fit = fitRect(stage.clientWidth, stage.clientHeight, ed.width, ed.height);
-    // fit 变了底图就得按新位置重画，否则窗口一缩底图会停在旧位置。
+    const next = fitRect(stage.clientWidth, stage.clientHeight, ed.width, ed.height);
+    const prev = ed.fit;
+    // ResizeObserver 经常在同尺寸下回调（切工具、底栏显隐、初始首帧）。
+    // fit 没变就别把 baseDirty 置真，免得重采样整张底图。
+    if (prev && prev.left === next.left && prev.top === next.top
+        && prev.width === next.width && prev.height === next.height && prev.scale === next.scale) return;
+    ed.fit = next;
     baseDirty = true;
     schedule();
+  }
+
+  // ---- 画布内矩形裁剪 ------------------------------------------------------
+  // 与后端 nodes/qg_load_image.py:crop_bounds 逐值同口径：先把归一化坐标
+  // 夹到 0..1 再乘尺寸、四舍五入，四边都钳在画框内且至少 1px。
+  function cropPixels(rect, width, height) {
+    const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+    const [x, y, rw, rh] = rect;
+    const x0 = clamp01(x), y0 = clamp01(y);
+    const x1 = clamp01(x + rw), y1 = clamp01(y + rh);
+    const left = Math.min(width - 1, Math.max(0, Math.floor(x0 * width + 0.5)));
+    const top = Math.min(height - 1, Math.max(0, Math.floor(y0 * height + 0.5)));
+    const right = Math.min(width, Math.max(left + 1, Math.floor(x1 * width + 0.5)));
+    const bottom = Math.min(height, Math.max(top + 1, Math.floor(y1 * height + 0.5)));
+    return { left, top, width: right - left, height: bottom - top };
+  }
+
+  const isFullCrop = (rect) =>
+    rect[0] <= 0.001 && rect[1] <= 0.001 && rect[2] >= 0.999 && rect[3] >= 0.999;
+
+  // frame 局部坐标 → view 画布坐标（frame 套了 translate/scale，view 没有）。
+  function cropViewPoint(x, y) {
+    return [
+      view.width / 2 + (x - view.width / 2) * ed.zoom + ed.panX,
+      view.height / 2 + (y - view.height / 2) * ed.zoom + ed.panY,
+    ];
+  }
+
+  // 裁剪模式的光标：不画笔尖圈，边框和把手自己给反馈（十字 / 移动 / 缩放）。
+  const HANDLE_CURSOR = {
+    nw: "nwse-resize", se: "nwse-resize",
+    ne: "nesw-resize", sw: "nesw-resize",
+    n: "ns-resize", s: "ns-resize",
+    e: "ew-resize", w: "ew-resize",
+    move: "move", new: "crosshair",
+  };
+
+  // 工具光标：裁剪与画框都用系统十字光标（与裁剪一致），不画自绘光标；
+  // 裁剪拖把手时按方向换 resize / move 光标。
+  function syncCropCursor() {
+    const cropping = ed.enableCrop && ed.tool === "crop" && !ed.panning && !ed.adjust;
+    stage.classList.toggle("qgtools-crop-mode", cropping);
+    if (cropping) {
+      const kind = ed.cropDrag?.mode || ed.cropHover || "new";
+      view.style.cursor = HANDLE_CURSOR[kind] || "crosshair";
+      return;
+    }
+    view.style.cursor = ed.tool === "frame" && !ed.panning && !ed.adjust ? "crosshair" : "";
+  }
+
+  // 裁剪框画在最上层：框外压暗、框内清晰，8 个把手与实时像素尺寸标在框上。
+  function drawCropBox(ctx) {
+    if (!ed.enableCrop || ed.tool !== "crop" || !ed.fit || !ed.picture) return;
+    const cut = cropPixels(ed.crop, ed.width, ed.height);
+    const f = ed.fit;
+    const [x1, y1] = cropViewPoint(f.left + cut.left * f.scale, f.top + cut.top * f.scale);
+    const [x2, y2] = cropViewPoint(
+      f.left + (cut.left + cut.width) * f.scale,
+      f.top + (cut.top + cut.height) * f.scale,
+    );
+    const left = Math.min(x1, x2), top = Math.min(y1, y2);
+    const width = Math.abs(x2 - x1), height = Math.abs(y2 - y1);
+    const w = view.width, h = view.height;
+    const full = isFullCrop(ed.crop);
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,.58)";
+    ctx.fillRect(0, 0, w, top);
+    ctx.fillRect(0, top + height, w, h - top - height);
+    ctx.fillRect(0, top, left, height);
+    ctx.fillRect(left + width, top, w - left - width, height);
+    // 全图框用虚线提示「还没选区，直接拖」；框好之后改实线，边界更清楚。
+    if (full) ctx.setLineDash([7, 5]);
+    ctx.strokeStyle = "rgba(0,0,0,.85)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(left, top, width, height);
+    ctx.strokeStyle = "rgba(255,255,255,.98)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(left, top, width, height);
+    ctx.setLineDash([]);
+    // 8 个把手：四角方块，四边中点短条；悬停中的把手高亮。
+    const corners = [
+      ["nw", left, top], ["ne", left + width, top],
+      ["se", left + width, top + height], ["sw", left, top + height],
+    ];
+    for (const [name, cx, cy] of corners) {
+      const hot = (ed.cropHover || ed.cropDrag?.mode) === name;
+      ctx.fillStyle = "rgba(0,0,0,.85)";
+      ctx.fillRect(cx - 6, cy - 6, 12, 12);
+      ctx.fillStyle = hot ? "#ffd166" : "#ffffff";
+      ctx.fillRect(cx - 4, cy - 4, 8, 8);
+    }
+    const edges = [
+      ["n", left + width / 2, top, 12, 5],
+      ["s", left + width / 2, top + height, 12, 5],
+      ["w", left, top + height / 2, 5, 12],
+      ["e", left + width, top + height / 2, 5, 12],
+    ];
+    for (const [name, cx, cy, ew, eh] of edges) {
+      const hot = (ed.cropHover || ed.cropDrag?.mode) === name;
+      ctx.fillStyle = "rgba(0,0,0,.85)";
+      ctx.fillRect(cx - ew / 2 - 1, cy - eh / 2 - 1, ew + 2, eh + 2);
+      ctx.fillStyle = hot ? "#ffd166" : "#ffffff";
+      ctx.fillRect(cx - ew / 2, cy - eh / 2, ew, eh);
+    }
+    const label = `${cut.width} × ${cut.height}`;
+    ctx.font = "600 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    const ly = top > 22 ? top - 6 : top + height + 16;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(0,0,0,.85)";
+    ctx.strokeText(label, left + width / 2, ly);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(label, left + width / 2, ly);
+    ctx.restore();
+  }
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  // 取整倍数：把四条边各自吸到 n 的倍数网格；贴画幅边界的边优先钉在边界，
+  // 不为凑倍数往里缩。用于「新拉框」和「改倍数时重吸附已有框」。
+  const cropSnapStep = () => Math.max(1, Math.floor(ed.cropMultiple || 1));
+  function snapCrop(rect, width = ed.width, height = ed.height) {
+    const n = cropSnapStep();
+    const cut = cropPixels(rect, width, height);
+    if (n <= 1 || n > width || n > height) return cut;
+    const snapEdge = (v, limit) => {
+      if (v <= n / 2) return 0;
+      if (limit - v <= n / 2) return limit;
+      return clamp(Math.round(v / n) * n, 0, limit);
+    };
+    let left = snapEdge(cut.left, width), right = snapEdge(cut.left + cut.width, width);
+    let top = snapEdge(cut.top, height), bottom = snapEdge(cut.top + cut.height, height);
+    const minSide = Math.min(n, Math.floor(width / n) * n, Math.floor(height / n) * n);
+    if (right - left < minSide) {
+      if (right + minSide <= width) right = left + minSide;
+      else left = Math.max(0, right - minSide);
+    }
+    if (bottom - top < minSide) {
+      if (bottom + minSide <= height) bottom = top + minSide;
+      else top = Math.max(0, bottom - minSide);
+    }
+    return { left, top, width: right - left, height: bottom - top };
+  }
+  // 归一化裁剪框 ↔ 吸附后的像素框
+  function cropRectOf(rect) {
+    const cut = snapCrop(rect);
+    return [cut.left / ed.width, cut.top / ed.height, cut.width / ed.width, cut.height / ed.height];
+  }
+
+  // 命中测试：把手优先，再框内移动，最后才是框外拉新框。容差按当前缩放折算成
+  // 屏幕 12px，放大缩小都同样好抓；四边中点也能拖，不用非得对准四个角。
+  function cropHit(point) {
+    if (!point || !ed.fit?.scale || !ed.width || !ed.height) return "new";
+    const cut = cropPixels(ed.crop, ed.width, ed.height);
+    const tol = 12 / (ed.fit.scale * ed.zoom);
+    const handles = [
+      ["nw", cut.left, cut.top], ["n", cut.left + cut.width / 2, cut.top],
+      ["ne", cut.left + cut.width, cut.top], ["e", cut.left + cut.width, cut.top + cut.height / 2],
+      ["se", cut.left + cut.width, cut.top + cut.height], ["s", cut.left + cut.width / 2, cut.top + cut.height],
+      ["sw", cut.left, cut.top + cut.height], ["w", cut.left, cut.top + cut.height / 2],
+    ];
+    for (const [name, x, y] of handles) {
+      if (Math.abs(point[0] - x) <= tol && Math.abs(point[1] - y) <= tol) return name;
+    }
+    if (!isFullCrop(ed.crop)
+        && point[0] >= cut.left && point[0] <= cut.left + cut.width
+        && point[1] >= cut.top && point[1] <= cut.top + cut.height) return "move";
+    return "new";
+  }
+
+  function beginCropDrag(event) {
+    ed.activeFit = ed.fit;
+    const point = toPicture(event);
+    if (!point || !ed.fit?.scale || !ed.width || !ed.height) return;
+    const mode = cropHit(point);
+    ed.cropDrag = { mode, start: [...ed.crop], anchor: point, moved: false, shift: event.shiftKey };
+    view.setPointerCapture?.(event.pointerId);
+    syncCropCursor();
+    scheduleCursor();
+  }
+
+  function updateCropDrag(event) {
+    const drag = ed.cropDrag;
+    if (!drag) return;
+    const point = toPicture(event);
+    if (!point) return;
+    const [sx, sy] = drag.anchor;
+    if (!drag.moved) {
+      // 单击不改动已有选框，双击应用时前一次 pointerup 才不会把框清掉。
+      if (Math.hypot(point[0] - sx, point[1] - sy) * ed.fit.scale * ed.zoom < 3) return;
+      drag.moved = true;
+    }
+    let rect = [...drag.start];
+    const n = cropSnapStep();
+    const minSide = n > 1 ? Math.min(n, ed.width, ed.height) : 2;
+    if (drag.mode === "new") {
+      let x0 = clamp(sx, 0, ed.width), y0 = clamp(sy, 0, ed.height);
+      let x1 = clamp(point[0], 0, ed.width), y1 = clamp(point[1], 0, ed.height);
+      if (event.shiftKey || drag.shift) {
+        // Shift 拉正方形，跟「画框」工具的习惯一致。
+        const side = Math.min(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)),
+          ed.width - (x0 <= x1 ? x0 : x1), ed.height - (y0 <= y1 ? y0 : y1));
+        x1 = x0 + Math.sign(x1 - x0 || 1) * side;
+        y1 = y0 + Math.sign(y1 - y0 || 1) * side;
+        x0 = clamp(x0, 0, ed.width); y0 = clamp(y0, 0, ed.height);
+        x1 = clamp(x1, 0, ed.width); y1 = clamp(y1, 0, ed.height);
+      }
+      rect = [
+        Math.min(x0, x1) / ed.width, Math.min(y0, y1) / ed.height,
+        Math.abs(x1 - x0) / ed.width, Math.abs(y1 - y0) / ed.height,
+      ];
+    } else if (drag.mode === "move") {
+      const [x, y, w, h] = drag.start;
+      const dxRaw = clamp(point[0] - sx, -x * ed.width, (1 - x - w) * ed.width);
+      const dyRaw = clamp(point[1] - sy, -y * ed.height, (1 - y - h) * ed.height);
+      // 整体移动按倍数走整格，框的尺寸与四边相对关系不变。
+      const dx = n > 1 ? clamp(Math.round(dxRaw / n) * n, -x * ed.width, (1 - x - w) * ed.width) : dxRaw;
+      const dy = n > 1 ? clamp(Math.round(dyRaw / n) * n, -y * ed.height, (1 - y - h) * ed.height) : dyRaw;
+      rect = [x + dx / ed.width, y + dy / ed.height, w, h];
+    } else {
+      // 四角 + 四边中点统一处理：对边钉住，只吸附「正在拖的边 ↔ 对边」的跨度。
+      // 这样对边绝不会因为取整被往里裁，即使它贴着非倍数尺寸的画幅边界；
+      // 跨度仍是 n 的整数倍，起点落在倍数网格上时动边也落在网格上。
+      const [x, y, w, h] = drag.start;
+      const baseL = x * ed.width, baseT = y * ed.height;
+      const baseR = (x + w) * ed.width, baseB = (y + h) * ed.height;
+      const mode = drag.mode;
+      const snapSpan = (d, limit) => n > 1
+        ? clamp(Math.round(d / n) * n, Math.min(n, limit), limit)
+        : clamp(d, minSide, limit);
+      let l = baseL, t = baseT, r = baseR, b = baseB;
+      if (mode.includes("w")) l = baseR - snapSpan(baseR - point[0], baseR);
+      if (mode.includes("e")) r = baseL + snapSpan(point[0] - baseL, ed.width - baseL);
+      if (mode.includes("n")) t = baseB - snapSpan(baseB - point[1], baseB);
+      if (mode.includes("s")) b = baseT + snapSpan(point[1] - baseT, ed.height - baseT);
+      rect = [l / ed.width, t / ed.height, (r - l) / ed.width, (b - t) / ed.height];
+    }
+    // 只有「新拉框」需要对四边统一吸附；调整已有框时对边已钉死，不能再二次取整。
+    ed.crop = drag.mode === "new" && n > 1 ? cropRectOf(rect) : rect;
+    scheduleCursor();
+    syncTools();
+  }
+
+  function endCropDrag(cancelled) {
+    if (!ed.cropDrag) return;
+    const drag = ed.cropDrag;
+    ed.cropDrag = null;
+    ed.activeFit = null;
+    if (cancelled || !drag.moved || ed.crop[2] * ed.width < 2 || ed.crop[3] * ed.height < 2) {
+      ed.crop = [...drag.start];
+    }
+    syncCropCursor();
+    scheduleCursor();
+    syncTools();
+  }
+
+  // 把当前框真的裁进画面与所有遮罩层：裁后画布与原链路的坐标系完全一致，
+  // 后续画笔、撤销、自动填洞、保存全都无需另写一套裁剪分支。
+  function applyCrop(rect) {
+    if (!ed.picture || !ed.enableCrop) return false;
+    const cut = cropPixels(rect, ed.width, ed.height);
+    if (cut.left === 0 && cut.top === 0 && cut.width === ed.width && cut.height === ed.height) {
+      ed.crop = [0, 0, 1, 1];
+      syncTools();
+      return false;
+    }
+    ed.cropSnapshot = {
+      picture: ed.picture, width: ed.width, height: ed.height,
+      maskScale: ed.maskScale, maskW: ed.maskW, maskH: ed.maskH,
+      base: ed.base, strokes: ed.strokes.slice(), undone: ed.undone.slice(),
+      baseLayers: new Map(ed.baseLayers), colours: new Map(ed.colours),
+      fillLayers: new Map(ed.fillLayers), layerOrder: new Map(ed.layerOrder),
+      strokeSeq: ed.strokeSeq, fillCount: ed.fillCount,
+    };
+    const newW = cut.width, newH = cut.height;
+    const newScale = Math.min(1, PREVIEW_SIDE / Math.max(newW, newH));
+    const newMaskW = Math.max(1, Math.round(newW * newScale));
+    const newMaskH = Math.max(1, Math.round(newH * newScale));
+    const sx = cut.left * ed.maskScale, sy = cut.top * ed.maskScale;
+    const sw = cut.width * ed.maskScale, sh = cut.height * ed.maskScale;
+    const clipLayer = (src, dw, dh) => {
+      const c = document.createElement("canvas");
+      const ctx = sized(c, dw, dh);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, dw, dh);
+      return c;
+    };
+    const clipMap = (map) => {
+      const out = new Map();
+      for (const [key, canvas] of map) {
+        // 全空的色层 / 洞层不必再做一次高质量 drawImage；undefined 视为未知，
+        // 保守复制（宁可多画，不可因漏标丢层）。
+        if (canvas[LAYER_INK] === false) continue;
+        const fresh = clipLayer(canvas, newMaskW, newMaskH);
+        fresh[LAYER_INK] = canvas[LAYER_INK] !== false;
+        out.set(key, fresh);
+      }
+      return out;
+    };
+    let newBase = null;
+    if (ed.base) {
+      const tmp = document.createElement("canvas");
+      sized(tmp, ed.maskW, ed.maskH).putImageData(ed.base, 0, 0);
+      newBase = clipLayer(tmp, newMaskW, newMaskH).getContext("2d").getImageData(0, 0, newMaskW, newMaskH);
+    }
+    const newPicture = document.createElement("canvas");
+    sized(newPicture, newW, newH).drawImage(ed.picture, cut.left, cut.top, newW, newH, 0, 0, newW, newH);
+
+    ed.picture = newPicture;
+    ed.width = newW;
+    ed.height = newH;
+    ed.maskScale = newScale;
+    ed.maskW = newMaskW;
+    ed.maskH = newMaskH;
+    ed.base = newBase;
+    ed.baseLayers = clipMap(ed.baseLayers);
+    ed.fillLayers = clipMap(ed.fillLayers);
+    ed.colours = new Map();
+    ed.layerOrder = new Map();
+    ed.strokes = [];
+    ed.undone = [];
+    ed.strokeSeq = 0;
+    ed.fillCount = 0;
+    ed.autoFillBeforeFrame = null;
+    ed.crop = [0, 0, 1, 1];
+    ed.cropDrag = null;
+    ed.cropHover = null;
+    ed.dirty = true;
+    if (ed.tool === "crop") ed.tool = "paint";
+    relayout();
+    draw();
+    syncTools();
+    return true;
+  }
+
+  // 恢复整图：若还有没应用的选框，先只清掉选框（保留已应用的裁剪快照）；
+  // 没有待应用选框时，才真正把已应用的裁剪撤销回裁前画面（仅限裁后未落新笔）。
+  function restoreCrop() {
+    if (!ed.enableCrop) return;
+    if (!isFullCrop(ed.crop)) {
+      ed.crop = [0, 0, 1, 1];
+      ed.cropDrag = null;
+      syncCropCursor();
+      scheduleCursor();
+      syncTools();
+      return;
+    }
+    if (!ed.cropSnapshot) return;
+    const s = ed.cropSnapshot;
+    ed.cropSnapshot = null;
+    ed.picture = s.picture;
+    ed.width = s.width; ed.height = s.height;
+    ed.maskScale = s.maskScale; ed.maskW = s.maskW; ed.maskH = s.maskH;
+    ed.base = s.base; ed.strokes = s.strokes; ed.undone = s.undone;
+    ed.baseLayers = s.baseLayers; ed.colours = s.colours;
+    ed.fillLayers = s.fillLayers; ed.layerOrder = s.layerOrder;
+    ed.strokeSeq = s.strokeSeq; ed.fillCount = s.fillCount;
+    ed.crop = [0, 0, 1, 1];
+    ed.cropDrag = null;
+    ed.cropHover = null;
+    ed.dirty = true;
+    rebuild();
+    relayout();
+    draw();
+    syncTools();
   }
 
   // 视图坐标 → 原图像素。
   // 🔴 必须用 frame 的 rect 再除掉 zoom：画面被 CSS 缩放/平移过，用 view（不缩放那层）
   // 的 rect 等于假装没放大，笔迹会落到偏左上 —— 放大后越描越歪。
+  // 统一从「没套 transform 的 stage」反算，显式扣掉 pan/zoom：
+  // 以前读 frame.getBoundingClientRect()，frame 有 will-change:transform，
+  // 滚轮缩放/平移那一帧的 rect 可能还停在上一帧，落笔就会偶发跳一下；
+  // 且与 ed.pointer 读的 view rect 来源不同，笔尖和笔迹会短暂错位。
+  function stageRect() {
+    return stage.getBoundingClientRect();
+  }
   function toPicture(event) {
-    const fit = ed.fit;
+    const fit = ed.activeFit || ed.fit;
     if (!fit?.scale || !ed.zoom) return null;
-    const rect = frame.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / ed.zoom;
-    const y = (event.clientY - rect.top) / ed.zoom;
+    const rect = stageRect();
+    const cx = rect.width / 2, cy = rect.height / 2;
+    const x = cx + (event.clientX - rect.left - cx - ed.panX) / ed.zoom;
+    const y = cy + (event.clientY - rect.top - cy - ed.panY) / ed.zoom;
     return [(x - fit.left) / fit.scale, (y - fit.top) / fit.scale];
   }
 
@@ -815,6 +1260,7 @@ export function openMaskEditor({
   const strokeInto = replayStroke;
 
   function beginStroke(event) {
+    ed.activeFit = ed.fit;
     const point = toPicture(event);
     if (!point || ed.saving) return;
     ed.flip = brushFlips(event);
@@ -830,6 +1276,7 @@ export function openMaskEditor({
     const paint = ed.tool === "paint" ? !ed.flip : ed.flip;
     // 一笔一色：记下当前色点，撤销重画时才知道该落回哪一层。
     ed.stroke = { o: paint ? 1 : 0, d: ed.size, s: ed.soft, p: [point[0], point[1]], c: ed.tint };
+    ed.strokeDrawn = 2;
     ed.undone.length = 0;
     // 这一色从现在起排在最后 —— 它（连同它那片洞）要压在别的颜色上面。
     // 只有画笔画才算：橡皮只挖，不改变「谁在上面」。
@@ -843,9 +1290,11 @@ export function openMaskEditor({
     syncTools();
   }
 
+  // 只把采样点记进笔画，不在每个点上调用 strokeInto；
+  // 本帧所有合并采样收齐后由 flushStroke() 一次补画尾段。
   function extendTo(event) {
     const point = toPicture(event);
-    if (!point) return;
+    if (!point) return false;
     if (ed.draft) {
       let x = point[0];
       let y = point[1];
@@ -859,15 +1308,24 @@ export function openMaskEditor({
       ed.draft.r[2] = x;
       ed.draft.r[3] = y;
       scheduleCursor();
-      return;
+      return false;
     }
+    if (!ed.stroke) return false;
+    return pushPoint(ed.stroke.p, point[0], point[1], pointGap(ed.size));
+  }
+
+  // 本帧新增的点合成一段尾线只画一次：合并事件里逐点 strokeInto 会让
+  // 一次 8 点事件重复描 22 次（1 点仅 8 次），软笔接缝反复叠加还会导致
+  // 抬笔前后浓度不一致。drawn 记已画到的点数，只从衔接点往后补。
+  function flushStroke() {
     if (!ed.stroke) return;
     const points = ed.stroke.p;
-    const before = points.length;
-    if (!pushPoint(points, point[0], point[1], pointGap(ed.size)) && before === points.length) return;
-    // 只补最后这一段，不整笔重画：粗笔在大图上重画一次看得出卡。
-    const tail = points.slice(Math.max(0, points.length - 4));
-    if (tail.length < 4) return;
+    const drawn = ed.strokeDrawn || 2;
+    if (points.length <= drawn) return;
+    // strokeDrawn 记的是 p 的数字个数（每点 2 个数），回退 2 个数字才是上一个完整坐标对；
+    // 否则 tail 只剩奇数个坐标会被 paintStroke 当成单点圆，线段根本连不上。
+    const tail = points.slice(Math.max(0, drawn - 2));
+    ed.strokeDrawn = points.length;
     strokeInto({ ...ed.stroke, p: tail });
     schedule();
   }
@@ -904,6 +1362,8 @@ export function openMaskEditor({
   // 屏幕上比整条重画更浓，而撤销 / 重开 / 存盘都走整条重画，抬笔后会突然变淡。
   // 抬笔整条重画一次，看到和存出去的才是同一个浓度。硬笔 alpha 饱和，不必付这次开销。
   function commitStroke(stroke) {
+    // 裁后一旦落了新笔，旧坐标的快照就不能再恢复，避免把新笔迹错映射到原图。
+    ed.cropSnapshot = null;
     ed.strokes.push(stroke);
     if (ed.strokes.length > MAX_UNDO * 4) {
       const drop = ed.strokes.length - MAX_UNDO * 4;
@@ -921,6 +1381,7 @@ export function openMaskEditor({
     if (ed.draft) {
       const draft = ed.draft;
       ed.draft = null;
+      ed.activeFit = null;
       const [x1, y1, x2, y2] = draft.r;
       if (!cancelled && Math.abs(x2 - x1) >= 2 && Math.abs(y2 - y1) >= 2) {
         const rect = { o: draft.paint ? 1 : 0, s: 0, r: draft.r.slice(), c: ed.tint };
@@ -938,6 +1399,7 @@ export function openMaskEditor({
     }
     const stroke = ed.stroke;
     ed.stroke = null;
+    ed.activeFit = null;
     if (!stroke) return;
     if (cancelled) {
       rebuild();
@@ -1194,7 +1656,9 @@ export function openMaskEditor({
       sized(tmp, width, height).putImageData(image, 0, 0);
       // 这一色的洞落到它自己的层上：显示与存盘都按「层序」叠，洞就跟这一色的
       // 笔画待在一起 —— 不会被后画的颜色顶掉，也不会顶掉后画的颜色。
-      sized(fillLayerOf(name), width, height).drawImage(tmp, 0, 0);
+      const layer = fillLayerOf(name);
+      sized(layer, width, height).drawImage(tmp, 0, 0);
+      layer[LAYER_INK] = true;
       // filled 只被读 alpha（MASK 与存盘的挖洞都用它），颜色无所谓。
       flatCtx.drawImage(tmp, 0, 0);
       total += found.count;
@@ -1291,6 +1755,8 @@ export function openMaskEditor({
 
   async function save() {
     if (ed.saving || !ed.picture) return;
+    // 框好了还没点「应用裁剪」就直接保存：按当前框裁完再存，别把裁剪吞掉。
+    if (ed.enableCrop && ed.tool === "crop" && !isFullCrop(ed.crop)) applyCrop(ed.crop);
     ed.saving = true;
     busy.hidden = false;
     busy.textContent = zh("Saving…");
@@ -1416,6 +1882,52 @@ export function openMaskEditor({
   const clearBtn = button(zh("Clear"), zh("Throw the whole mask away."));
   const invertBtn = button(zh("Invert"), zh("Swap what is masked and what is not."));
   const holesBtn = button(zh("Auto fill holes"), zh("Fill the gaps the mask closes all the way round, after every stroke. On by default."));
+  // 裁剪并入遮罩编辑器：框选与画遮罩共用同一张画布，应用后画面和遮罩同比裁切。
+  // 仅 enableCrop 的宿主（QG_LoadImage）显示这三个按钮，核心节点的右键菜单不受影响。
+  const toolCrop = button(zhPair("Crop", "裁剪"), zhPair("Drag to draw a crop box; drag handles or the box to adjust. C", "拖出裁剪框，拖把手或框内可微调。C"));
+  const applyCropBtn = button(zhPair("Apply crop", "应用裁剪"), zhPair("Crop the picture and mask to the box. Enter or double-click the box", "把画面和遮罩一起裁到框内。Enter 或双击选框"));
+  const restoreCropBtn = button(zhPair("Restore full", "恢复整图"), zhPair("Clear the crop box first; if already applied, undo the crop and restore the full picture.", "先清掉待应用的选框；若已应用裁剪，则恢复整张图。"));
+  // 裁剪取整倍数：默认 8，1 = 不取整；留常见 latent 倍数作下拉候选，也允许手输任意正整数。
+  const cropMultField = document.createElement("label");
+  cropMultField.className = "qgtools-mask-mult";
+  cropMultField.title = zhPair(
+    "Round the crop width, height and edges to a multiple of this many pixels (1 = off).",
+    "裁剪框的宽高与边界按该像素倍数取整（1 = 不取整）。",
+  );
+  const cropMultLabel = document.createElement("span");
+  cropMultLabel.textContent = zhPair("Snap", "取整倍数");
+  const cropMultInput = document.createElement("input");
+  cropMultInput.type = "number";
+  cropMultInput.min = "1";
+  cropMultInput.max = String(CROP_MULTIPLE_MAX);
+  cropMultInput.step = "1";
+  cropMultInput.value = String(ed.cropMultiple);
+  cropMultInput.setAttribute("list", "qgtools-crop-multiple-list");
+  const cropMultList = document.createElement("datalist");
+  cropMultList.id = "qgtools-crop-multiple-list";
+  for (const n of [1, 8, 16, 32, 64, 128]) {
+    const opt = document.createElement("option");
+    opt.value = String(n);
+    opt.label = n === 1 ? zhPair("Off", "不取整") : `${n}px`;
+    cropMultList.append(opt);
+  }
+  function setCropMultiple(value) {
+    const next = normalizeCropMultiple(value, ed.cropMultiple);
+    const changed = next !== ed.cropMultiple;
+    ed.cropMultiple = next;
+    cropMultInput.value = String(next);
+    if (changed) {
+      try { localStorage.setItem(CROP_MULTIPLE_KEY, String(next)); } catch {}
+      scheduleCursor();
+    }
+    // change 定稿时总对当前框重吸附一次（同倍数提交也应生效），但幂等不重复写盘。
+    if (!isFullCrop(ed.crop)) ed.crop = cropRectOf(ed.crop);
+    syncTools();
+  }
+  // 输入过程中不重吸附、不写盘：否则输 64 会先经 6 反复吸附，清空时也不该落盘。
+  // 等 change（失焦 / 回车）一次定稿，空值与非法值由 normalizeCropMultiple 回退。
+  cropMultInput.addEventListener("change", () => setCropMultiple(cropMultInput.value), { signal });
+  cropMultField.append(cropMultLabel, cropMultInput);
 
   // 🔴 这三段决定的是**存出去长什么样**，不是屏幕上长什么样（用户 2026-10-26 定的，
   // 照孤海的做法）：除了「原图」这一档把遮罩藏起来看原样，另外两档屏幕上一模一样
@@ -1494,8 +2006,12 @@ export function openMaskEditor({
 
   // 工具切换集中在这里：进画框关填洞（否则擦框挖出的矩形会被填回去），
   // 切回画笔再恢复进画框之前的状态；中途用户自己点过开关就尊重他的选择。
+  // 从裁剪切到别的工具时，若还有未应用的选框，先自动应用裁剪再切，免得白框一场。
   function setTool(next) {
     if (ed.tool === next) return;
+    if (ed.tool === "crop" && next !== "crop" && !isFullCrop(ed.crop)) {
+      applyCrop(ed.crop);
+    }
     if (next === "frame") {
       if (ed.autoFillBeforeFrame === null) ed.autoFillBeforeFrame = ed.autoFill;
       if (ed.autoFill) setAutoFill(false, false, false);
@@ -1511,13 +2027,22 @@ export function openMaskEditor({
   toolPaint.addEventListener("click", () => setTool("paint"), { signal });
   toolErase.addEventListener("click", () => setTool("erase"), { signal });
   toolFrame.addEventListener("click", () => setTool("frame"), { signal });
+  if (ed.enableCrop) {
+    toolCrop.addEventListener("click", () => setTool("crop"), { signal });
+    applyCropBtn.addEventListener("click", () => applyCrop(ed.crop), { signal });
+    restoreCropBtn.addEventListener("click", () => restoreCrop(), { signal });
+  }
   undoBtn.addEventListener("click", () => undo(), { signal });
   redoBtn.addEventListener("click", () => redo(), { signal });
   clearBtn.addEventListener("click", () => clear(), { signal });
   invertBtn.addEventListener("click", () => invert(), { signal });
   holesBtn.addEventListener("click", () => setAutoFill(!ed.autoFill), { signal });
 
-  bars.append(toolPaint, toolErase, toolFrame, undoBtn, redoBtn, clearBtn, invertBtn, holesBtn, modeSeg);
+  bars.append(
+    toolPaint, toolErase, toolFrame,
+    ...(ed.enableCrop ? [toolCrop, applyCropBtn, restoreCropBtn, cropMultField, cropMultList] : []),
+    undoBtn, redoBtn, clearBtn, invertBtn, holesBtn, modeSeg,
+  );
 
   // 底栏三件（笔宽 / 软度 / 透明度）用滑条，不用数字框。
   // 数字框看着像输入框，得先把指针按上去左右拖才知道能拖；滑条一眼就能看出
@@ -1526,6 +2051,7 @@ export function openMaskEditor({
   const makeSlider = ({
     label, min, max, step, value,
     width = 100, unit = "", title = "", onChange, onSettle,
+    encode = null, decode = null, format = null, nudge = null,
   }) => {
     const wrap = document.createElement("div");
     wrap.className = "qgtools-mask-field";
@@ -1550,21 +2076,25 @@ export function openMaskEditor({
       return Math.min(max, Math.max(min, Math.round(stepped * 1000) / 1000));
     };
     const paint = (n) => {
-      readout.textContent = unit ? `${n} ${unit}` : String(n);
+      const real = decode ? decode(n) : n;
+      const shown = format ? format(real) : real;
+      const text = unit ? `${shown} ${unit}` : String(shown);
+      if (readout.textContent !== text) readout.textContent = text;
     };
     const set = (next) => {
-      const n = snap(next);
-      input.value = String(n);
+      const n = snap(encode ? encode(next) : next);
+      const str = String(n);
+      if (input.value !== str) input.value = str;
       paint(n);
-      return n;
+      return decode ? decode(n) : n;
     };
     set(value);
     input.addEventListener("input", () => {
       const n = snap(input.value);
       paint(n);
-      onChange?.(n);
+      onChange?.(decode ? decode(n) : n);
     });
-    input.addEventListener("change", () => onSettle?.(snap(input.value)));
+    input.addEventListener("change", () => onSettle?.(decode ? decode(snap(input.value)) : snap(input.value)));
     // 方向键自己算：Chromium 对 range 的原生键盘步进在画布上会被更早的
     // capture 监听吞掉（实测按 ↑ 值纹丝不动），索性自己按 step 加减，
     // 顺带保证「一步就是一个步长」，不受浏览器实现影响。
@@ -1574,11 +2104,19 @@ export function openMaskEditor({
       if (!up && !down) return;
       event.preventDefault();
       event.stopPropagation();
+      const current = decode ? decode(snap(input.value)) : snap(input.value);
+      if (nudge) {
+        const real = set(nudge(current, up));
+        onChange?.(real);
+        onSettle?.(real);
+        return;
+      }
       const next = Math.min(max, Math.max(min, snap(input.value) + (up ? step : -step)));
       input.value = String(next);
       paint(next);
-      onChange?.(next);
-      onSettle?.(next);
+      const real = decode ? decode(next) : next;
+      onChange?.(real);
+      onSettle?.(real);
     });
     // 滑条自己吃掉指针事件：别让底下的画布顺手画上一笔。
     input.addEventListener("pointerdown", (event) => event.stopPropagation());
@@ -1588,15 +2126,19 @@ export function openMaskEditor({
 
   const sizeBox = makeSlider({
     label: zh("Brush size"),
-    min: BRUSH_RANGE[0],
-    max: BRUSH_RANGE[1],
-    step: 2,
+    min: 0,
+    max: SIZE_SLIDER_MAX,
+    step: 1,
     value: ed.size,
     width: 110,
     unit: "px",
+    encode: sizeToSlider,
+    decode: sliderToSize,
+    nudge: (size, up) => steppedBrushSize(size, up, BRUSH_RANGE),
     title: zh("How wide the brush is, in picture pixels."),
-    onChange: (value) => { ed.size = clampBrushSize(value, BRUSH_RANGE); schedule(); },
-    onSettle: () => schedule(),
+    // 笔宽只影响笔尖圈和下一笔：拖滑条不该把整套遮罩重染一遍。
+    onChange: (value) => { ed.size = clampBrushSize(value, BRUSH_RANGE); scheduleCursor(); },
+    onSettle: () => scheduleCursor(),
   });
   const softBox = makeSlider({
     label: zh("Brush soft"),
@@ -1607,8 +2149,8 @@ export function openMaskEditor({
     width: 92,
     unit: "%",
     title: zh("How soft the brush edge is: 0 is hard, 100 fades from the middle."),
-    onChange: (value) => { ed.soft = clampSoft(value); schedule(); },
-    onSettle: () => schedule(),
+    onChange: (value) => { ed.soft = clampSoft(value); scheduleCursor(); },
+    onSettle: () => scheduleCursor(),
   });
   // 叠加色有多实。画完随时能拖着看，存盘时带给节点，带色图按它混。
   const alphaBox = makeSlider({
@@ -1620,11 +2162,12 @@ export function openMaskEditor({
     width: 92,
     unit: "%",
     title: zh("How strong the colour overlay is. Also the strength the tinted output uses."),
+    // 透明度只改变 ed.tinted 贴上来的 globalAlpha，轻刷一层即可，不必重染遮罩。
     onChange: (value) => {
       ed.alpha = Math.min(100, Math.max(0, Number(value) || 0));
-      schedule();
+      drawTint();
     },
-    onSettle: () => schedule(),
+    onSettle: () => drawTint(),
   });
 
 
@@ -1665,28 +2208,60 @@ export function openMaskEditor({
   // 保存靠左、取消靠右：跟标题行的阅读方向一致，也让「保存」不至于贴着窗口边缘。
   head.append(saveBtn, cancel);
 
+  // DOM 写入守卫：平移 / 调笔宽的 pointermove 热路径每帧都可能走到这里，
+  // 相同值反复写 textContent / input.value 会白花十几毫秒。
+  const setOn = (el, on) => { if (el.classList.contains("on") !== on) el.classList.toggle("on", on); };
+  const setDisabled = (el, disabled) => { if (el.disabled !== disabled) el.disabled = disabled; };
+  const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+  // 只刷新提示行：平移 / Alt 调笔宽时笔的参数在变，按钮状态没变，走这条轻量路径。
+  function syncHint() {
+    const cropping = ed.enableCrop && ed.tool === "crop";
+    const [sizeWord, softWord] = brushWords(ed.size, ed.soft);
+    const zoomWord = ed.zoom === 1 ? "" : ` · ${Math.round(ed.zoom * 100)}%`;
+    const step = cropSnapStep();
+    const multHint = !cropping ? "" : step > 1
+      ? ` · ${zhPair(`Snap ${step}px`, `取整 ${step}px`)}`
+      : ` · ${zhPair("No snapping", "不取整")}`;
+    const text = cropping
+      ? zhPair(
+        "Drag to draw a crop box; drag 8 handles or inside to adjust. Shift squares it. Enter / double-click / switching tools applies, B returns to paint.",
+        "拖出裁剪框，拖 8 个把手或框内微调；Shift 正方形，Enter / 双击 / 切换工具即应用，B 回画笔。",
+      ) + multHint
+      : ed.tool === "frame"
+        ? zh("Drag out a rectangle and let go to fill it. Shift keeps it square. Right button or Ctrl erases a rectangle. Ctrl+Z undoes.")
+        : ed.pointer
+        ? `${sizeWord} · ${softWord}${zoomWord}\n${zh("Right button or Ctrl does the opposite tool. Alt + right drag resizes. Wheel zooms, Space or middle drag pans.")}`
+        : zh("Drag to paint. [ and ] resize, Shift + [ ] soften. Alt + right drag adjusts. Ctrl+Z undoes. Wheel zooms, Space or middle drag pans.");
+    setText(hint, text);
+  }
+
   function syncTools() {
-    toolPaint.classList.toggle("on", ed.tool === "paint");
-    toolErase.classList.toggle("on", ed.tool === "erase");
-    toolFrame.classList.toggle("on", ed.tool === "frame");
-    undoBtn.disabled = !ed.strokes.length;
-    redoBtn.disabled = !ed.undone.length;
-    saveBtn.disabled = ed.saving || !ed.picture;
-    cancel.disabled = ed.saving;
-    holesBtn.classList.toggle("on", ed.autoFill);
-    for (const btn of modeButtons) btn.classList.toggle("on", btn.dataset.mode === ed.mode);
+    const cropping = ed.enableCrop && ed.tool === "crop";
+    setOn(toolPaint, ed.tool === "paint");
+    setOn(toolErase, ed.tool === "erase");
+    setOn(toolFrame, ed.tool === "frame");
+    // 裁剪时不显示笔宽/软度/透明度/色板，只留裁框提示；底栏高度保留，避免切工具时 fit 变化。
+    if (foot.classList.contains("qgtools-crop-foot") !== cropping) foot.classList.toggle("qgtools-crop-foot", cropping);
+    syncCropCursor();
+    if (ed.enableCrop) {
+      setOn(toolCrop, cropping);
+      setDisabled(applyCropBtn, ed.saving || !ed.picture || isFullCrop(ed.crop));
+      setDisabled(restoreCropBtn, ed.saving || !ed.picture || (!ed.cropSnapshot && isFullCrop(ed.crop)));
+      setDisabled(cropMultInput, ed.saving || !cropping);
+    }
+    setDisabled(undoBtn, !ed.strokes.length);
+    setDisabled(redoBtn, !ed.undone.length);
+    setDisabled(saveBtn, ed.saving || !ed.picture);
+    setDisabled(cancel, ed.saving);
+    setOn(holesBtn, ed.autoFill);
+    for (const btn of modeButtons) setOn(btn, btn.dataset.mode === ed.mode);
     // 笔画、[ ] 键、Alt 拖拽都会改笔，滑条得跟着回到新位置。
     sizeBox.set(ed.size);
     softBox.set(ed.soft);
     alphaBox.set(ed.alpha);
-    for (const [key, el] of dots) el.classList.toggle("on", key === ed.tint);
-    const [sizeWord, softWord] = brushWords(ed.size, ed.soft);
-    const zoomWord = ed.zoom === 1 ? "" : ` · ${Math.round(ed.zoom * 100)}%`;
-    hint.textContent = ed.tool === "frame"
-      ? zh("Drag out a rectangle and let go to fill it. Shift keeps it square. Right button or Ctrl erases a rectangle. Ctrl+Z undoes.")
-      : ed.pointer
-        ? `${sizeWord} · ${softWord}${zoomWord}\n${zh("Right button or Ctrl does the opposite tool. Alt + right drag resizes. Wheel zooms, Space or middle drag pans.")}`
-        : zh("Drag to paint. [ and ] resize, Shift + [ ] soften. Alt + right drag adjusts. Ctrl+Z undoes. Wheel zooms, Space or middle drag pans.");
+    for (const [key, el] of dots) setOn(el, key === ed.tint);
+    syncHint();
   }
 
   // ---- 指针与键盘 -----------------------------------------------------------
@@ -1700,15 +2275,21 @@ export function openMaskEditor({
       ed.panning = { x: event.clientX, y: event.clientY, px: ed.panX, py: ed.panY };
       view.setPointerCapture?.(event.pointerId);
       stage.classList.add("dragging");
+      syncCropCursor();
       return;
     }
     if (brushAdjusts(event)) {
-      const rect = view.getBoundingClientRect();
+      const rect = stageRect();
       ed.adjust = startAdjust(event.clientX - rect.left, event.clientY - rect.top, { size: ed.size, soft: ed.soft }, BRUSH_RANGE);
       view.setPointerCapture?.(event.pointerId);
+      syncCropCursor();
       return;
     }
     view.setPointerCapture?.(event.pointerId);
+    if (ed.enableCrop && ed.tool === "crop") {
+      beginCropDrag(event);
+      return;
+    }
     beginStroke(event);
   }, { signal });
 
@@ -1718,8 +2299,12 @@ export function openMaskEditor({
     // 主线程被分走一块，笔迹就更跟不上手。pointerdown / pointerup / wheel
     // 本来就拦着，只有 move 和 leave 漏了（用户报「画笔跟不上」时查出来的）。
     event.stopPropagation();
-    const rect = view.getBoundingClientRect();
-    ed.pointer = [event.clientX - rect.left, event.clientY - rect.top];
+    const rect = stageRect();
+    // 浏览器会合并快速划动的 pointermove；取出原始采样，笔迹才跟得上笔尖，
+    // 不会看起来慢半拍、像「偶尔漂一下」。
+    const coalesced = typeof event.getCoalescedEvents === "function" ? (event.getCoalescedEvents() || []) : [];
+    const last = coalesced.length ? coalesced[coalesced.length - 1] : event;
+    ed.pointer = [last.clientX - rect.left, last.clientY - rect.top];
     // 悬停时也认 Ctrl / 右键：按住 Ctrl 笔尖圈就变红，不用等落笔才知道自己在擦。
     // pointermove 的 button 恒为 -1（没按键），所以这里只可能读到 ctrlKey。
     ed.flip = brushFlips(event);
@@ -1727,11 +2312,14 @@ export function openMaskEditor({
       ed.panX = ed.panning.px + (event.clientX - ed.panning.x);
       ed.panY = ed.panning.py + (event.clientY - ed.panning.y);
       applyZoom();
-      syncTools();
+      syncHint();
       return;
     }
     if (ed.adjust) {
-      const next = moveAdjust(ed.adjust, ed.pointer[0], ed.pointer[1], 1);
+      // 笔宽是原图像素，拖的是屏幕像素：按当前 fit × zoom 折算，
+      // 放大后拖同样距离不该变得迟钝、缩小后也不该一下飙到头。
+      const perPixel = ed.fit?.scale ? 1 / (ed.fit.scale * ed.zoom) : 1;
+      const next = moveAdjust(ed.adjust, ed.pointer[0], ed.pointer[1], perPixel);
       ed.adjust = next;
       ed.size = next.brush.size;
       ed.soft = next.brush.soft;
@@ -1739,13 +2327,31 @@ export function openMaskEditor({
       softBox.set(next.brush.soft);
       // 只是圈在变大变小，底下两层一个像素都没变。
       scheduleCursor();
-      syncTools();
+      syncHint();
+      return;
+    }
+    if (ed.cropDrag) {
+      updateCropDrag(event);
+      return;
+    }
+    if (ed.enableCrop && ed.tool === "crop") {
+      const hover = cropHit(toPicture(event));
+      if (hover !== ed.cropHover) {
+        ed.cropHover = hover;
+        syncCropCursor();
+        scheduleCursor();
+      }
       return;
     }
     // 画框时 ed.stroke 是空的（草稿存在 ed.draft），这里必须也调 extendTo，
     // 否则拖拽终点一直停在按下的那一刻，虚线框宽度 0 —— 用户看到的就是「画框没反馈」。
-    if (ed.stroke || ed.draft) extendTo(event);
-    else scheduleCursor();
+    if (ed.stroke || ed.draft) {
+      let added = false;
+      for (const sample of (coalesced.length ? coalesced : [event])) {
+        if (extendTo(sample)) added = true;
+      }
+      if (added) flushStroke();
+    } else scheduleCursor();
   }, { signal });
 
   const finish = (cancelled) => {
@@ -1760,26 +2366,47 @@ export function openMaskEditor({
     if (!ed.panning) return false;
     ed.panning = null;
     stage.classList.remove("dragging");
+    syncCropCursor();
     return true;
   };
   view.addEventListener("pointerup", (event) => {
     event.stopPropagation();
     if (endPan()) return;
-    // 画框：抬笔这一次的位置也要算进矩形，快速一拖直接松手才不会短一截。
-    if (ed.draft) extendTo(event);
+    if (ed.cropDrag) {
+      updateCropDrag(event);
+      endCropDrag(false);
+      return;
+    }
+    // 画框 / 画笔：抬笔这一次的位置也要算进去，快速一拖直接松手才不会短一截。
+    if (ed.draft || ed.stroke) {
+      if (extendTo(event)) flushStroke();
+    }
     finish(false);
   }, { signal });
   view.addEventListener("pointercancel", () => {
     if (endPan()) return;
+    if (ed.cropDrag) {
+      endCropDrag(true);
+      return;
+    }
     finish(true);
   }, { signal });
   view.addEventListener("pointerleave", (event) => {
     event.stopPropagation();
-    if (ed.stroke || ed.adjust || ed.panning) return;
+    if (ed.stroke || ed.draft || ed.adjust || ed.panning || ed.cropDrag) return;
     ed.pointer = null;
     ed.flipKey = false;
+    ed.cropHover = null;
+    syncCropCursor();
     scheduleCursor();
     syncTools();
+  }, { signal });
+  // 双击选框直接应用裁剪，省去再点一次「应用裁剪」。
+  view.addEventListener("dblclick", (event) => {
+    if (!ed.enableCrop || ed.tool !== "crop" || ed.saving) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isFullCrop(ed.crop)) applyCrop(ed.crop);
   }, { signal });
   // 滚轮缩放，以指针为锚点。放大到能抠细节，缩到能看全图。
   stage.addEventListener("wheel", (event) => {
@@ -1795,6 +2422,14 @@ export function openMaskEditor({
   }, { signal });
 
   const onKey = (event) => {
+    const target = event.target;
+    const inField = target instanceof HTMLElement
+      && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+    // 倍数框等输入控件里打字不要被工具快捷键截走：输入科学计数法 e 会切擦除
+    // 并触发自动应用裁剪，空格会被当平移，Ctrl+Z 也该留给输入框自己撤销。
+    // Escape 关窗、Ctrl/Cmd+S 保存仍然全局有效。
+    if (inField && event.key !== "Escape"
+        && !((event.ctrlKey || event.metaKey) && event.key?.toLowerCase() === "s")) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -1837,6 +2472,17 @@ export function openMaskEditor({
       setTool("frame");
       return;
     }
+    if (ed.enableCrop && event.key?.toLowerCase() === "c"
+        && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      setTool("crop");
+      return;
+    }
+    if (ed.enableCrop && event.key === "Enter" && ed.tool === "crop") {
+      event.preventDefault();
+      event.stopPropagation();
+      applyCrop(ed.crop);
+      return;
+    }
     const change = brushKey(event);
     if (!change) return;
     event.preventDefault();
@@ -1845,7 +2491,7 @@ export function openMaskEditor({
     else ed.soft = steppedSoft(ed.soft, change.up);
     sizeBox.set(ed.size);
     softBox.set(ed.soft);
-    schedule();
+    scheduleCursor();
     syncTools();
   };
   // 键盘挂在文档上：画布不会自己拿到焦点。用 capture 抢在 ComfyUI 前面，
@@ -1853,6 +2499,7 @@ export function openMaskEditor({
   document.addEventListener("keydown", onKey, { signal, capture: true });
   document.addEventListener("keyup", (event) => {
     if (event.code !== "Space" && event.key !== " ") return;
+    if (!ed.spaceDown) return;
     ed.spaceDown = false;
     stage.classList.remove("panning");
     syncTools();
@@ -1963,6 +2610,13 @@ export function openMaskEditor({
       console.warn("[QG-tools] 遮罩编辑器：缺少 qg-view 副本，颜色只能按混合色猜，可能偏灰");
     }
     rebuild();
+    // 旧工作流里保存的 crop widget 带进来：直接应用为初始画布，
+    // 快照留着让「恢复整图」能回到完整图片。
+    if (ed.enableCrop && Array.isArray(initialCrop) && initialCrop.length === 4
+        && initialCrop.every((v) => Number.isFinite(Number(v)))) {
+      const initial = initialCrop.map(Number);
+      if (!isFullCrop(initial)) applyCrop(initial);
+    }
     ed.fit = fitRect(stage.clientWidth, stage.clientHeight, ed.width, ed.height);
     // 换了一张图：底图必须重画（脏标记此时可能已经是 false）。
     baseDirty = true;

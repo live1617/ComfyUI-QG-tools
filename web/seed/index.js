@@ -11,24 +11,49 @@
  * 隐藏控件，队列之后的抽值仍交给 ComfyUI 自己的「生成后控制」逻辑。
  *
  * 后端每次运行会把实际用的种子通过 ui.seed 回传：随机值模式下框里已经是
- * 下一枚种子了，底部「上次运行」与「用上次」读回传值才准。
+ * 下一枚种子了，底部「上次运行」与「用上次」读回传值才准。服务器缓存命中
+ * 或运行快到 onExecuted 不到时，由 prompt_scope 从排队提交的 prompt 里补交
+ * 同一形状的回包，历史照样更新。
+ *
+ * 数字框右侧的齿轮打开「种子设置」，可在这张卡片的两种外观之间切换：
+ *   完整 —— 现在的整张卡片（模式按钮、新种子、用上次、跑过的种子）；
+ *   紧凑 —— 一行：数字 + 模式胶囊（点一下换模式）+ 骰子（抽新种子）。
+ * 外观存在节点 properties（qg_seed_look）；上次挑的那档也是新建节点的默认。
  */
 
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612291715";
+import { sizeFor } from "../shared/node_width.mjs?v=202701011340";
 import {
   BRAND,
   chainCallback,
   keepDomWidgetWidthAuto,
   notifyQgChange,
   zhPair,
-} from "../shared/index.mjs?v=202612291715";
-import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202612291715";
-import { copyToClipboard } from "../shared/clipboard.mjs?v=202612291715";
-import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612291715";
-import { holdNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202612291715";
-import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202612291715";
-import { formatSeed, pushSeed, seedFromExecuted } from "../shared/seed_history.mjs?v=202612291715";
+} from "../shared/index.mjs?v=202701011340";
+import { keepKeyInField } from "../shared/canvas_passthrough.mjs?v=202701011340";
+import { copyToClipboard } from "../shared/clipboard.mjs?v=202701011340";
+import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202701011340";
+import { holdNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs?v=202701011340";
+import { fitNodeToPanelHeight, unwatchVueShell, watchVueShell } from "../shared/vue_panel_fit.mjs?v=202701011340";
+import { formatSeed, pushSeed, seedFromExecuted } from "../shared/seed_history.mjs?v=202701011340";
+import { isForeignRun } from "../shared/prompt_scope.mjs?v=202701011340";
+import {
+  SEED_LOOK_COMPACT,
+  SEED_LOOK_FULL,
+  SEED_LOOK_PROPERTY,
+  SEED_LOOK_SCOPE,
+  SEED_LOOKS,
+  controlChip,
+  nextControl,
+  seedLook,
+  setSeedLook,
+} from "../shared/seed_look.mjs?v=202701011340";
+import {
+  closeSettingsMenu,
+  gearIconSvg,
+  loadSettings,
+  openSettingsMenu,
+} from "../shared/settings_menu.mjs?v=202701011340";
 
 const NODE_ID = "QG_Seed";
 const STYLE_ID = "qgtools-seed-css";
@@ -37,9 +62,23 @@ const HISTORY_PROP = "qg_seed_history"; // 最新的排最前
 // 与 ComfyUI 自带的随机上限保持一致（2^50，double 的精确整数区间内）。
 const ROLL_MAX = 0x4000000000000;
 const CARD_HEIGHT = 158;
+// 紧凑档是一行：卡片上下 8px 内边距 + 32px 行 + 下边距 2px 后的 50px 卡片。
+const COMPACT_CARD_HEIGHT = 50;
 // DOM 控件外层还有一圈内边距，面板申报高度要把它算进去。
-const PANEL_HEIGHT = CARD_HEIGHT + 20;
+const PANEL_INSETS = 20;
+// 与尺寸表的 minH 一致（紧凑档面板 70 高，节点高度不能再被更高的地板卡住）。
+const MIN_NODE_HEIGHT = 70;
 const { w: NODE_WIDTH, minW: MIN_WIDTH } = sizeFor(NODE_ID);
+
+// 读「新建种子默认用哪档外观」用的极简 schema（与设置弹窗同作用域、同键）。
+const LOOK_STORAGE_SCHEMA = [
+  { key: "look", type: "choice", options: SEED_LOOKS, default: SEED_LOOK_FULL },
+];
+
+function panelHeight(node) {
+  const card = seedLook(node) === SEED_LOOK_COMPACT ? COMPACT_CARD_HEIGHT : CARD_HEIGHT;
+  return card + PANEL_INSETS;
+}
 
 const COPY_ICON =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" ' +
@@ -49,8 +88,11 @@ const DONE_ICON =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" ' +
   'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
   '<path d="M4 12.5 9.5 18 20 6.5"/></svg>';
+// 紧凑行的骰子直接显示系统彩色骰子字符（与上游种子节点同款图标）。
+const DICE_ICON = "🎲";
 
 let menuOpen = null;
+let settingsNode = null;
 
 const SANS = '-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif';
 const MONO = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace';
@@ -86,6 +128,21 @@ function ensureStyle() {
 .qgtools-seed-menu-item{display:block;width:100%;padding:6px 8px;border:none;border-radius:5px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
 .qgtools-seed-menu-item:hover{background:#2c3238;color:#fff;}
 .qgtools-seed-menu-item.current{color:var(--qg-accent, ${BRAND});}
+/* 顶行：完整档只有数字框；紧凑档在数字框右侧加模式胶囊与骰子。 */
+.qgtools-seed-top{display:flex;align-items:center;gap:6px;min-width:0;}
+.qgtools-seed-top .qgtools-seed-field{flex:1 1 auto;min-width:0;}
+.qgtools-seed-gear{display:inline-flex;align-items:center;justify-content:center;padding:0;}
+.qgtools-seed-chip,.qgtools-seed-dice{display:none;flex:none;height:32px;border:1px solid #2a3437;border-radius:7px;background:#0f1516;color:#d8ecea;font:600 11.5px/1 ${SANS};cursor:pointer;pointer-events:auto;align-items:center;justify-content:center;padding:0;}
+.qgtools-seed-chip{min-width:56px;padding:0 7px;}
+.qgtools-seed-chip.random{border-color:var(--qg-accent-fade, rgba(0,180,170,.55));color:var(--qg-accent, ${BRAND});}
+.qgtools-seed-dice{width:32px;font-size:15px;}
+.qgtools-seed-chip:hover,.qgtools-seed-dice:hover{border-color:var(--qg-accent, ${BRAND});color:#fff;}
+.qgtools-seed-card.compact{gap:0;}
+.qgtools-seed-card.compact .qgtools-seed-seg,.qgtools-seed-card.compact .qgtools-seed-row,.qgtools-seed-card.compact .qgtools-seed-hint{display:none;}
+.qgtools-seed-card.compact .qgtools-seed-chip,.qgtools-seed-card.compact .qgtools-seed-dice{display:inline-flex;}
+.qgtools-seed-card.compact .qgtools-seed-field{height:32px;padding:0 3px 0 9px;}
+.qgtools-seed-card.compact .qgtools-seed-field input{font-size:13.5px;letter-spacing:0;}
+.qgtools-seed-card.compact .qgtools-seed-tag,.qgtools-seed-card.compact .qgtools-seed-copy{display:none;}
 `;
   document.head.appendChild(style);
 }
@@ -153,6 +210,20 @@ function randomSeed() {
   return Math.floor(Math.random() * ROLL_MAX);
 }
 
+// 紧凑行比完整卡片窄，长种子不截断也不出框：按可用宽度把等宽数字缩到刚好放下
+// （等宽数字宽约字号的 0.64 倍）。切回完整档时清掉内联字号，交给 CSS。
+function fitCompactNumber(state) {
+  const { input, node } = state;
+  if (seedLook(node) !== SEED_LOOK_COMPACT) {
+    input.style.fontSize = "";
+    return;
+  }
+  const digits = Math.max(1, String(input.value || "").length);
+  const room = input.clientWidth || 100;
+  const size = Math.max(8, Math.min(13.5, room / (0.64 * digits)));
+  input.style.fontSize = `${size.toFixed(1)}px`;
+}
+
 function paint(state) {
   const { node } = state;
   const seeds = historyOf(node);
@@ -160,13 +231,16 @@ function paint(state) {
   const mode = modeWidget(node)?.value ?? "fixed";
   const linked = seedIsLinked(node);
   const value = seedWidget(node)?.value;
+  const compact = seedLook(node) === SEED_LOOK_COMPACT;
 
   if (document.activeElement !== state.input) state.input.value = formatSeed(Number(value));
+  fitCompactNumber(state);
   state.input.disabled = linked;
   state.field.classList.toggle("linked", linked);
   state.field.title = linked
     ? zhPair("Seed comes from the connected input", "种子来自输入连线")
     : zhPair("Click to type a seed", "点一下直接输入种子");
+  state.card.classList.toggle("compact", compact);
 
   const stepping = mode === "increment" || mode === "decrement";
   state.tag.textContent = mode === "randomize" ? zhPair("Next", "下一枚")
@@ -183,6 +257,12 @@ function paint(state) {
     : zhPair("Seed +1 after every queue (click again for -1)",
       "每次排队之后种子 +1（再点一下换 -1）");
 
+  // 紧凑行的模式胶囊：点一下循环 随机 → 固定 → +1 → −1 → 随机。
+  const chip = controlChip(mode, zhPair);
+  state.chip.textContent = chip.text;
+  state.chip.title = chip.title;
+  state.chip.classList.toggle("random", mode === "randomize");
+
   state.useLast.disabled = seeds.length < 1;
   state.more.disabled = seeds.length < 2;
   state.hint.textContent = "";
@@ -192,6 +272,10 @@ function paint(state) {
     strong.textContent = formatSeed(latest);
     state.hint.append(strong);
     if (mode === "randomize") state.hint.append(zhPair(" · redrawn on every queue", " · 每次排队重新抽一个"));
+    // 紧凑档没有底部提示行：上次运行的种子改挂在数字框的悬停说明上。
+    if (compact) {
+      state.field.title = `${state.field.title} · ${zhPair("Last run", "上次运行")}: ${formatSeed(latest)}`;
+    }
   } else {
     state.hint.textContent = mode === "randomize"
       ? zhPair("A new seed is drawn on every queue", "每次排队重新抽一个种子")
@@ -325,12 +409,19 @@ function createPanel(node) {
   input.type = "text";
   input.inputMode = "numeric";
   input.spellcheck = false;
-  const copy = make("button", "qgtools-seed-icon");
+  const copy = make("button", "qgtools-seed-icon qgtools-seed-copy");
   copy.type = "button";
   copy.innerHTML = COPY_ICON;
   copy.title = zhPair("Copy seed", "复制种子");
   copy.setAttribute("aria-label", zhPair("Copy seed", "复制种子"));
-  field.append(tag, input, copy);
+  // 数字框右侧的齿轮（两种外观都在）：打开「种子设置」，在里面挑完整 / 紧凑。
+  const gear = makeButton("qgtools-seed-icon qgtools-seed-gear", "",
+    zhPair("Seed settings: full or compact look", "种子设置：完整 / 紧凑外观"));
+  gear.innerHTML = gearIconSvg(12);
+  gear.setAttribute("aria-label", zhPair("Seed settings", "种子设置"));
+  // 告诉共享设置弹层：这枚按钮是开关，点下去时别先替我们关菜单（见 settings_menu）。
+  gear.dataset.qgtoolsMenuToggle = "";
+  field.append(tag, input, copy, gear);
   field.addEventListener("pointerdown", (event) => event.stopPropagation());
 
   const seg = make("div", "qgtools-seed-seg");
@@ -351,12 +442,18 @@ function createPanel(node) {
     zhPair("Seeds this node ran before", "之前跑过的种子"));
   row.append(newSeed, useLast, more);
 
+  // 紧凑行：数字框右侧的同一行多出模式胶囊（点一下换模式）与骰子（抽新种子）。
+  const chip = makeButton("qgtools-seed-chip", zhPair("Fixed", "固定"));
+  const dice = makeButton("qgtools-seed-dice", DICE_ICON, zhPair("Roll a fresh seed and pin it", "抽一个新种子并固定"));
+  const top = make("div", "qgtools-seed-top");
+  top.append(field, chip, dice);
+
   const hint = make("div", "qgtools-seed-hint");
-  card.append(field, seg, row, hint);
+  card.append(top, seg, row, hint);
   root.append(card);
 
   const state = (node.__qgSeedPanel = {
-    node, root, card, field, tag, input, copy,
+    node, root, card, top, field, tag, input, copy, gear, chip, dice,
     segRandom, segFixed, segStep, newSeed, useLast, more, hint,
   });
 
@@ -381,6 +478,26 @@ function createPanel(node) {
   input.addEventListener("focus", () => input.select());
   input.addEventListener("blur", commitTyped);
   copy.addEventListener("click", () => copySeed(state));
+  gear.addEventListener("click", () => toggleSettings(state));
+  // 紧凑行的胶囊：点一下按 随机 → 固定 → +1 → −1 → 随机 循环。和完整卡片的
+  // 按钮一样，切到「随机」当场抽一枚、固定切到「+1」当场走一步，下一次排队
+  // 才会是新运行而不是缓存结果（接线时不改数字，由输入线决定）。
+  chip.addEventListener("click", () => {
+    const current = modeWidget(node)?.value ?? "fixed";
+    const next = nextControl(current);
+    writeMode(node, next);
+    if (!seedIsLinked(node)) {
+      const value = Number(seed.value) || 0;
+      if (next === "randomize") writeSeed(node, randomSeed(), { pin: false });
+      else if (current === "fixed" && next === "increment") writeSeed(node, value + 1, { pin: false });
+    }
+    paint(state);
+    notifyQgChange();
+  });
+  dice.addEventListener("click", () => {
+    writeSeed(node, randomSeed());
+    paint(state);
+  });
 
   // 切模式只影响「下次排队之后」：若当前值与上一轮相同，ComfyUI 会直接
   // 复用缓存。所以切到随机值当场抽一枚，从固定切到 Step 当场先走一步，
@@ -428,20 +545,27 @@ function createPanel(node) {
   const widget = node.addDOMWidget(PANEL_WIDGET, "qgtools_seed", root, {
     serialize: false,
     hideOnZoom: false,
-    getMinHeight: () => PANEL_HEIGHT,
+    getMinHeight: () => panelHeight(node),
   });
   keepDomWidgetWidthAuto(widget);
   widget.serialize = false;
   // litegraph 拖拽缩放时会不带参数调用 computeSize()，并拿返回宽度当下限；
-  // 统一回落到 MIN_WIDTH，避免节点只能放大不能缩小。
+  // 统一回落到 MIN_WIDTH，避免节点只能放大不能缩小。高度随外观（完整 / 紧凑）走。
   widget.computeSize = (width) => {
     const requested = Number(width);
     const wanted = Number.isFinite(requested) && requested > 0 ? requested : MIN_WIDTH;
-    return [Math.max(MIN_WIDTH, wanted), PANEL_HEIGHT];
+    return [Math.max(MIN_WIDTH, wanted), panelHeight(node)];
   };
   pinVuePanelHeight(widget);
-  widget.options.minNodeSize = [MIN_WIDTH, 120];
+  widget.options.minNodeSize = [MIN_WIDTH, MIN_NODE_HEIGHT];
   holdNodeMinWidth(widget, MIN_WIDTH);
+  state.widget = widget;
+
+  // 数字框变宽变窄（拖节点宽度、Vue 外壳重排）时重新算紧凑档的字号。
+  if (typeof ResizeObserver === "function") {
+    state.resizeObserver = new ResizeObserver(() => fitCompactNumber(state));
+    state.resizeObserver.observe(input);
+  }
 
   paint(state);
   node.setSize?.([
@@ -467,6 +591,90 @@ function createPanel(node) {
   return state;
 }
 
+// 「种子设置」弹窗：沿用包里统一的设置弹层（settings_menu）。作用域 seed_look
+// 存进 localStorage，选过的外观也就是之后新建种子节点的默认。schema 在函数
+// 里现造：zhPair 读的是当前界面语言，模块顶层求值时语言可能还没定（同 number）。
+const menuSchema = () => [
+  {
+    key: "look",
+    label: zhPair("Look", "风格"),
+    hint: zhPair(
+      "How this Seed node looks. New Seed nodes start the same way.",
+      "这个种子节点怎么显示。之后新建的种子节点也按这个风格。",
+    ),
+    type: "choice",
+    options: SEED_LOOKS,
+    // schemaDefaults 靠 default 回退到「完整」：少了它点「重置」后按钮一个都不亮。
+    default: SEED_LOOK_FULL,
+    optionLabels: {
+      [SEED_LOOK_FULL]: zhPair("Full", "完整"),
+      [SEED_LOOK_COMPACT]: zhPair("Compact", "紧凑"),
+    },
+    optionHints: {
+      [SEED_LOOK_FULL]: zhPair(
+        "the whole card: mode buttons, New seed, Use last, and the seeds it ran with.",
+        "整张卡片：模式按钮、新种子、用上次，以及它跑过的种子。",
+      ),
+      [SEED_LOOK_COMPACT]: zhPair(
+        "one short row: the number, a mode chip you tap to change, and a dice for a new seed.",
+        "短短一行：数字、点一下就能换模式的胶囊，以及抽新种子的骰子。",
+      ),
+    },
+  },
+];
+
+// 同一枚齿轮点第二次 = 关菜单：共享弹层挂在 document.body 上，跟节点没有
+// 父子关系，只能自己记住是哪枚齿轮开的（同 number 节点）。
+function toggleSettings(state) {
+  const { node, gear } = state;
+  if (settingsNode === node && document.querySelector(".qgtools-set-pop")) {
+    closeSettingsMenu();
+    settingsNode = null;
+    return;
+  }
+  settingsNode = node;
+  openSettingsMenu({
+    scope: SEED_LOOK_SCOPE,
+    schema: menuSchema(),
+    anchor: gear.getBoundingClientRect(),
+    title: zhPair("Seed settings", "种子设置"),
+    initial: { look: seedLook(node) },
+    onChange: (values, key) => {
+      // key === null 是点了「重置」：把外观恢复成默认（完整）。
+      if (key === null || key === "look") applyLook(state, values.look);
+    },
+  });
+}
+
+// 按当前外观同步卡片样式，并把节点高度对回面板的新高度（完整 178 / 紧凑 70）。
+function syncLookLayout(state, { resize = false } = {}) {
+  const { node } = state;
+  paint(state);
+  if (!resize) return;
+  if (state.widget) state.widget.options.minNodeSize = [MIN_WIDTH, MIN_NODE_HEIGHT];
+  const height = node.computeSize?.()[1] ?? node.size?.[1];
+  const width = Math.max(node.size?.[0] ?? 0, NODE_WIDTH);
+  const now = node.size ?? [0, 0];
+  if (height && (Math.abs((now[1] ?? 0) - height) >= 1 || (now[0] ?? 0) !== width)) {
+    node.setSize?.([width, height]);
+  }
+  node.setDirtyCanvas?.(true, true);
+  // Nodes 2.0 下外壳高度由内容决定：外形变了让外壳跟着重排一次。
+  fitNodeToPanelHeight(node, state.root, (state.vueFit ??= {}));
+}
+
+function applyLook(state, look) {
+  const { node } = state;
+  const before = seedLook(node);
+  const after = setSeedLook(node, look);
+  if (before === after) {
+    paint(state);
+    return;
+  }
+  syncLookLayout(state, { resize: true });
+  notifyQgChange();
+}
+
 app.registerExtension({
   name: "QG.Seed",
   beforeRegisterNodeDef(nodeType, nodeData) {
@@ -477,6 +685,11 @@ app.registerExtension({
     hideInputsInDef(nodeData, ["seed"]);
 
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
+      // 新节点沿用上一次在「种子设置」里挑的外观；加载既有工作流时，紧接着
+      // 的 onConfigure 会用存档里的 properties 覆盖回来。
+      if (loadSettings(SEED_LOOK_SCOPE, LOOK_STORAGE_SCHEMA).look === SEED_LOOK_COMPACT) {
+        setSeedLook(this, SEED_LOOK_COMPACT);
+      }
       const state = createPanel(this);
       const seed = seedWidget(this);
       // 新节点默认「随机值」：第一枚种子当场抽掉，否则首次排队会跑 0 号
@@ -489,13 +702,20 @@ app.registerExtension({
     });
 
     chainCallback(nodeType.prototype, "onConfigure", function (config) {
-      // 先同步取模式：queueMicrotask 里 config 可能已被后续恢复流程改过。
+      // 先同步取模式与外观：queueMicrotask 里 config 可能已被后续恢复流程改过。
+      // 新节点在 onNodeCreated 里可能先套了「上次挑的外观」，这里按存档纠正
+      // （存档没写 qg_seed_look 就是完整）。
       const savedMode = savedModeOf(config);
+      const savedLook =
+        config?.properties?.[SEED_LOOK_PROPERTY] === SEED_LOOK_COMPACT
+          ? SEED_LOOK_COMPACT
+          : SEED_LOOK_FULL;
       queueMicrotask(() => {
+        setSeedLook(this, savedLook);
         const state = createPanel(this);
         if (!state) return;
         migrateLegacy(this, savedMode);
-        paint(state);
+        syncLookLayout(state, { resize: true });
       });
     });
 
@@ -505,6 +725,9 @@ app.registerExtension({
     });
 
     chainCallback(nodeType.prototype, "onExecuted", function (message) {
+      // 别的标签排队的那次运行落过来时不接（prompt_scope 会留着、等那个
+      // 标签回到前面再交还）。
+      if (isForeignRun()) return;
       const state = createPanel(this);
       const seed = seedFromExecuted(message);
       if (!state || seed === null) return;
@@ -515,6 +738,11 @@ app.registerExtension({
 
     chainCallback(nodeType.prototype, "onRemoved", function () {
       closeMenu();
+      if (settingsNode === this) {
+        closeSettingsMenu();
+        settingsNode = null;
+      }
+      this.__qgSeedPanel?.resizeObserver?.disconnect?.();
       unwatchVueShell(this);
       this.__qgSeedPanel = null;
     });

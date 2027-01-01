@@ -124,6 +124,24 @@ LEGACY = {
             "keep-alpha": "保留透明（PNG / WEBP）",
         },
     },
+    "QG_ExportImageList": {
+        "subsampling": {
+            "4:4:4": "4:4:4（最高画质）",
+            "4:2:2": "4:2:2（均衡）",
+            "4:2:0": "4:2:0（最省体积）",
+        },
+        "alpha_mode": {
+            "on-white": "合成白底",
+            "on-black": "合成黑底",
+            "keep-alpha": "保留透明（PNG / WEBP）",
+        },
+        "naming": {
+            "keep": "保持原名",
+            "prefix": "前缀+原名",
+            "suffix": "原名+后缀",
+            "number": "编号命名",
+        },
+    },
     "QG_ImageGrid": {
         "background": {
             "black": "黑色",
@@ -683,6 +701,18 @@ LEGACY = {
     "QG_KandinskyMaskedDual": {
         "precision": {"auto": "自动", "bfloat16": "BF16", "float16": "FP16"},
         "scale_factor": {"1": "1 倍", "2": "2 倍", "4": "4 倍", "8": "8 倍", "16": "16 倍"},
+        "kernels": {"auto": "自动", "triton": "Triton 融合", "exact": "精确对照"},
+    },
+    # 整图不分块超分：新节点没有老中文值，登记只为中文界面显示；decode_mode 是本节点自己的三档。
+    "QG_KandinskyWholeUpscale": {
+        "precision": {"auto": "自动", "bfloat16": "BF16", "float16": "FP16"},
+        "scale_factor": {"1": "1 倍", "2": "2 倍", "4": "4 倍", "8": "8 倍", "16": "16 倍"},
+        "decode_mode": {"fast": "快速", "bf16": "BF16 解码", "stock": "标准对照"},
+        "color_align": {
+            "off": "关闭",
+            "mean-std": "均值标准差",
+            "lab": "Lab 低频",
+        },
         "kernels": {"auto": "自动", "triton": "Triton 融合", "exact": "精确对照"},
     },
     "QG_ForLoopStart": {

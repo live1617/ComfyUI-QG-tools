@@ -10,9 +10,9 @@
 // 保存 / 加载、撤销、widget-to-input 连线、API 提交都照常工作，
 // 也绕开了 ComfyUI 0.50.0 后端把 MultiCombo 的 list 值误判为连线的问题。
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612291715";
-import { hideWidget, hideInputsInDef } from "../shared/widget_visibility.mjs?v=202612291715";
-import { zhPair } from "../shared/index.mjs?v=202612291715";
+import { sizeFor } from "../shared/node_width.mjs?v=202701011340";
+import { hideWidget, hideInputsInDef } from "../shared/widget_visibility.mjs?v=202701011340";
+import { zhPair } from "../shared/index.mjs?v=202701011340";
 
 const CARD_WIDGET = "qg_tools_retouch_card";
 const CSS_ID = "qg-tools-retouch-card-css";
@@ -368,10 +368,16 @@ function mountPromptCard(node) {
       chip.classList.toggle("ignored", ignored);
       chip.classList.toggle("on", !ignored && selected.has(name));
       chip.setAttribute("aria-disabled", ignored ? "true" : "false");
-      chip.title = ignored ? `「${sceneLabel(scene)}」场景自动忽略该项，避免指令矛盾` : (selected.has(name) ? "点击取消保留" : "点击加入保留");
+      chip.title = ignored
+        ? zhPair("This scene ignores this item, so it is skipped", `「${sceneLabel(scene)}」场景自动忽略该项，避免指令矛盾`)
+        : selected.has(name)
+          ? zhPair("Click to stop keeping it", "点击取消保留")
+          : zhPair("Click to keep it", "点击加入保留");
     }
     const custom = [...selected].filter((item) => !KEEP_OPTIONS.includes(item));
-    customNote.textContent = custom.length ? `另有自定义保留项：${custom.join("、")}` : "";
+    customNote.textContent = custom.length
+      ? zhPair(`Other items you kept: ${custom.join(", ")}`, `另有自定义保留项：${custom.join("、")}`)
+      : "";
 
     for (const [name, line] of rowRefs) line.classList.toggle("linked", widgetLinked(node, name));
   }

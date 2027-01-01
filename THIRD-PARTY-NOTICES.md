@@ -8,7 +8,7 @@
 
 - 本插件：ComfyUI-QG-tools · GPL-3.0-or-later · https://github.com/live1617/ComfyUI-QG-tools
 - 依据：`ORIGINS.json`（更新于 2026-12-28）
-- 规模：119 个节点 = **0 个搬运** + **119 个原创**
+- 规模：124 个节点 = **0 个搬运** + **124 个原创**
 
 ## 口径
 
@@ -160,10 +160,12 @@
 | `QG_TiledRedraw` | 切块重绘 | ComfyUI-TiledUpscale「TiledUpscale」 | MIT | 参考思路，代码自行实现 |
 | `QG_ConditionalResize` | 条件缩放（只缩不放） | ComfyUI-QG-Retouch v0.2.6「QG_ConditionalResize」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
 | `QG_RetouchPrompt` | 修图指令构造器 | ComfyUI-QG-Retouch v0.2.6「QG_RetouchPrompt」 | GPL-3.0-or-later | 作者自有插件，合并进来 |
+| `QG_FrequencyDetailRestore` | 高/低频细节恢复 | ComfyUI_LayerStyle「LayerUtility: HLFrequencyDetailRestore」 | MIT | 参考思路，代码自行实现 |
+| `QG_FolderQueueNext` | 逐张队列 | ComfyUI-FolderQueue「FolderQueueNext」 | MIT | 参考思路，代码自行实现 |
 
 ## 完全原创（无上游参考）
 
-23 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`、`QG_TileSeamMetrics`、`QG_Text`。
+26 个节点从零实现，没有对应的上游项目：`QG_ColorMatch`、`QG_ColorMatchPro`、`QG_BoolToggle`、`QG_Number`、`QG_Slider`、`QG_Math`、`QG_Exists`、`QG_ExportImage`、`QG_StepPreview`、`QG_BoolToInt`、`QG_ImageToMask`、`QG_MaskInvert`、`QG_LatentScale`、`QG_LatentCrop`、`QG_TextCondition`、`QG_KandinskyUpscale`、`QG_KandinskyMaskedDual`、`QG_BackgroundRemove`、`QG_IdeogramMagicPrompt`、`QG_ColorMatchExact`、`QG_ResizeImageMask`、`QG_TileSeamMetrics`、`QG_Text`、`QG_KandinskyWholeUpscale`、`QG_LoadImageList`、`QG_ExportImageList`。
 
 另有 26 个节点合并自作者自己的插件（`QG_RemoveBGByMask`、`QG_MaskBlend`、`QG_MaskAnalysis`、`QG_MaskDetect`、`QG_RunTimer`、`QG_AddWatermark`、`QG_EmptyLatentResolution`、`QG_ImageScale`、`QG_RatioResolution`、`QG_MDReader`、`QG_TripleLoader`、`QG_PromptLine`、`QG_ImageNormalize`、`QG_Note`、`QG_ColorPicker`、`QG_DualColorPicker`、`QG_ColorConvert`、`QG_CustomColor`、`QG_DominantColor`、`QG_ImageBatchBuilder`、`QG_ImageComposite`、`QG_MaskOrderFilter`、`QG_ImageMaskPreview`、`QG_LayoutBox`、`QG_ConditionalResize`、`QG_RetouchPrompt`），版权同属作者。
 

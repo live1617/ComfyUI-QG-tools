@@ -9,7 +9,7 @@
 // 只产出数据结构 —— 调用方据此生成 DOM 节点，用户的字符串永远不会进 innerHTML。
 
 export const NOTE_VERSION = 1;
-export const LAYOUTS = ["card", "banner"];
+export const LAYOUTS = ["card", "banner", "tile"];
 // 模型行允许指向的唯一非模型目录：示例输入通常随工作流一起发，放在 input 下。
 export const INPUT_FOLDER = "input";
 // 编辑器目录下拉框里排在前面的常见目录，其余由 /models 接口补上。
@@ -19,7 +19,6 @@ export const COMMON_FOLDERS = [
   "vae",
   "loras",
   "checkpoints",
-  "clip",
   "clip_vision",
   "controlnet",
   "upscale_models",
@@ -28,9 +27,22 @@ export const COMMON_FOLDERS = [
 ];
 
 export const ROW_CAP = 60;
-const BODY_CAP = 20000;
+// 正文上限：20 万字（约 140 页手册）。编辑器保存前用 noteOverflow() 拦截，
+// 说明超了多少字符并保留用户的文本，绝不静默截断。
+export const BODY_CAP = 200000;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const HTTP_URL = /^https?:\/\/\S+$/i;
+
+// ComfyUI 的旧目录名：早期版本把文本编码器放 clip、扩散模型放 unet，现在统一
+// 叫 text_encoders / diffusion_models，/models 只列新名字。老卡片和老工作流里
+// 写的旧名照样按新目录去查（检查文件、拼路径都用它）。
+export const FOLDER_ALIASES = { clip: "text_encoders", unet: "diffusion_models" };
+
+// 目录名归一：旧名换成 ComfyUI 现在用的名字，其余原样返回。
+export function resolvedFolder(dir) {
+  const name = asText(dir, 120).trim();
+  return FOLDER_ALIASES[name.toLowerCase()] ?? name;
+}
 
 // 把任意输入收成限定长度的文本。null / undefined 归零，其余一律 String()。
 function asText(value, cap = 400) {
@@ -71,7 +83,7 @@ export function subfolderOf(path) {
 export function folderPath(dir) {
   if (!dir) return "ComfyUI/models";
   if (dir === INPUT_FOLDER) return "ComfyUI/input";
-  return `ComfyUI/models/${dir}`;
+  return `ComfyUI/models/${resolvedFolder(dir)}`;
 }
 
 export function emptyNote() {
@@ -183,11 +195,18 @@ export function normalizeNote(raw) {
   return note;
 }
 
-// 原始 JSON 里某个清单超过 ROW_CAP 时返回 true。normalizeNote() 会静默截断
-// 到 ROW_CAP，编辑器先用这个拦下，免得保存时悄悄丢掉后面的行。
-export function noteOverCap(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  return ["models", "packs", "links"].some((key) => Array.isArray(raw[key]) && raw[key].length > ROW_CAP);
+// 原始 JSON 超过上限的明细。normalizeNote() 会把正文截到 BODY_CAP、清单截到
+// ROW_CAP 当作安全底线；编辑器保存前先用这个拦下并如实说明，绝不静默裁剪。
+// 返回 { body: 正文超出 BODY_CAP 的字符数（0=没超）, rows: 超行的清单名数组 }。
+export function noteOverflow(raw) {
+  const result = { body: 0, rows: [] };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
+  const body = raw.body === undefined || raw.body === null ? "" : String(raw.body);
+  if (body.length > BODY_CAP) result.body = body.length - BODY_CAP;
+  for (const key of ["models", "packs", "links"]) {
+    if (Array.isArray(raw[key]) && raw[key].length > ROW_CAP) result.rows.push(key);
+  }
+  return result;
 }
 
 export function serializeNote(note) {
@@ -200,6 +219,21 @@ export function noteIsEmpty(note) {
     note.title || note.subtitle || note.author || note.body.trim()
     || note.models.length || note.packs.length || note.links.length
   );
+}
+
+// 信息磁贴（layout: "tile"）上画哪个图标：标题写着下载/模型，或整张卡只有
+// 模型清单时用下载箭头，其余（指南）用书本。只看数据，方便离线断言。
+const DOWNLOAD_TITLE = /^(?:download models?|model downloads?|downloads?|models?|下载模型|模型下载|模型)$/i;
+export function tileIconKind(note) {
+  if (!note || typeof note !== "object") return "guide";
+  const title = asText(note.title, 200).trim();
+  const models = Array.isArray(note.models) ? note.models : [];
+  if (DOWNLOAD_TITLE.test(title)) return "downloads";
+  const onlyModels = models.length > 0
+    && !asText(note.body, BODY_CAP).trim()
+    && !(Array.isArray(note.packs) && note.packs.length)
+    && !(Array.isArray(note.links) && note.links.length);
+  return onlyModels ? "downloads" : "guide";
 }
 
 // 编辑器表格的一行：按列顺序取值，缺的补空串。
@@ -254,6 +288,36 @@ export function packsFromGraph(nodeTypes, moduleOf) {
     packs.push({ name, url: "", node: type });
   }
   return packs;
+}
+
+// 当前这次运行里已经加载的自定义节点包目录名（小写）。modules 是每个已注册
+// 节点类型的 python_module 串。用来判断一张卡片上缺失的包到底是"没装"还是
+// "装了但版本旧"——后者该引导去 ComfyUI-Manager 更新，而不是再克隆一份。
+export function loadedPackFolders(modules) {
+  const seen = new Set();
+  for (const module of Array.isArray(modules) ? modules : []) {
+    const match = /^custom_nodes\.([^.]+)/.exec(asText(module, 300));
+    if (match && match[1]) seen.add(match[1].toLowerCase());
+  }
+  return [...seen];
+}
+
+// 节点包行对应的已加载目录：包名或仓库网址最后一段命中已加载目录就返回它，
+// 否则返回空串（说明本机确实没装这个包）。
+export function packFolderOf(row, modules) {
+  const folders = loadedPackFolders(modules);
+  if (!folders.length || !row || typeof row !== "object") return "";
+  const names = [asText(row.name, 400).trim().toLowerCase()];
+  const url = safeUrl(row.url);
+  if (url) {
+    try {
+      const tail = new URL(url).pathname.replace(/\/+$/, "").split("/").pop();
+      if (tail) names.push(tail.toLowerCase());
+    } catch {
+      // 坏网址解析不了：只按包名匹配。
+    }
+  }
+  return folders.find((folder) => names.includes(folder)) ?? "";
 }
 
 // 从当前工作流里抓模型时用的权重文件后缀。图片/音频/文本控件不算模型。
@@ -330,13 +394,23 @@ export function noteFit({ natural, nodeHeight, chrome }) {
 }
 
 // ---------------------------------------------------------------------------
-// 轻量 Markdown：标题、段落、无序/有序列表、分隔线、代码块，以及行内的
-// 加粗 / 斜体 / 行内代码 / 链接。产物是数据结构，渲染方据此建 DOM 节点。
+// 轻量 Markdown：标题、段落、无序/有序列表、分隔线、代码块、管道表格，以及
+// 行内的加粗 / 斜体 / 行内代码 / 链接 / 彩色标签。产物是数据结构，渲染方据此
+// 建 DOM 节点。
 // ---------------------------------------------------------------------------
 
-// 加粗、行内代码、链接、斜体四类行内标记。斜体两侧要求非单词非星号，
-// 免得把 foo_bar_baz 里的下划线段误判（这里用星号，同理）。
-const INLINE = /(\*\*[^*\n]+?\*\*|`[^`\n]+?`|\[[^\]\n]+?\]\([^)\s]+?\)|(?<![\w*])\*[^*\n]+?\*(?![\w*]))/;
+// 加粗、行内代码、链接、斜体、彩色标签五类行内标记。斜体两侧要求非单词非
+// 星号，免得把 foo_bar_baz 里的下划线段误判（这里用星号，同理）。
+// 彩色标签是本插件对 Markdown 的小扩展：[teal]…[/teal]、[green]…[/green]、
+// [amber]…[/amber]、[glow]…[/glow]，只收纯文字（不解析内部标记），未配对或
+// 首尾标签名不一致时原样当文本显示。
+const TONE_NAMES = "teal|green|amber|glow";
+const INLINE = new RegExp(
+  "(\\*\\*[^*\\n]+?\\*\\*|`[^`\\n]+?`|\\[[^\\]\\n]+?\\]\\([^)\\s]+?\\)"
+  + "|(?<![\\w*])\\*[^*\\n]+?\\*(?![\\w*])"
+  + "|\\[(?:" + TONE_NAMES + ")\\][^\\n]+?\\[\\/(?:" + TONE_NAMES + ")\\])",
+);
+const TONE_TAG = new RegExp(`^\\[(${TONE_NAMES})\\]([\\s\\S]*)\\[\\/(${TONE_NAMES})\\]$`);
 
 export function parseInline(text) {
   const spans = [];
@@ -353,17 +427,70 @@ export function parseInline(text) {
       spans.push({ type: "strong", text: token.slice(2, -2) });
     } else if (token.startsWith("`")) {
       spans.push({ type: "code", text: token.slice(1, -1) });
-    } else if (token.startsWith("[")) {
+    } else if (token.startsWith("[") && token.indexOf("](") > 0) {
       const split = token.indexOf("](");
       const label = token.slice(1, split);
       const url = safeUrl(token.slice(split + 2, -1));
       spans.push(url ? { type: "link", text: label, url } : { type: "text", text: label });
+    } else if (token.startsWith("[")) {
+      const tag = TONE_TAG.exec(token);
+      // 首尾标签必须同名：[teal]x[/green] 这种当普通文本，不能悄悄染上颜色。
+      spans.push(tag && tag[1] === tag[3]
+        ? { type: "tag", tone: tag[1], text: tag[2] }
+        : { type: "text", text: token });
     } else {
       spans.push({ type: "em", text: token.slice(1, -1) });
     }
     rest = rest.slice(match.index + token.length);
   }
   return spans;
+}
+
+// 一个管道表格行切成单元格。必须以 | 开头，结尾的 | 可省；\| 表示字面竖线。
+// 返回 null 表示这一行不是表格行。
+function splitTableRow(line) {
+  const text = asText(line, BODY_CAP).trim();
+  if (!text.startsWith("|")) return null;
+  let end = text.length;
+  if (text.endsWith("|")) {
+    // 行尾的 | 前面有奇数个反斜杠时它是转义出来的字面竖线，不是结束符。
+    let slashes = 0;
+    for (let i = text.length - 2; i >= 0 && text[i] === "\\"; i -= 1) slashes += 1;
+    if (slashes % 2 === 0) end -= 1;
+  }
+  const inner = text.slice(1, end);
+  const cells = [];
+  let cell = "";
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === "\\" && inner[i + 1] === "|") {
+      cell += "|";
+      i += 1;
+      continue;
+    }
+    if (ch === "|") {
+      cells.push(cell.trim());
+      cell = "";
+      continue;
+    }
+    cell += ch;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+// 分隔行（| --- | :---: | ---: |）的对齐方式；不是分隔行就返回 null。
+function tableAlignments(cells) {
+  if (!Array.isArray(cells) || !cells.length) return null;
+  const align = [];
+  for (const cell of cells) {
+    if (!/^:?-{2,}:?$/.test(cell)) return null;
+    if (cell.startsWith(":") && cell.endsWith(":")) align.push("center");
+    else if (cell.startsWith(":")) align.push("left");
+    else if (cell.endsWith(":")) align.push("right");
+    else align.push("");
+  }
+  return align;
 }
 
 export function parseMarkdown(text) {
@@ -388,7 +515,8 @@ export function parseMarkdown(text) {
     list = null;
   };
 
-  for (const raw of lines) {
+  for (let at = 0; at < lines.length; at += 1) {
+    const raw = lines[at];
     const line = raw.trimEnd();
     if (code) {
       if (/^```/.test(line)) {
@@ -409,6 +537,34 @@ export function parseMarkdown(text) {
       endParagraph();
       endList();
       continue;
+    }
+    // 管道表格：表头行 | a | b |，紧接着一行分隔行 | --- | --- |。
+    // 表头与分隔行的列数必须一致，数据行以 | 开头即继续，直到遇到别的行。
+    if (line.trimStart().startsWith("|")) {
+      const head = splitTableRow(line);
+      const divider = splitTableRow(lines[at + 1] ?? "");
+      const align = divider && divider.length === head.length ? tableAlignments(divider) : null;
+      if (align) {
+        endParagraph();
+        endList();
+        const rows = [];
+        let next = at + 2;
+        while (next < lines.length) {
+          const cells = splitTableRow(lines[next]);
+          if (!cells) break;
+          // 列数不齐的行补齐或截断到表头列数，保证表格始终是矩形。
+          rows.push(align.map((_, column) => parseInline(cells[column] ?? "")));
+          next += 1;
+        }
+        blocks.push({
+          type: "table",
+          align,
+          head: head.map((cell) => parseInline(cell)),
+          rows,
+        });
+        at = next - 1;
+        continue;
+      }
     }
     const heading = /^(#{1,3})\s+(.*)$/.exec(line);
     if (heading) {

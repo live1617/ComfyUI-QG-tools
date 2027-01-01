@@ -9,16 +9,17 @@
 // innerHTML —— 每个字符串都变成文本节点；链接只放行 http(s)，解析层已经滤过。
 
 import { api } from "/scripts/api.js";
-import { zh, zhPair } from "../shared/zh.mjs?v=202612291715";
+import { zh, zhPair } from "../shared/zh.mjs?v=202701011340";
 import { app } from "/scripts/app.js";
-import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202612291715";
-import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange } from "../shared/index.mjs?v=202612291715";
-import { collectGraphNodes } from "../shared/appearance.mjs?v=202612291715";
-import { copyToClipboard } from "../shared/clipboard.mjs?v=202612291715";
-import { confirmDiscard } from "../shared/discard_prompt.mjs?v=202612291715";
-import { WIDGET_FRAME, fillNodeHeight, holdNodeMinHeight } from "../shared/panel_layout.mjs?v=202612291715";
-import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202612291715";
+import { heightFor, sizeFor } from "../shared/node_width.mjs?v=202701011340";
+import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyQgChange, showToast } from "../shared/index.mjs?v=202701011340";
+import { collectGraphNodes } from "../shared/appearance.mjs?v=202701011340";
+import { copyToClipboard } from "../shared/clipboard.mjs?v=202701011340";
+import { confirmDiscard } from "../shared/discard_prompt.mjs?v=202701011340";
+import { WIDGET_FRAME, fillNodeHeight, holdNodeMinHeight } from "../shared/panel_layout.mjs?v=202701011340";
+import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs?v=202701011340";
 import {
+  BODY_CAP,
   COMMON_FOLDERS,
   INPUT_FOLDER,
   LAYOUTS,
@@ -34,25 +35,50 @@ import {
   modelsFromGraph,
   noteFit,
   noteIsEmpty,
-  noteOverCap,
+  noteOverflow,
   normalizeNote,
+  packFolderOf,
   packsFromGraph,
   parseMarkdown,
+  resolvedFolder,
   rowFromCells,
   serializeNote,
   subfolderOf,
-} from "../shared/workflow_note.mjs?v=202612291715";
-import { comboValues, commitWidgetValue } from "../shared/widget_card_math.mjs?v=202612291715";
-import { parseRows, serializeRows } from "../shared/lora_stack.mjs?v=202612291715";
+  tileIconKind,
+} from "../shared/workflow_note.mjs?v=202701011340";
+import { comboValues, commitWidgetValue } from "../shared/widget_card_math.mjs?v=202701011340";
+import { parseRows, serializeRows } from "../shared/lora_stack.mjs?v=202701011340";
 
 const NODE_CLASS = "QG_WorkflowNote";
 const STYLE_ID = "qgtools-workflow-note-css";
 const PANEL_WIDGET = "qg_workflow_note_panel";
+// 唯一副本自动指向开关：模型在子文件夹里只找得到一份、加载器还写着裸文件名时，
+// 直接把这些加载器指过去，不用点「使用它」。可在设置里关掉。
+const SETTING_AUTO_POINT = "QG.WorkflowNote.AutoPoint";
 const PANEL_MIN_WIDTH = sizeFor("QG_WorkflowNote").minW;
 const CARD_MIN_HEIGHT = 160;
 const BANNER_MIN_HEIGHT = 64;
+// 信息磁贴（layout: "tile"）：画布上只放一个按钮，点开阅读整张卡片。
+const TILE_MIN_HEIGHT = 44;
 const DEFAULT_SIZE = [sizeFor("QG_WorkflowNote").w, heightFor("QG_WorkflowNote") ?? 620];
 const FOLDER_TTL = 30000;
+// 缺包引导：本插件自己的包行（名字或仓库命中）永远算「已装但缺节点 → 更新」；
+// 其他包看这次运行里有没有加载对应目录（custom_nodes.<目录>）。
+const OWN_PACK_NAME = "comfyui-qg-tools";
+const OWN_PACK_URL = /github\.com\/live1617\/ComfyUI-QG-tools/i;
+// ComfyUI-Manager 的命令入口：新版有单独的更新列表，老版只有菜单 / 节点管理器。
+const MANAGER_COMMANDS = {
+  update: [
+    "Comfy.Manager.ShowUpdateAvailablePacks",
+    "Comfy.Manager.Menu.ToggleVisibility",
+    "Comfy.Manager.CustomNodesManager.ToggleVisibility",
+  ],
+  install: [
+    "Comfy.Manager.CustomNodesManager.ShowCustomNodesMenu",
+    "Comfy.Manager.CustomNodesManager.ToggleVisibility",
+    "Comfy.Manager.Menu.ToggleVisibility",
+  ],
+};
 // /models 会把扩展注册的非模型目录也列出来（配置、代码、输出、字体、LUT、
 // 提示词/数据集等）；它们不是模型目录，不进目录下拉框，也不参与抓模型时的
 // 本机清单反查（免得同名文件被误配到那里）。注意 input 不在此列：工作流
@@ -157,6 +183,130 @@ function pythonModuleOf(type) {
   return globalThis.LiteGraph?.registered_node_types?.[type]?.nodeData?.python_module;
 }
 
+// 这次运行里已注册的所有节点模块名（去重），给「包是否已加载」的判断用。
+function registeredModules() {
+  const types = globalThis.LiteGraph?.registered_node_types ?? {};
+  const out = [];
+  for (const info of Object.values(types)) {
+    const module = info?.nodeData?.python_module;
+    if (typeof module === "string" && module) out.push(module);
+  }
+  return out;
+}
+
+function packIsOwn(row) {
+  return String(row?.name ?? "").trim().toLowerCase() === OWN_PACK_NAME
+    || OWN_PACK_URL.test(String(row?.url ?? ""));
+}
+
+// ComfyUI-Manager 的命令入口。新版前端把命令放在 app.extensionManager.command；
+// 它的命令表在不同版本里结构不同（数组 / Map / {value}），这里都兼容着读。
+function managerCommandIds() {
+  try {
+    const command = app.extensionManager?.command;
+    if (!command || typeof command !== "object") return new Set();
+    const raw = command.commands ?? command.allCommands ?? [];
+    const list = Array.isArray(raw)
+      ? raw
+      : Array.isArray(raw?.value)
+        ? raw.value
+        : typeof raw === "object" && raw
+          ? Object.values(raw)
+          : [];
+    return new Set(
+      list
+        .map((entry) => (typeof entry === "string" ? entry : entry?.id))
+        .filter((id) => typeof id === "string" && id),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function managerAvailable() {
+  const ids = managerCommandIds();
+  if (!ids.size) {
+    // 旧版前端没有命令表可查：只要有 execute 就当能试一次。
+    try {
+      return typeof app.extensionManager?.command?.execute === "function";
+    } catch {
+      return false;
+    }
+  }
+  return Object.values(MANAGER_COMMANDS).some((list) => list.some((id) => ids.has(id)));
+}
+
+// 打开 ComfyUI-Manager：先试更新列表（新版才有），再试菜单 / 节点管理器。
+// 返回是否真的打开了一个入口。
+async function openManager(kind) {
+  let command = null;
+  try {
+    command = app.extensionManager?.command;
+  } catch {
+    return false;
+  }
+  if (typeof command?.execute !== "function") return false;
+  const ids = managerCommandIds();
+  for (const id of MANAGER_COMMANDS[kind] ?? MANAGER_COMMANDS.install) {
+    if (ids.size && !ids.has(id)) continue;
+    try {
+      await command.execute(id);
+      return true;
+    } catch {
+      // 换下一个入口
+    }
+  }
+  return false;
+}
+
+function notifyInfo(summary, detail) {
+  // 走共享的 showToast：新前端用 toast.info，旧前端才回退 toast.add。
+  showToast({ summary, detail, life: 12000 });
+}
+
+// 设置还没注册（或没有设置接口）时按默认开处理。
+function autoPointEnabled() {
+  try {
+    const value = app.ui?.settings?.getSettingValue?.(SETTING_AUTO_POINT);
+    return value === undefined || value === null ? true : Boolean(value);
+  } catch {
+    return true;
+  }
+}
+
+// 模型目录在默认 models 树之外的搜索路径（extra_model_paths.yaml、Stability
+// Matrix 等启动器的共享目录）。后端读 folder_paths，只用来在目录标题下注明
+// 「另读自 …」。读不到时留空，卡片照常工作。
+let sharedFolderPromise = null;
+let sharedFolders = {}; // 目录名（小写）-> 额外路径数组
+function loadSharedFolders() {
+  if (sharedFolderPromise) return sharedFolderPromise;
+  sharedFolderPromise = withTimeout(
+    api.fetchApi("/qg-tools/workflow_note/folders"),
+    FOLDER_TIMEOUT,
+  )
+    .then((response) => (response.ok ? response.json() : null))
+    .then((data) => {
+      const folders = data?.ok ? data.folders : null;
+      if (folders && typeof folders === "object" && !Array.isArray(folders)) {
+        const clean = {};
+        for (const [name, list] of Object.entries(folders)) {
+          if (!Array.isArray(list)) continue;
+          const paths = list.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim());
+          if (paths.length) clean[name.toLowerCase()] = paths;
+        }
+        sharedFolders = clean;
+      }
+      return sharedFolders;
+    })
+    .catch(() => {
+      // 这次没查成（旧版没有这个接口 / 服务刚起）不缓存，下次重试。
+      sharedFolderPromise = null;
+      return sharedFolders;
+    });
+  return sharedFolderPromise;
+}
+
 // ---------------------------------------------------------------------------
 // 节点包仓库地址：整页只查一次
 // ---------------------------------------------------------------------------
@@ -237,14 +387,29 @@ function ensureCss() {
 .qgtools-note-body h2{font-size:14px;}
 .qgtools-note-body h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:#a9c4c2;}
 .qgtools-note-body ul,.qgtools-note-body ol{margin:0 0 7px;padding-left:20px;}
+/* ComfyUI 的全局样式重置（Tailwind preflight）会把 list-style 清成 none，
+   不显式写回来卡片里的有序/无序列表就看不到序号和圆点。 */
+.qgtools-note-body ul{list-style:disc;}
+.qgtools-note-body ol{list-style:decimal;}
 .qgtools-note-body li{margin:2px 0;overflow-wrap:anywhere;}
 .qgtools-note-body hr{margin:8px 0;border:0;border-top:1px solid rgba(255,255,255,.08);}
 .qgtools-note-body code{padding:1px 4px;border-radius:3px;background:rgba(255,255,255,.08);font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#e6f4f3;}
 .qgtools-note-body pre{margin:0 0 7px;padding:7px 9px;overflow-x:auto;border-radius:5px;background:rgba(0,0,0,.35);font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#e6f4f3;white-space:pre;}
 .qgtools-note-body a,.qgtools-note-link{color:var(--accent);text-decoration:none;pointer-events:auto;}
 .qgtools-note-body a:hover,.qgtools-note-link:hover{text-decoration:underline;}
+/* 彩色标签（[teal]…[/teal] 等）与管道表格：说明卡对 Markdown 的小扩展。 */
+.qgtools-note-tag{padding:1px 5px;border-radius:3px;font-weight:600;}
+.qgtools-note-tag.teal{color:#8ff0e8;background:rgba(0,180,170,.2);}
+.qgtools-note-tag.green{color:#8fe6a6;background:rgba(80,200,120,.2);}
+.qgtools-note-tag.amber{color:#ffd79a;background:rgba(255,196,107,.2);}
+.qgtools-note-tag.glow{color:#f2f8f8;background:rgba(255,255,255,.1);text-shadow:0 0 6px rgba(255,255,255,.5);}
+.qgtools-note-body table{margin:0 0 7px;width:100%;border-collapse:collapse;font-size:11.5px;}
+.qgtools-note-body th,.qgtools-note-body td{padding:4px 7px;border:1px solid rgba(255,255,255,.1);vertical-align:top;text-align:left;overflow-wrap:anywhere;}
+.qgtools-note-body th{background:rgba(255,255,255,.05);color:#eaf4f3;font-weight:600;}
 .qgtools-note-folder{margin:8px 0 4px;color:#a9c4c2;font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
 .qgtools-note-folder:first-child{margin-top:0;}
+/* 目录额外搜索路径（extra_model_paths / 共享目录）那一行小字。 */
+.qgtools-note-also{margin:-2px 0 4px;color:#78908e;font:10px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;}
 .qgtools-note-row{display:flex;align-items:center;gap:8px;min-height:30px;padding:3px 0;}
 .qgtools-note-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#4b5a5a;}
 .qgtools-note-dot.checking{background:#4b5a5a;animation:qgtools-note-pulse 1s ease-in-out infinite;}
@@ -269,6 +434,29 @@ function ensureCss() {
 .qgtools-note-chips{display:flex;flex-wrap:wrap;gap:6px;}
 .qgtools-note-chip{display:inline-flex;align-items:center;height:24px;padding:0 10px;border:1px solid #3a4047;border-radius:12px;background:#23272c;color:#d7dde2;font-size:11px;text-decoration:none;white-space:nowrap;pointer-events:auto;}
 .qgtools-note-chip:hover{border-color:var(--accent);color:#fff;}
+/* 信息磁贴（layout: "tile"）：画布上一个按钮，点开阅读整张卡片。 */
+.qgtools-note-tile{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;padding:6px 34px 6px 10px;border:0;background:transparent;color:#d7e6e5;font:600 12.5px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:left;cursor:pointer;pointer-events:auto;}
+.qgtools-note-tile:hover{background:rgba(255,255,255,.04);color:#fff;}
+.qgtools-note-tile:focus-visible{outline:1px solid var(--accent);outline-offset:-1px;}
+.qgtools-note-tile svg{flex:none;width:18px;height:18px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+.qgtools-note-tile span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.qgtools-note.is-tile .qgtools-note-card{background:#0d1415;border-color:#344446;border-left:3px solid var(--accent);}
+.qgtools-note.is-tile .qgtools-note-scroll{display:flex;align-items:stretch;padding:0;overflow:hidden;}
+.qgtools-note.is-tile .qgtools-note-head{display:flex;flex:1 1 auto;min-width:0;align-items:center;margin:0;padding:0;border:0;}
+.qgtools-note.is-tile .qgtools-note-edit{top:50%;right:6px;transform:translateY(-50%);opacity:.7;}
+.qgtools-note.is-tile .qgtools-note-edit:hover{opacity:1;}
+/* 右下角可见的缩放抓手（磁贴没有边框拖角；键盘方向键也能调，Shift 步长更小）。 */
+.qgtools-note-resize{position:absolute;right:1px;bottom:1px;z-index:4;width:18px;height:18px;padding:0;border:0;border-radius:3px;background:transparent;color:#8fa9a7;opacity:.65;cursor:nwse-resize;touch-action:none;pointer-events:auto;}
+.qgtools-note-resize::after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;background:repeating-linear-gradient(135deg,transparent 0 2px,currentColor 2px 3px,transparent 3px 5px);clip-path:polygon(100% 0,100% 100%,0 100%);}
+.qgtools-note-resize:hover,.qgtools-note-resize:focus-visible{opacity:1;background:rgba(0,180,170,.2);outline:1px solid var(--accent);outline-offset:-1px;}
+/* 点磁贴打开的阅读弹窗：复用卡片的分区样式。 */
+.qgtools-note-reader{width:min(760px,94vw);}
+.qgtools-note-reader-titles{min-width:0;color:inherit;font-weight:400;}
+.qgtools-note-reader-title{color:#f2f8f8;font-size:18px;font-weight:700;line-height:1.25;overflow-wrap:anywhere;}
+.qgtools-note-reader-sub{margin-top:4px;color:#a9c4c2;font-size:12px;}
+.qgtools-note-reader-author{margin-top:4px;color:#78908e;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;}
+.qgtools-note-reader-body{gap:2px;}
+.qgtools-note-reader-body .qgtools-note-section{padding:8px 2px 0;}
 /* 编辑对话框 */
 .qgtools-note-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);}
 .qgtools-note-dialog{display:flex;flex-direction:column;width:min(860px,94vw);max-height:92vh;border:1px solid #3a4047;border-radius:9px;background:#1c1f23;box-shadow:0 12px 40px rgba(0,0,0,.6);color:#d7dde2;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
@@ -281,6 +469,8 @@ function ensureCss() {
 .qgtools-note-field{display:flex;flex-direction:column;gap:4px;}
 .qgtools-note-field > label{color:#9ba2aa;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;}
 .qgtools-note-field .hint{color:#78908e;font-size:10.5px;}
+.qgtools-note-count{color:#78908e;font-size:10.5px;}
+.qgtools-note-count.over{color:#f0a59e;font-weight:600;}
 .qgtools-note-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 .qgtools-note-dialog input,.qgtools-note-dialog textarea,.qgtools-note-dialog select{width:100%;padding:5px 8px;border:1px solid #3a4047;border-radius:5px;background:#23272c;color:#e6f4f3;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;outline:none;}
 .qgtools-note-dialog textarea{min-height:120px;resize:vertical;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
@@ -311,6 +501,12 @@ function ensureCss() {
 .qgtools-note-seg button + button{border-left:1px solid #3a4047;}
 .qgtools-note-seg button.on{background:${BRAND};color:#08211f;font-weight:600;}
 .qgtools-note-error{color:#f0a59e;font-size:11px;}
+/* 编辑框里的实时排版预览（与卡片用同一个 Markdown 解析器）。 */
+.qgtools-note-mdpreview{margin-top:2px;border:1px solid #344043;border-radius:6px;background:#171b1f;}
+.qgtools-note-mdpreview summary{padding:6px 10px;color:#9fcec9;font-size:11px;cursor:pointer;user-select:none;}
+.qgtools-note-mdpreview[open] summary{padding-bottom:2px;}
+.qgtools-note-mdpreview-body{margin:6px 10px 10px;max-height:320px;overflow-y:auto;padding:8px 12px;border:1px solid #2c3238;border-radius:5px;background:#14181b;color:#c8dddd;font-size:12px;line-height:1.45;--accent:${BRAND};}
+.qgtools-note-mdpreview-empty{color:#78908e;font-size:11px;}
 `;
   document.head.appendChild(style);
 }
@@ -343,6 +539,7 @@ function appendSpans(parent, spans) {
     else if (span.type === "em") parent.append(elem("em", "", span.text));
     else if (span.type === "code") parent.append(elem("code", "", span.text));
     else if (span.type === "link") parent.append(safeLink(span.url, "", span.text));
+    else if (span.type === "tag") parent.append(elem("span", `qgtools-note-tag ${span.tone}`, span.text));
     else parent.append(document.createTextNode(span.text));
   }
 }
@@ -361,6 +558,33 @@ function appendMarkdown(parent, text) {
         list.append(li);
       }
       parent.append(list);
+    } else if (block.type === "table") {
+      const table = elem("table");
+      const head = elem("thead");
+      const headRow = elem("tr");
+      block.head.forEach((cell, column) => {
+        const th = elem("th");
+        appendSpans(th, cell);
+        if (block.align[column]) th.style.textAlign = block.align[column];
+        headRow.append(th);
+      });
+      head.append(headRow);
+      table.append(head);
+      if (block.rows.length) {
+        const tbody = elem("tbody");
+        for (const row of block.rows) {
+          const tr = elem("tr");
+          row.forEach((cell, column) => {
+            const td = elem("td");
+            appendSpans(td, cell);
+            if (block.align[column]) td.style.textAlign = block.align[column];
+            tr.append(td);
+          });
+          tbody.append(tr);
+        }
+        table.append(tbody);
+      }
+      parent.append(table);
     } else if (block.type === "hr") parent.append(elem("hr"));
     else if (block.type === "code") parent.append(elem("pre", "", block.text));
     else {
@@ -394,6 +618,27 @@ async function copyWithFeedback(text, element) {
 function paintDot(dot, status, title) {
   dot.className = `qgtools-note-dot ${status}`;
   dot.title = title ?? "";
+}
+
+// 把图上还写着裸文件名 / 别的拼法的加载器与 LoRA 栈行指向刚找到的那一份。
+// 「使用它」按钮和「唯一副本自动指向」共用这一段；只提交改动，不刷新界面。
+function pointLoadersAt(path, loaders, loraRows, files) {
+  for (const entry of loaders) {
+    commitWidgetValue(entry.node, entry.widget, listedSpelling(path, entry.options), app.canvas);
+    entry.node.setDirtyCanvas?.(true, true);
+  }
+  const stacks = new Map();
+  for (const entry of loraRows) stacks.set(entry.widget, [...(stacks.get(entry.widget) ?? []), entry]);
+  for (const [widget, entries] of stacks) {
+    const rows = parseRows(widget.value);
+    for (const entry of entries) {
+      if (rows[entry.index]) rows[entry.index] = { ...rows[entry.index], name: listedSpelling(path, files) };
+    }
+    commitWidgetValue(entries[0].node, widget, serializeRows(rows), app.canvas);
+    entries[0].node.setDirtyCanvas?.(true, true);
+  }
+  app.graph?.setDirtyCanvas?.(true, true);
+  notifyQgChange();
 }
 
 function buildModelRow(state, row) {
@@ -463,22 +708,7 @@ function buildModelRow(state, row) {
     use.title = zhPair(`Point ${names} at ${path}.`, `把 ${names} 指向 ${path}。`);
     use.addEventListener("pointerdown", (event) => event.stopPropagation());
     use.addEventListener("click", () => {
-      for (const entry of loaders) {
-        commitWidgetValue(entry.node, entry.widget, listedSpelling(path, entry.options), app.canvas);
-        entry.node.setDirtyCanvas?.(true, true);
-      }
-      const stacks = new Map();
-      for (const entry of loraRows) stacks.set(entry.widget, [...(stacks.get(entry.widget) ?? []), entry]);
-      for (const [widget, entries] of stacks) {
-        const rows = parseRows(widget.value);
-        for (const entry of entries) {
-          if (rows[entry.index]) rows[entry.index] = { ...rows[entry.index], name: listedSpelling(path, files) };
-        }
-        commitWidgetValue(entries[0].node, widget, serializeRows(rows), app.canvas);
-        entries[0].node.setDirtyCanvas?.(true, true);
-      }
-      app.graph?.setDirtyCanvas?.(true, true);
-      notifyQgChange();
+      pointLoadersAt(path, loaders, loraRows, files);
       verifyModels(state, false);
     });
     action.append(pill, use);
@@ -495,7 +725,7 @@ function buildPackRow(state, row) {
   const name = elem("div", "qgtools-note-name", row.name);
   name.style.cursor = "default";
   file.append(name);
-  const action = elem("span");
+  const action = elem("span", "qgtools-note-action");
   line.append(dot, file, action);
   const installed = row.node ? isNodeTypeRegistered(row.node) : null;
   if (installed === true) {
@@ -508,20 +738,75 @@ function buildPackRow(state, row) {
       pill.append(link);
     }
     action.append(pill);
-  } else {
-    paintDot(dot, installed === false ? "missing" : "unknown",
-      installed === false
-        ? zhPair(`${row.node} is not registered here - install the pack`,
-          `本机没有注册 ${row.node} —— 需要安装这个节点包`)
-        : zh("No probe node set, so this row is not checked"));
+    return line;
+  }
+  if (installed === null) {
+    // 没有探测节点，无法判断缺不缺：保留原来的提示与链接。
+    paintDot(dot, "unknown", zh("No probe node set, so this row is not checked"));
     if (row.url) {
-      const button = safeLink(row.url, "qgtools-note-dl",
-        installed === false ? zh("Get it") : zh("Open"));
+      const button = safeLink(row.url, "qgtools-note-dl", zh("Open"));
       button.title = row.url;
       action.append(button);
-    } else if (installed === false) {
+    }
+    return line;
+  }
+  // 明确缺节点：本插件自己的行（正在运行却缺节点）或本机已加载目录里有的包，
+  // 都说明版本旧了 → 引导去 ComfyUI-Manager 更新；其余 → 引导去 Manager 安装。
+  const own = packIsOwn(row);
+  const loadedFolder = own ? "" : packFolderOf(row, registeredModules());
+  const stale = own || Boolean(loadedFolder);
+  paintDot(dot, "missing", stale
+    ? zhPair(`${row.node} is not registered here - this pack is installed but may be an older version`,
+      `本机没有注册 ${row.node} —— 包已安装，但可能版本较旧`)
+    : zhPair(`${row.node} is not registered here - install the pack`,
+      `本机没有注册 ${row.node} —— 需要安装这个节点包`));
+  const manager = managerAvailable();
+  if (!stale && !manager) {
+    // 没有 Manager：沿用原来的「获取」链接；没地址时只显示缺失药丸。
+    if (row.url) {
+      const button = safeLink(row.url, "qgtools-note-dl", zh("Get it"));
+      button.title = row.url;
+      action.append(button);
+    } else {
       action.append(elem("span", "qgtools-note-pill missing", zh("missing")));
     }
+    return line;
+  }
+  const tip = stale
+    ? zhPair(
+      `This workflow needs a newer version of ${row.name} (${row.node} is missing). Update it in ComfyUI-Manager, then restart ComfyUI.`,
+      `这个工作流需要更新版本的 ${row.name}（缺少 ${row.node}）。请在 ComfyUI-Manager 里更新，完成后重启 ComfyUI。`)
+    : zhPair(
+      `${row.name} is not installed here (${row.node} is missing). Install it from ComfyUI-Manager, then restart ComfyUI.`,
+      `本机没有安装 ${row.name}（缺少 ${row.node}）。请在 ComfyUI-Manager 里安装，完成后重启 ComfyUI。`);
+  const button = elem("button", "qgtools-note-dl",
+    stale ? zhPair("Update", "更新") : zhPair("Install", "安装"));
+  button.type = "button";
+  button.title = tip;
+  button.addEventListener("pointerdown", (event) => event.stopPropagation());
+  button.addEventListener("click", async () => {
+    const opened = await openManager(stale ? "update" : "install");
+    if (opened) {
+      notifyInfo(row.name || zh("Node packs"),
+        stale
+          ? zhPair(`Update ${row.name} in ComfyUI-Manager, then restart ComfyUI.`,
+            `在 ComfyUI-Manager 里更新 ${row.name}，完成后重启 ComfyUI。`)
+          : zhPair(`Install ${row.name} from ComfyUI-Manager, then restart ComfyUI.`,
+            `在 ComfyUI-Manager 里安装 ${row.name}，完成后重启 ComfyUI。`));
+    } else if (row.url) {
+      // 没打开 Manager：退回原来的仓库链接，别让按钮点了没反应。
+      window.open(row.url, "_blank", "noopener,noreferrer");
+    } else {
+      notifyInfo(row.name || zh("Node packs"), zhPair(
+        "Could not open ComfyUI-Manager. Install or update the pack there, then restart ComfyUI.",
+        "没能打开 ComfyUI-Manager。请在 Manager 里安装或更新这个节点包，完成后重启 ComfyUI。"));
+    }
+  });
+  action.append(button);
+  if (row.url) {
+    const link = safeLink(row.url, "qgtools-note-pill", "↗");
+    link.title = zhPair(`Open the repository: ${row.url}`, `打开仓库：${row.url}`);
+    action.append(link);
   }
   return line;
 }
@@ -550,43 +835,234 @@ function suppressBadges(node, hidden) {
   }
 }
 
+let activeReader = null;
+
+// 信息磁贴上画图标：指南用书本、模型清单用下载箭头。
+function tileIcon(note) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute(
+    "d",
+    tileIconKind(note) === "downloads"
+      ? "M12 4v10m0 0-4-4m4 4 4-4M5 19h14"
+      : "M4 5.5c2.3-.8 4.7-.6 6.7.7v11.6c-2-1.3-4.4-1.5-6.7-.7zM20 5.5c-2.3-.8-4.7-.6-6.7.7v11.6c2-1.3 4.4-1.5 6.7-.7z",
+  );
+  svg.append(path);
+  return svg;
+}
+
+// 磁贴右下角的缩放抓手：拖动 / 方向键改节点尺寸（Shift 步长更小），不动节点位置。
+function buildTileResize(state) {
+  const { node } = state;
+  const grip = elem("button", "qgtools-note-resize");
+  grip.type = "button";
+  grip.title = zhPair(
+    "Drag to resize. Arrow keys resize; Shift makes smaller changes.",
+    "拖动调整大小；方向键也能调整，按住 Shift 步长更小。");
+  grip.setAttribute("aria-label", zhPair("Resize tile", "调整磁贴大小"));
+  const floor = () => {
+    let computed = null;
+    if (isClassicCanvas() && typeof node.computeSize === "function") {
+      try {
+        computed = node.computeSize();
+      } catch {
+        computed = null;
+      }
+    }
+    const minWidth = Math.max(PANEL_MIN_WIDTH, Number.isFinite(computed?.[0]) ? computed[0] : 0);
+    const minHeight = Math.max(TILE_MIN_HEIGHT + WIDGET_FRAME, Number.isFinite(computed?.[1]) ? computed[1] : 0);
+    const width = node.size?.[0] ?? minWidth;
+    const height = node.size?.[1] ?? minHeight;
+    // 既有的小尺寸不被顶大（老存档 / 之前拖得更小）。
+    return [Math.min(minWidth, width), Math.min(minHeight, height)];
+  };
+  const resizeTo = (w, h) => {
+    const [minW, minH] = floor();
+    node.setSize?.([Math.max(minW, Math.round(w)), Math.max(minH, Math.round(h))]);
+    node.setDirtyCanvas?.(true, true);
+  };
+  grip.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const zoom = app.canvas?.ds?.scale || 1;
+    const start = {
+      x: event.clientX,
+      y: event.clientY,
+      w: node.size?.[0] ?? PANEL_MIN_WIDTH,
+      h: node.size?.[1] ?? TILE_MIN_HEIGHT + WIDGET_FRAME,
+    };
+    node.graph?.beforeChange?.();
+    const move = (ev) => {
+      if (!grip.isConnected) {
+        up();
+        return;
+      }
+      resizeTo(start.w + (ev.clientX - start.x) / zoom, start.h + (ev.clientY - start.y) / zoom);
+    };
+    const up = () => {
+      document.removeEventListener("pointermove", move, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+      node.graph?.afterChange?.();
+    };
+    document.addEventListener("pointermove", move, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+  });
+  grip.addEventListener("keydown", (event) => {
+    const step = event.shiftKey ? 4 : 16;
+    const delta = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    event.stopPropagation();
+    resizeTo(
+      (node.size?.[0] ?? PANEL_MIN_WIDTH) + delta[0],
+      (node.size?.[1] ?? TILE_MIN_HEIGHT + WIDGET_FRAME) + delta[1],
+    );
+  });
+  return grip;
+}
+
+function closeReader() {
+  if (!activeReader) return;
+  const reader = activeReader;
+  activeReader = null;
+  reader.abort?.abort();
+  reader.element?.remove();
+  if (reader.state) reader.state.reader = null;
+}
+
+// 点信息磁贴打开的阅读弹窗：整张卡片（含模型/节点包/链接），点「编辑」进编辑器。
+function openReader(state) {
+  closeReader();
+  ensureCss();
+  const { note } = state;
+  const overlay = elem("div", "qgtools-note-overlay");
+  const dialog = elem("div", "qgtools-note-dialog qgtools-note-reader");
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  overlay.style.setProperty("--accent", note.accent || BRAND);
+  const head = elem("div", "qgtools-note-dhead");
+  const titles = elem("div", "qgtools-note-reader-titles");
+  titles.append(elem("div", "qgtools-note-reader-title", note.title || zh("Untitled workflow")));
+  if (note.subtitle) titles.append(elem("div", "qgtools-note-reader-sub", note.subtitle));
+  if (note.author) {
+    titles.append(elem("div", "qgtools-note-reader-author",
+      zhPair(`by ${note.author}`, `作者：${note.author}`)));
+  }
+  const editButton = elem("button", "qgtools-note-btn", zhPair("Edit", "编辑"));
+  editButton.type = "button";
+  editButton.title = zh("Edit this note");
+  const closeButton = elem("button", "qgtools-note-btn primary", zhPair("Close", "关闭"));
+  closeButton.type = "button";
+  head.append(titles, elem("span", "spacer"), editButton, closeButton);
+  const body = elem("div", "qgtools-note-dbody qgtools-note-reader-body");
+  dialog.append(head, body);
+  overlay.append(dialog);
+
+  const abort = new AbortController();
+  const view = { note, rows: [], checkGeneration: 0 };
+  renderSections(view, body);
+  editButton.addEventListener("click", () => {
+    closeReader();
+    openEditor(state);
+  }, { signal: abort.signal });
+  closeButton.addEventListener("click", () => closeReader(), { signal: abort.signal });
+  overlay.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    if (event.target === overlay) closeReader();
+  }, { signal: abort.signal });
+  overlay.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape") closeReader();
+  }, { signal: abort.signal });
+  overlay.addEventListener("wheel", (event) => event.stopPropagation(), { signal: abort.signal });
+  document.body.append(overlay);
+  activeReader = { element: overlay, abort, state };
+  state.reader = activeReader;
+  closeButton.focus();
+}
+
 function renderCard(state) {
+  if (activeReader?.state === state) closeReader();
   const { note } = state;
   const root = state.root;
-  root.classList.toggle("is-banner", note.layout === "banner");
-  suppressBadges(state.node, note.layout === "banner" && !noteIsEmpty(note));
+  const empty = noteIsEmpty(note);
+  const banner = note.layout === "banner" && !empty;
+  const tile = note.layout === "tile" && !empty;
+  root.classList.toggle("is-banner", banner);
+  root.classList.toggle("is-tile", tile);
+  suppressBadges(state.node, (banner || tile) && !empty);
   root.style.setProperty("--accent", note.accent || BRAND);
   const scroll = state.scroll;
   scroll.textContent = "";
   state.rows = [];
+  state.reader = null;
+  // 每次重画先摘掉旧的缩放抓手（只有磁贴布局才挂）。
+  state.card.querySelector(".qgtools-note-resize")?.remove();
 
   const head = elem("div", "qgtools-note-head");
+  const edit = elem("button", "qgtools-note-edit", "✎");
+  edit.type = "button";
+  edit.title = zh("Edit this note");
+  edit.addEventListener("pointerdown", (event) => event.stopPropagation());
+  edit.addEventListener("click", () => openEditor(state));
+
+  if (empty) {
+    head.append(elem("h1", "qgtools-note-title", zh("Untitled workflow")), edit);
+    scroll.append(head);
+    scroll.append(elem("div", "qgtools-note-empty", zh(
+      "Click ✎ to give this workflow a title, a how-to, the models it needs with download links, and your own links.")));
+    state.domWidget.options.getMinHeight = () => CARD_MIN_HEIGHT + WIDGET_FRAME;
+    return;
+  }
+
+  if (tile) {
+    // 磁贴上只放一个按钮：图标 + 标题；点开才是整张卡片。
+    const open = elem("button", "qgtools-note-tile");
+    open.type = "button";
+    open.setAttribute("aria-haspopup", "dialog");
+    open.title = zhPair("Click to read this note", "点一下阅读整张说明卡");
+    open.append(tileIcon(note), elem("span", "", note.title || zhPair("Workflow info", "工作流信息")));
+    open.addEventListener("pointerdown", (event) => event.stopPropagation());
+    open.addEventListener("click", () => openReader(state));
+    head.append(open, edit);
+    scroll.append(head);
+    state.card.append(buildTileResize(state));
+    state.fitHeight = null;
+    state.domWidget.options.getMinHeight = () => TILE_MIN_HEIGHT + WIDGET_FRAME;
+    return;
+  }
+
   head.append(elem("h1", "qgtools-note-title", note.title || zh("Untitled workflow")));
   if (note.subtitle) head.append(elem("p", "qgtools-note-subtitle", note.subtitle));
   if (note.author) {
     head.append(elem("p", "qgtools-note-author",
       zhPair(`by ${note.author}`, `作者：${note.author}`)));
   }
-  const edit = elem("button", "qgtools-note-edit", "✎");
-  edit.type = "button";
-  edit.title = zh("Edit this note");
-  edit.addEventListener("pointerdown", (event) => event.stopPropagation());
-  edit.addEventListener("click", () => openEditor(state));
   head.append(edit);
   scroll.append(head);
-
-  if (noteIsEmpty(note)) {
-    scroll.append(elem("div", "qgtools-note-empty", zh(
-      "Click ✎ to give this workflow a title, a how-to, the models it needs with download links, and your own links.")));
-    state.domWidget.options.getMinHeight = () => CARD_MIN_HEIGHT + WIDGET_FRAME;
-    return;
-  }
-  if (note.layout === "banner") {
+  if (banner) {
     state.domWidget.options.getMinHeight = () => BANNER_MIN_HEIGHT + WIDGET_FRAME;
     return;
   }
   state.domWidget.options.getMinHeight = () => CARD_MIN_HEIGHT + WIDGET_FRAME;
+  renderSections(state, scroll);
+}
 
+// 正文、模型、节点包、链接四个分区。卡片与阅读弹窗共用同一段渲染：
+// 传入的 state 只要有 { note, rows }。模型行渲染完顺手 verifyModels 更新状态。
+function renderSections(state, scroll) {
+  const { note } = state;
   if (note.body.trim()) {
     const section = elem("div", "qgtools-note-section");
     const body = elem("div", "qgtools-note-body");
@@ -607,7 +1083,23 @@ function renderCard(state) {
     heading.append(recheck);
     section.append(heading);
     for (const group of groupModels(note.models)) {
-      section.append(elem("div", "qgtools-note-folder", `📂 ${group.path}`));
+      const folder = elem("div", "qgtools-note-folder", `📂 ${group.path}`);
+      section.append(folder);
+      if (group.dir && group.dir !== INPUT_FOLDER && isModelFolder(resolvedFolder(group.dir))) {
+        const folderName = resolvedFolder(group.dir).toLowerCase();
+        void loadSharedFolders().then((folders) => {
+          const paths = folders[folderName];
+          // 重画后旧标题已经不在文档里：别往被丢弃的旧节点旁边插行。
+          if (!paths?.length || !folder.isConnected || folder.dataset.qgShared) return;
+          folder.dataset.qgShared = "1";
+          section.insertBefore(
+            elem("div", "qgtools-note-also", zhPair(
+              `also read from ${paths.join(", ")}`,
+              `另外也读取：${paths.join(", ")}`)),
+            folder.nextSibling,
+          );
+        });
+      }
       for (const row of group.rows) section.append(buildModelRow(state, row));
     }
     scroll.append(section);
@@ -671,7 +1163,11 @@ async function verifyModels(state, fresh) {
       }));
       return;
     }
-    const files = await fetchModelFiles(dir, fresh);
+    // 旧目录名（clip / unet）按 ComfyUI 现在用的名字查：/models 只登记
+    // text_encoders / diffusion_models，直接问 clip 会拿到 404。
+    const mapped = resolvedFolder(dir);
+    let files = await fetchModelFiles(dir, fresh);
+    if (files === null && mapped !== dir) files = await fetchModelFiles(mapped, fresh);
     if (generation !== state.checkGeneration) return;
     for (const entry of entries) {
       if (files === undefined) {
@@ -682,9 +1178,13 @@ async function verifyModels(state, fresh) {
         continue;
       }
       if (files === null) {
-        paintDot(entry.dot, "unknown", zhPair(
-          `This install has no "${dir}" model folder, so the file is not checked`,
-          `本机没有「${dir}」这个模型文件夹，因此不检查这个文件`));
+        paintDot(entry.dot, "unknown", mapped !== dir
+          ? zhPair(
+            `This install has neither "${dir}" nor "${mapped}" model folder, so the file is not checked`,
+            `本机没有「${dir}」也没有「${mapped}」这个模型文件夹，因此不检查这个文件`)
+          : zhPair(
+            `This install has no "${dir}" model folder, so the file is not checked`,
+            `本机没有「${dir}」这个模型文件夹，因此不检查这个文件`));
         entry.showDownload();
         continue;
       }
@@ -692,7 +1192,20 @@ async function verifyModels(state, fresh) {
       const elsewhere = match.found && subfolderOf(match.path);
       const loaders = elsewhere ? loadersNeeding(entry.row.name, match.path, collectComboWidgets()) : [];
       const loraRows = elsewhere ? loraRowsNeeding(entry.row.name, match.path, collectLoraStacks(), files) : [];
-      if (match.found && (loaders.length || loraRows.length)) {
+      // 唯一副本：目录里（含子目录）只有这一份同基名文件，指向它没有歧义。
+      // 加载器还写着裸文件名（ComfyUI 会标红找不到）时直接指过去，不必等
+      // 「使用它」；有两份以上时哪份是对的只有作者知道，留给按钮去点。
+      const copies = elsewhere
+        ? files.filter((file) => baseName(file).toLowerCase() === baseName(entry.row.name).toLowerCase()).length
+        : 0;
+      if (match.found && (loaders.length || loraRows.length) && copies === 1 && autoPointEnabled()) {
+        pointLoadersAt(match.path, loaders, loraRows, files);
+        const names = [...new Set([...loaders, ...loraRows].map((item) => item.node.title || item.node.type))].join(", ");
+        paintDot(entry.dot, "ok", zhPair(
+          `Found in ${subfolderOf(match.path)}/: ${match.path}; pointed ${names} at it`,
+          `已在 ${subfolderOf(match.path)}/ 中找到：${match.path}；已把 ${names} 指向它`));
+        entry.showInstalled(match.path);
+      } else if (match.found && (loaders.length || loraRows.length)) {
         paintDot(entry.dot, "ok", zhPair(
           `Found in ${subfolderOf(match.path)}/: ${match.path}`,
           `已在 ${subfolderOf(match.path)}/ 中找到：${match.path}`));
@@ -702,7 +1215,7 @@ async function verifyModels(state, fresh) {
         entry.showInstalled(match.path);
       } else {
         paintDot(entry.dot, "missing", zhPair(
-          `Not found in ComfyUI/models/${dir}`, `ComfyUI/models/${dir} 里没有找到`));
+          `Not found in ComfyUI/models/${mapped}`, `ComfyUI/models/${mapped} 里没有找到`));
         entry.showDownload();
       }
     }
@@ -737,7 +1250,7 @@ function measureNaturalHeight(state, width) {
 // 把节点撑高到卡片刚好全露出来，并把这个高度记成节点的下限。只长不缩：
 // 一张曾经很高的卡片会留着空白，直到有人手动把它拖矮。
 function fitCard(state) {
-  if (!isClassicCanvas()) return;
+  if (!isClassicCanvas() || !state.node || state.root.classList.contains("is-tile")) return;
   const { node, root, domWidget } = state;
   const width = (node.size?.[0] ?? 0) - WIDGET_FRAME;
   if (!(width > 0)) return;
@@ -761,6 +1274,31 @@ function fitCard(state) {
     node.setSize([node.size?.[0] ?? 0, fit]);
     node.setDirtyCanvas?.(true, true);
   }
+}
+
+// 保存后按新布局调尺寸。进到信息磁贴（之前不是非空磁贴）时把它收成按钮高度
+// （保留宽度）；其余布局仍交给 fitCard 把卡片撑到刚好全露出来。
+function applyLayoutSize(state, wasTile) {
+  const { note, node } = state;
+  if (note.layout === "tile" && !noteIsEmpty(note)) {
+    state.fitHeight = null;
+    if (!wasTile && node && isClassicCanvas()) {
+      let computed = null;
+      try {
+        computed = node.computeSize?.() ?? null;
+      } catch {
+        computed = null;
+      }
+      const height = Number.isFinite(computed?.[1])
+        ? computed[1]
+        : TILE_MIN_HEIGHT + WIDGET_FRAME;
+      const width = Math.max(node.size?.[0] ?? 0, Number.isFinite(computed?.[0]) ? computed[0] : 0);
+      node.setSize([width, height]);
+      node.setDirtyCanvas?.(true, true);
+    }
+    return;
+  }
+  fitCard(state);
 }
 
 // 图里所有下拉框控件（含子图），即"找到的文件"可以指过去的那些加载器。
@@ -867,7 +1405,9 @@ function labeledField(labelText, control, hint) {
     label.htmlFor = control.id;
   }
   wrap.append(label, control);
-  if (hint) wrap.append(elem("span", "hint", hint));
+  // hint 可以是字符串，也可以是现成的节点（例如随输入更新的字数额度）。
+  if (typeof hint === "string") wrap.append(elem("span", "hint", hint));
+  else if (hint) wrap.append(hint);
   return wrap;
 }
 
@@ -1005,7 +1545,8 @@ async function openEditor(state, seed = null) {
   editorOpening = true;
   try {
     // seed 是编辑器不从节点、而从别处起步时的初值：从 JSON 视图切回来时，
-    // 那里面的文本才是较新的一份。
+    // 那里面的文本才是较新的一份。打开编辑器时顺手关掉磁贴的阅读弹窗。
+    closeReader();
     await openEditorOnce(state, seed);
   } finally {
     editorOpening = false;
@@ -1024,10 +1565,19 @@ async function openEditorOnce(state, seed = null) {
   // 本身在 Save 之前一直不动。
   const draft = normalizeNote(seed ?? state.note);
   // 存档本身超过上限（手改过的工作流 / 旧版写出的 JSON）时 normalizeNote 会
-  // 裁掉多出来的行；打开时先提示，别让用户点一下保存就悄悄少行。
+  // 裁掉多出来的内容（安全底线）；打开时先说清楚，别让用户点一下保存就悄悄
+  // 少掉行或正文。
+  let storedBodyOver = 0;
   let storedOverCap = false;
   if (!seed) {
-    try { storedOverCap = noteOverCap(JSON.parse(state.valueWidget.value)); } catch { storedOverCap = false; }
+    try {
+      const over = noteOverflow(JSON.parse(state.valueWidget.value));
+      storedBodyOver = over.body;
+      storedOverCap = over.rows.length > 0;
+    } catch {
+      storedBodyOver = 0;
+      storedOverCap = false;
+    }
   }
 
   const overlay = elem("div", "qgtools-note-overlay");
@@ -1042,12 +1592,20 @@ async function openEditorOnce(state, seed = null) {
   const foot = elem("div", "qgtools-note-dfoot");
   const error = elem("span", "qgtools-note-error");
   const capMessage = () => zhPair(`Each list holds at most ${ROW_CAP} rows`, `每个清单最多 ${ROW_CAP} 行`);
+  // 正文超限：说明超了多少字符并拒绝保存；文本框里的全文原样留着，让作者自己精简。
+  const bodyMessage = (over) => zhPair(
+    `The body is ${over.toLocaleString()} characters over the ${BODY_CAP.toLocaleString()}-character limit - shorten it or Cancel.`,
+    `正文超出 ${BODY_CAP.toLocaleString()} 字上限 ${over.toLocaleString()} 个字符——请精简，或点取消。`);
+  const storedBodyMessage = (over) => zhPair(
+    `The saved body is ${over.toLocaleString()} characters over the limit; only the first ${BODY_CAP.toLocaleString()} characters were loaded. Trim it before saving.`,
+    `已存正文超出上限 ${over.toLocaleString()} 个字符，编辑器只载入了前 ${BODY_CAP.toLocaleString()} 字；保存前请先精简。`);
   const cancel = elem("button", "qgtools-note-btn", zh("Cancel"));
   cancel.type = "button";
   const save = elem("button", "qgtools-note-btn primary", zh("Save"));
   save.type = "button";
   foot.append(error, elem("span", "spacer"), cancel, save);
-  if (storedOverCap) error.textContent = capMessage();
+  if (storedBodyOver) error.textContent = storedBodyMessage(storedBodyOver);
+  else if (storedOverCap) error.textContent = capMessage();
   dialog.append(head, body, foot);
   overlay.append(dialog);
 
@@ -1063,8 +1621,12 @@ async function openEditorOnce(state, seed = null) {
   const seg = elem("div", "qgtools-note-seg");
   const segButtons = LAYOUTS.map((option) => {
     // zh() 里别放三元：自检按"zh( 之后第一个字符串"取键，会把 "card" 当键。
-    const word = option === "card" ? "Card" : "Banner";
-    const button = elem("button", option === layout ? "on" : "", zh(word));
+    const label = option === "card"
+      ? zh("Card")
+      : option === "banner"
+        ? zh("Banner")
+        : zhPair("Info tile", "信息磁贴");
+    const button = elem("button", option === layout ? "on" : "", label);
     button.type = "button";
     button.addEventListener("click", () => {
       layout = option;
@@ -1079,7 +1641,10 @@ async function openEditorOnce(state, seed = null) {
     labeledField(zh("Author"), author),
     labeledField(zh("Subtitle"), subtitle),
     labeledField(zh("Layout"), seg,
-      zh("Banner shows only the title, subtitle and author - a label for a column or stage.")),
+      zh("Banner shows only the title, subtitle and author - a label for a column or stage.")
+        + zhPair(
+          " Info tile puts one button on the canvas that opens the full note.",
+          " 信息磁贴只在画布上放一个按钮，点开即可阅读整张卡片。")),
     labeledField(zh("Accent color"), accent, zh("Hex like #00b4aa; empty keeps the pack teal.")),
   );
   form.append(grid);
@@ -1088,7 +1653,50 @@ async function openEditorOnce(state, seed = null) {
   bodyBox.value = draft.body;
   bodyBox.placeholder = zh(
     "## How it works\n\n1. Load your image\n2. Drag the padding edges\n3. Queue\n\nMarkdown: # headings, **bold**, `code`, [links](https://...), - lists");
-  form.append(labeledField(zh("How-to (Markdown)"), bodyBox));
+  // 字数额度：边写边报已用多少字，超了变红；保存时再硬拦一次。
+  const bodyCount = elem("span", "qgtools-note-count");
+  const refreshBodyCount = () => {
+    const used = bodyBox.value.length;
+    bodyCount.textContent = zhPair(
+      `${used.toLocaleString()} / ${BODY_CAP.toLocaleString()} characters`,
+      `${used.toLocaleString()} / ${BODY_CAP.toLocaleString()} 字`);
+    bodyCount.classList.toggle("over", used > BODY_CAP);
+  };
+  bodyBox.addEventListener("input", refreshBodyCount);
+  refreshBodyCount();
+  form.append(labeledField(zh("How-to (Markdown)"), bodyBox, bodyCount));
+
+  // 实时排版预览：展开后用与卡片同一个 parseMarkdown / appendMarkdown 渲染，
+  // 所见即所得；收起时不解析（20 万字正文只在真正要看预览时才算）。
+  const previewWrap = elem("details", "qgtools-note-mdpreview");
+  previewWrap.append(elem("summary", "", zhPair("Preview formatting", "预览排版")));
+  const previewBody = elem("div", "qgtools-note-body qgtools-note-mdpreview-body");
+  previewWrap.append(previewBody);
+  let previewFrame = 0;
+  const refreshPreview = () => {
+    if (!previewWrap.open) return;
+    previewBody.textContent = "";
+    previewBody.style.setProperty("--accent", accent.value.trim() || BRAND);
+    if (!bodyBox.value.trim()) {
+      previewBody.append(elem("span", "qgtools-note-mdpreview-empty",
+        zhPair("Nothing to preview yet.", "还没有可预览的内容。")));
+      return;
+    }
+    appendMarkdown(previewBody, bodyBox.value);
+  };
+  const schedulePreview = () => {
+    if (!previewWrap.open || previewFrame) return;
+    previewFrame = requestAnimationFrame(() => {
+      previewFrame = 0;
+      refreshPreview();
+    });
+  };
+  previewWrap.addEventListener("toggle", () => {
+    if (previewWrap.open) refreshPreview();
+  });
+  bodyBox.addEventListener("input", schedulePreview);
+  accent.addEventListener("input", schedulePreview);
+  form.append(previewWrap);
 
   const models = editableTable("models", MODEL_COLUMNS.map((column) => zh(column.label)), draft.models, (row) =>
     MODEL_COLUMNS.map(({ key, placeholder }) => (key === "dir"
@@ -1244,7 +1852,11 @@ async function openEditorOnce(state, seed = null) {
   body.append(form);
   jsonToggle.addEventListener("click", () => {
     if (!showingJson) {
-      jsonBox.value = JSON.stringify(readForm(), null, 2);
+      const formValue = readForm();
+      // 还没保存的超限正文：readForm() 已按 BODY_CAP 截过，JSON 视图里要看到
+      // 全文，否则只是切一下页签就静默丢掉了超出的部分。
+      if (bodyBox.value.length > BODY_CAP) formValue.body = bodyBox.value;
+      jsonBox.value = JSON.stringify(formValue, null, 2);
       body.textContent = "";
       body.append(labeledField(zh("Card JSON"), jsonBox,
         zh("The exact text stored in the workflow. Save applies it.")));
@@ -1253,7 +1865,12 @@ async function openEditorOnce(state, seed = null) {
       // 切回表单时丢掉没解析成功的 JSON 改动。
       try {
         const raw = JSON.parse(jsonBox.value);
-        if (noteOverCap(raw)) {
+        const over = noteOverflow(raw);
+        if (over.body) {
+          error.textContent = bodyMessage(over.body);
+          return;
+        }
+        if (over.rows.length) {
           error.textContent = capMessage();
           return;
         }
@@ -1274,25 +1891,41 @@ async function openEditorOnce(state, seed = null) {
   });
 
   const commit = () => {
+    const wasTile = state.note.layout === "tile" && !noteIsEmpty(state.note);
     let next;
     if (showingJson) {
+      let raw;
       try {
-        const raw = JSON.parse(jsonBox.value);
-        if (noteOverCap(raw)) {
-          error.textContent = capMessage();
-          return;
-        }
-        next = normalizeNote(raw);
+        raw = JSON.parse(jsonBox.value);
       } catch {
         error.textContent = zh("That JSON does not parse - fix it or Cancel.");
         return;
       }
-    } else next = readForm();
+      const over = noteOverflow(raw);
+      if (over.body) {
+        error.textContent = bodyMessage(over.body);
+        return;
+      }
+      if (over.rows.length) {
+        error.textContent = capMessage();
+        return;
+      }
+      next = normalizeNote(raw);
+    } else {
+      // normalizeNote 会把正文按 BODY_CAP 截断（安全底线）；超限时绝不静默
+      // 截断 —— 拒绝保存，文本框里的全文留着让作者自己精简。
+      const overBody = bodyBox.value.length - BODY_CAP;
+      if (overBody > 0) {
+        error.textContent = bodyMessage(overBody);
+        return;
+      }
+      next = readForm();
+    }
     state.note = next;
     state.valueWidget.value = serializeNote(next);
     closeEditor();
     renderCard(state);
-    fitCard(state);
+    applyLayoutSize(state, wasTile);
     state.node.setDirtyCanvas?.(true, true);
     notifyQgChange();
   };
@@ -1300,11 +1933,15 @@ async function openEditorOnce(state, seed = null) {
   // 带过来的那份）。
   const saved = () => JSON.stringify(normalizeNote(state.valueWidget.value));
   const changed = () => {
-    if (!showingJson) return JSON.stringify(readForm()) !== saved();
+    if (!showingJson) {
+      if (bodyBox.value.length > BODY_CAP) return true;
+      return JSON.stringify(readForm()) !== saved();
+    }
     try {
       const raw = JSON.parse(jsonBox.value);
       // 超过上限的草稿也算改过：normalizeNote 会把它裁回上限，直接比会误判"没改"。
-      if (noteOverCap(raw)) return true;
+      const over = noteOverflow(raw);
+      if (over.body || over.rows.length) return true;
       return JSON.stringify(normalizeNote(raw)) !== saved();
     } catch { return true; }
   };
@@ -1390,8 +2027,8 @@ function mountPanel(node) {
     note: normalizeNote(widget.value),
   });
   // 经典画布：拖角到卡片刚好全露就停；盒子变化时（第一次显示、节点被拉宽或
-  // 拉窄导致文字重排）重新适配。
-  holdNodeMinHeight(node, () => (isClassicCanvas() ? state.fitHeight : undefined));
+  // 拉窄导致文字重排）重新适配。磁贴布局不参与：它有自己的最小高度。
+  holdNodeMinHeight(node, () => (isClassicCanvas() && state.note.layout !== "tile" ? state.fitHeight : undefined));
   // 回调里同步量高会改 root 的样式（被观察的元素本身），浏览器会报
   // "ResizeObserver loop completed with undelivered notifications"；放到下一帧。
   state.fitFrame = 0;
@@ -1414,6 +2051,28 @@ function mountPanel(node) {
 
 app.registerExtension({
   name: "QG.WorkflowNote",
+  settings: [
+    {
+      id: SETTING_AUTO_POINT,
+      category: ["QG-tools", "Workflow", "Workflow Note"],
+      name: zhPair(
+        "Point loaders at a model's only copy in a subfolder (QG)",
+        "模型在子文件夹里只有一份副本时自动指向加载器（QG）",
+      ),
+      tooltip: zhPair(
+        "When a model file sits in a subfolder and is the only copy in its folder, " +
+          "and a loader in the workflow still asks for the bare file name (ComfyUI " +
+          "marks that loader red), the note points the loader straight at the found " +
+          "copy instead of waiting for the Use it button. Turn off to always choose " +
+          "yourself with Use it.",
+        "模型文件在子文件夹里、同目录只有这一份副本，而工作流里的加载器还写着裸文件名" +
+          "（ComfyUI 会标红找不到）时，说明卡直接把加载器指向找到的那份，不用点「使用它」。" +
+          "关闭后一律由你点「使用它」来选择。",
+      ),
+      type: "boolean",
+      defaultValue: true,
+    },
+  ],
   beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData?.name !== NODE_CLASS) return;
     hideInputsInDef(nodeData, ["note"]);
@@ -1443,8 +2102,9 @@ app.registerExtension({
       if (state) verifyModels(state, true);
     });
     chainCallback(nodeType.prototype, "onRemoved", function () {
-      closeEditor();
       const state = this.__qgNote;
+      if (activeReader?.state === state) closeReader();
+      closeEditor();
       state?.resizeObserver?.disconnect();
       if (state?.fitFrame) cancelAnimationFrame(state.fitFrame);
       this.__qgNote = null;

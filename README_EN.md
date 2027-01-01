@@ -13,7 +13,7 @@
 
 ---
 
-> 🎉 **Continuously updated** — 119 nodes covering images, masks, text, logic, numbers, loaders, Latent, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
+> 🎉 **Continuously updated** — 124 nodes covering images, masks, text, logic, numbers, loaders, Latent, super-resolution and workflow helpers; crop restore has been reworked to align with common tool conventions, and commonly used nodes such as batch frame extraction, image folder loading, smart sharpening, and Levels have been added.
 
 > A ComfyUI custom node pack, currently containing 119 nodes:
 
@@ -24,11 +24,11 @@
 | **Loaders** | Triple Loader, LoRA Loader, LoRA Switch Stack |
 | **Canvas Editing** | Image Crop + Rotate + Pad, Outpaint Board, Layout Box, Image Compare, Load Image, Export Image, Step Preview, Image Mask Preview |
 | **Masks** | Remove BG by Mask, One-click BG Remove, Mask Blend, Mask Analysis, Mask Detect, Mask Refine, Mask Crop, Crop Restore, Mask Align, Mask Colorize, Mask Concat, Mask Order Filter, Crop For Inpaint, Stitch Inpaint, Mask Invert, Image To Mask |
-| **Images** | Image Scale, Image Fit Resize, Resize Image / Mask, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Image Smart Sharpen, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Square Upscale, Tiled Upscale Stitch, Seam Tile Merge, Tiled Redraw, Seam Metrics, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match (Exact), Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
-| **Upscale** | Kandinsky SR2 Upscale, Kandinsky SR2 Masked Dual |
+| **Images** | Image Scale, Image Fit Resize, Resize Image / Mask, Aspect Ratio Scale, Batch Split, Batch Merge, Batch Every Nth, Batch Frame, Load Image Folder, Load Image List, Export Image List, Image Smart Sharpen, Frequency Detail Restore, Levels, Image Batch Builder, Image Composite, Realign to Source, Tiled Upscale, Tiled Square Upscale, Tiled Upscale Stitch, Seam Tile Merge, Tiled Redraw, Seam Metrics, Image Normalize, Add Watermark, Color Correct, Color Match, Color Match (Exact), Color Match Pro, Image Grid, Image Merge (Mask), Solid Color Image, Image Scale (Range), Set Alpha, Skin Beauty, Color Calibrator, Image Blend, Channel Split, Channel Merge |
+| **Upscale** | Kandinsky SR2 Upscale, Kandinsky SR2 Whole Upscale, Kandinsky SR2 Masked Dual |
 | **Colors** | Color Picker, Dual Color Picker, Color Convert, Custom Color, Dominant Color |
 | **Text** | Prompt Line, Ideogram Magic Prompt, Text, String Constant, String Constant Multiline, Text Concat, Text Replace, Text Split, String Select, Load Document |
-| **Logic** | Any Switch, Display Any, Route Blocker, If / Else, Exists, String Switch, Boolean Toggle, Bool To Int, Batch Count, For Loop Start, For Loop End, Text Condition |
+| **Logic** | Any Switch, Display Any, Route Blocker, If / Else, Exists, String Switch, Boolean Toggle, Bool To Int, Batch Count, For Loop Start, For Loop End, Folder Queue Next, Text Condition |
 | **Numbers** | Number, Number Slider, Math Expression, Dual Math Expression, Long / Short Sides, Seed, Size Selector, Empty Latent Resolution, Image or Latent Size, Ratio Resolution, Free Memory, Latent Scale, Latent Crop |
 | **Workflow** | Workflow Note, Workflow Switches, Run Timer, Note, Clear Cache |
 
@@ -40,7 +40,7 @@
 
 ---
 
-- **Current version**: v0.11.5 (supports Nodes 2.0 / Vue rendering)
+- **Current version**: v0.11.6 (supports Nodes 2.0 / Vue rendering)
 - **Nodes**: 119 (see the purpose-grouped table at the top for the complete list; not repeated here —
   duplicating two lists just means both will drift)
 - **Categories**: all under `QG-tools`, in thirteen subcategories
@@ -83,7 +83,7 @@ After installation, **restart ComfyUI completely**; the console should show:
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.11.5  |  119 nodes loaded  |  13 categories
+  QG-tools v0.11.6  |  124 nodes loaded  |  13 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
@@ -328,11 +328,73 @@ Folder D:\photos + width 1024 / height 1024 + crop  →  image batch + mask batc
 Load limit 8 + start index 2  →  take at most 8 images starting from the 3rd
 ```
 
+- **Card and Browse folder**: all settings sit in one compact card (Folder / Size / Fit / Range / Subfolders). The folder row has a **Browse…** button that opens a folder browser (drive letters plus Input / Output / Home shortcuts, type or paste a path and press Enter to jump, click a subfolder to enter, ↑ for the parent, current folder shown at the bottom); "Use this folder" writes the path back into the folder field. Pasting a path straight into the card's field also works. Widget order and saved workflows are unchanged.
 - **Path**: enter an absolute path; UNC network paths (\\server\share) are rejected. Only jpg/jpeg/png/webp/tga/bmp are recognized.
 - **Scaling**: crop fills by center-cropping, pad scales proportionally and center-pads with a neutral background, stretch stretches; if both width and height are -1, the first image's size is used for the whole batch.
 - **Mask**: taken from the image alpha channel; images without alpha get an all-zero mask.
 - **Auto-refresh**: when images are added, removed, or modified in the folder, the node re-runs automatically, no manual clicking.
 - Division of labor with Load Image: that one loads a single image with a mask editor; this one batch-reads an entire folder.
+
+---
+
+## Load Image List (Mixed Sizes, One Image per Item)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_LoadImageList`) · written from scratch for a user request
+<!-- QG-ORIGIN:END -->
+
+Read every image in a folder as a list at its **own original size** — no scaling, no batch stacking: mixed sizes can go down the same single-image chain. Ordinary downstream nodes run once per item, and Export Image saves each result under its original name when the names output is wired into its filename input.
+
+```
+Folder D:/photos → image list (one item per picture, original size) + mask list + name list + count N
+name list → Export Image (filename input) → saved under original names (clashes get _001)
+```
+
+- **Card and Browse folder**: all settings sit in one compact card (Folder / Range / Subfolders). The folder row has a **Browse…** button that opens the same folder browser as Load Image Folder (drive letters plus Input / Output / Home shortcuts, Enter to jump to a typed path, click into subfolders, ↑ for the parent); "Use this folder" writes the path back into the folder field. Widget order and saved workflows are unchanged.
+- **Versus Load Image Folder**: that one scales everything to one width x height and stacks a batch (for batch-style chains); this one never resizes and gives one item per picture, for mixed sizes processed one by one and saved under original names.
+- **Path and filters**: absolute paths, UNC network paths refused; only jpg/jpeg/png/webp/tga/bmp; sorted by path; load limit, start index and include subfolders work like Load Image Folder.
+- **Outputs**: `images` (each [1,H,W,C], EXIF orientation applied), `masks` (each [1,H,W], 1 - alpha, all zero without alpha), `names` (same order, no folders), `count`.
+- **Save under original names**: wire `names` into Export Image's `filename` input; the extension follows the export format, clashes become `_001`, `_002` and never overwrite; keep the chain one-in-one-out and in order — the export node raises an error if it receives several images per call.
+- **Auto-refresh**: adding, removing or modifying files in the folder re-runs the node.
+
+---
+
+## Export Image List (whole list in one call, saved under original names)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_ExportImageList`) · written from scratch for a user request
+<!-- QG-ORIGIN:END -->
+
+Save a whole list of images **in one call**: wire the image list and the name list in, and every picture is written under its own original name. Division of labor with Export Image: that one is an ordinary node — when a list output is wired to it, ComfyUI runs it once per image; this one receives the entire list at once, so mixed sizes, any count, and a name list aligned item by item all finish in a single execution, suited to the end of a Load Image List chain.
+
+```
+image list (Load Image List) → …chain… → Export Image List (images / names) → saved under original names (clashes get _001)
+```
+
+- **Card and Browse folder** — all settings sit in one compact card (Format / Quality / Chroma / Alpha / Naming / Prefix / Save to); rows the current format does not use are dimmed and disabled (quality for PNG, chroma unless JPEG); the Save to row has a **Browse…** button that opens the same folder browser as Load Image Folder and writes the folder back on "Use this folder". Widget order and saved workflows are unchanged
+- **Whole list in one call** — an `is_input_list` node: it gets all images and all names at once and encodes each frame independently without stacking tensors; an item that carries a batch (`[B,H,W,C]`) is split into one file per frame
+- **Naming** — `keep` (default, the original name from the names list, folder and source extension stripped) / `prefix` (`filename_prefix` in front of the original name) / `suffix` (`filename_prefix` after it) / `number` (ignore the names, count `prefix_00001_` like Export Image)
+- **Names kept, never overwritten** — a taken name gets `_001`, `_002`; invalid characters become underscores; an empty or dots-only name falls back to numbered naming
+- **Count mismatch falls back** — when the names list does not match the images, numbered naming is used and the node output notes "names 2 entries for 4 images"; an unwired names input uses numbered naming directly
+- **Format and quality parameters follow Export Image** — `format` JPEG / PNG / WEBP, `quality` (JPEG / WEBP), `chroma subsampling` (JPEG), `transparency handling` (white / black / keep alpha); directory safety, thumbnail previews for custom folders and never-skipped-by-cache work the same
+- **Templates** — in `filename_prefix`, `%INDEX%` is the frame position in the whole list and `%BATCH%` the total frames; date/time and `%width%`-style variables work like Export Image. `save_path` templates are resolved once for the whole list
+- **Two list outputs** — `images`: the incoming list passed straight through; `files`: absolute paths of the written files, in the same order
+
+| Direction | Name | Description |
+|---|---|---|
+| Input | `Images` | Image list (wire Load Image List's images output) |
+| Input (optional) | `Names` | File name list (wire Load Image List's names output), one name per image |
+| Input | `Format` | JPEG / PNG / WEBP |
+| Input | `Quality` | 1–100, default 90 (JPEG / WEBP only) |
+| Input | `Chroma subsampling` | 4:4:4 / 4:2:2 / 4:2:0 (JPEG only) |
+| Input | `Transparency handling` | Composite onto white / composite onto black / keep transparency |
+| Input | `Naming` | keep / prefix / suffix / number |
+| Input | `Filename prefix` | Word used by numbered naming and prefix/suffix naming; date/time and sequence templates supported |
+| Input (optional) | `Save path` | Target directory; empty = `output` |
+| Output | `Images` | The incoming image list passed straight through (list) |
+| Output | `Files` | Absolute paths of the written files (list) |
+
+> Original. Encoding, directory resolution, templates and exclusive claiming reuse this pack's Export Image implementation, so naming rules and safety policy match exactly.
 
 ---
 
@@ -1036,7 +1098,7 @@ just a card drawn on the canvas.
 | Section | Content |
 |---|---|
 | Title / Subtitle / Author | Card header, plain text, click the pencil to edit |
-| Body | Markdown: headings, lists, code blocks, and links are supported |
+| Body | Markdown: headings, ordered/unordered lists, code blocks, links, pipe tables, and four colour tags `[teal]` / `[green]` / `[amber]` / `[glow]` (plain text only; up to 200,000 characters) |
 | Models | Models needed by the workflow: name, target folder, download button |
 | Node packs | Dependent custom node packs: package name, repository URL, node class used for detection |
 | Links | Your own links (GitHub, Civitai, tutorials…) |
@@ -1044,14 +1106,39 @@ just a card drawn on the canvas.
 ### Automatic Check Against Local Installs
 
 - **Model rows**: clicking `↻ check files` checks whether the file exists in the corresponding `ComfyUI/models/<folder>`.
-- **Node pack rows**: uses the "detection node class" to determine whether the pack is installed locally; if installed, marked `✓ Installed`, otherwise `Missing` with a "Get it" button.
-- Files elsewhere (e.g. in another subfolder) are also pointed out, and it can even hint which row of which LoRA Loader needs to point there.
+- **Node pack rows**: uses the "detection node class" to determine whether the pack is installed locally.
+  Installed packs show `✓ Installed`. When that node is missing but the pack itself is already loaded (this
+  plugin's own row, or a matching folder under `custom_nodes`), the row knows the version is old and offers
+  **Update**; packs not installed show **Install**. Both open **ComfyUI-Manager** (the update list / custom node
+  manager on newer versions, the Manager menu as a fallback) and toast a reminder to restart ComfyUI afterwards;
+  the ↗ link to the repository stays next to them. Without ComfyUI-Manager, uninstalled packs keep the old
+  "Get it" link.
+- **Old folder names** `clip` / `unet` are checked as `text_encoders` / `diffusion_models`, the names ComfyUI uses now
+  (`/models` only lists the new names); the folder heading shows the new name too.
+- **Shared folders** (`extra_model_paths.yaml`, Stability Matrix and similar launchers) count as well; a small line
+  under the folder heading names the extra paths ("also read from ...").
+- Files elsewhere (e.g. in a subfolder) are also pointed out. When only one copy of the file exists in its folder and
+  a loader in the workflow still asks for the bare file name (which ComfyUI marks red), the note **points that loader
+  at the found copy automatically** and says so in the row tooltip; with two or more copies only the author knows
+  which is right, so the row still shows `in <subfolder>/` with a "Use it" button. Turn the automatic pointing off in
+  **Settings → QG-tools → Workflow → Workflow Note → Point loaders at a model's only copy in a subfolder (QG)**.
 
 ### Layout and Data
 
-- Two layouts: **Card** (default, full styling) and **Banner** (just a title label).
+- Three layouts: **Card** (default, full styling), **Banner** (just a title label) and **Info tile**.
+- An **Info tile** puts a single button on the canvas (icon + title): a book for guides, a download arrow when
+  the title says Download models or the card only has model rows. Click it to open a reader that shows the full
+  card (body, models, node packs, links — with the same checks and buttons), with **Edit** and **Close** in its
+  header. Switching to Info tile shrinks the node to button height; the striped grip in the bottom-right corner
+  resizes by dragging without moving the node, or focus it and use the arrow keys (Shift for smaller steps).
 - Card content is stored in a hidden STRING field on the node (JSON), so saving, undo, and API format all go through ComfyUI's native paths.
 - The editor has two tabs, Form and "Raw JSON"; the JSON tab is how you copy-paste the card to someone else.
+- Under the How-to field, the **Preview formatting** fold-out renders the current Markdown live with the same
+  renderer the card uses (headings, lists, tables, colour tags, links), updating as you type; an accent colour
+  change is reflected in the preview too.
+- **Body text is capped at 200,000 characters** (about a 140-page manual): the editor shows a live count and turns
+  it red past the limit; saving then says how many characters over it is and is refused, with your text still in the
+  box until you shorten it. The JSON tab enforces the same cap and the 60-row list cap, never truncating silently.
 - Every row in the Models, Node packs and Links tables has a six-dot drag handle on the far left:
   hold and drag up or down to reorder, applied on release; the card renders in that order, so rows in the same folder end up grouped together.
 
@@ -3073,6 +3160,29 @@ Image + Mask → [Kandinsky SR2 Masked Dual] → Image
 
 ---
 
+## Kandinsky SR2 Whole Upscale (no tiling)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Source**: Original (`QG_KandinskyWholeUpscale`)
+<!-- QG-ORIGIN:END -->
+
+Kandinsky ImageSR 2.0 whole-image super-resolution: the full picture is encoded once, run through the DiT once and decoded once - no tiling and no stitching.
+
+```
+Image → [Kandinsky SR2 Whole Upscale] → Image
+         Model / VAE / Scale Factor / Creativity / Decode mode
+```
+
+- **Compared with "Kandinsky SR2 Upscale"**: that node cuts the picture into 1024-pixel tiles, upscales each tile and feather-blends them back, which suits arbitrarily large images. This node sends the whole picture through the model in one pass, so there are no tile seams, at the cost of memory and time growing quickly with output area (a 1024x1024 output is about one tile of the tiled node; 2048x2048 has 4x the tokens and about 16x the attention cost).
+- **Sizes**: 1x/2x/4x outputs are exact integer multiples. When a side is not a multiple of 16, the image is padded to the next multiple with replicate padding (right/bottom), then cropped back to the target size after decoding. 8x/16x run as a two-stage cascade (long edge capped at 12288), each stage still whole-image.
+- **Scale factor / creativity / refine creativity**: same as in Kandinsky SR2 Upscale (1x native enhancement, 2x/4x single pass, 8x/16x cascade; creativity 0-8; refine creativity applies to the second cascade stage only).
+- **Decode mode**: `fast` (default) uses the quick VAE path; `bf16` forces BF16 decode; `stock` uses the standard VAE decode as a reference/debug option. Non-CUDA setups fall back to the standard path automatically.
+- **Sharpen strength / sigma / color align**: 1x only, identical meaning to Kandinsky SR2 Upscale.
+- **Timestep override / kernel backend**: same as in Kandinsky SR2 Upscale.
+- **Out of memory**: raises a clear error suggesting the tiled "Kandinsky SR2 Upscale" node; it never silently falls back to tiling.
+
+---
+
 ## Realign to Source
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -3345,6 +3455,8 @@ and final quality is decided by the save node; that earlier knob only ruins the 
 
 So here the quality knob is placed at **the step that actually encodes**:
 
+- **Collapsed by default + gear panel at bottom right** — the node keeps a black preview stage on screen, with a small gear button at the bottom right (the same one as the Load Image footer; it lights up while the panel is open): clicking it opens a floating panel holding the six rows (Format / Quality / Chroma / Alpha / Prefix / Save to). Rows the current format does not use are dimmed and disabled (quality for PNG, chroma unless JPEG), and picking "Keep" under JPEG snaps straight back to white; the Save to row has a **Browse…** button that opens the same folder browser as Load Image Folder and writes the folder back on "Use this folder". Click outside / Esc / × / the gear again closes it; widget order and saved workflows are unchanged
+- **Two-layer preview frame (same as Image Compare / Load Image)** — default size matches Image Compare (430x645); the content and preview sit inside a thin teal rounded outer frame, with the same pure black stage as Image Compare inside (1px teal border, 6px radius, image centered; before running it shows "Run once to load the export preview"); the footer bar shows the dimensions on the left, the saved filename plus format in the middle (e.g. `ComfyUI_00001_.jpg · JPEG`), and the gear at the bottom right, fully inside the outer frame
 - **Three formats** — `JPEG` (lossy, smallest) / `PNG` (lossless, largest) / `WEBP` (a compromise, supports transparency)
 - **`Quality` affects JPEG / WEBP only** — PNG is lossless, so the value is ignored (compression level fixed at 4,
   the same as native SaveImage)
@@ -3366,6 +3478,7 @@ So here the quality knob is placed at **the step that actually encodes**:
   1600 is saved separately to `temp` for the node to display, without saving another full image just for the preview
 - **Never skipped by caching** — the save node really writes to disk every time; it won't skip saving because "the input hasn't changed"
 - **A passthrough output on the right** — the incoming image batch leaves unchanged, without re-encoding, so the node can sit in the middle of a chain and keep sending images downstream while saving a copy
+- **Optional `Filename` input (save under original names)** — wire Load Image List's names output here: the node then runs once per image and writes each file under its own name (extension follows the chosen format); a taken name gets `_001`, `_002` instead of being overwritten. Leave it unwired for prefix + counter naming. The chain in between must stay one-in-one-out and keep order; a call that receives several images raises a clear error
 
 | Direction | Name | Description |
 |---|---|---|
@@ -3376,6 +3489,7 @@ So here the quality knob is placed at **the step that actually encodes**:
 | Input | `Transparency handling` | Composite onto white / composite onto black / keep transparency |
 | Input | `Filename prefix` | Prefix + date/time and sequence-number templates |
 | Input (optional) | `Save path` | Target directory; empty = `output` |
+| Input (optional) | `Filename` | One name per image (wire Load Image List's names output): saved under that name, extension follows the format, clashes get `_001`; unwired uses prefix + counter |
 | Output | `Image` | The incoming image batch, passed straight through unchanged (no re-encoding) |
 
 > Original. Only borrowed the conclusion from similar nodes that "the quality knob belongs at the encoding step"; no code was ported.
@@ -3653,6 +3767,31 @@ Edited image -> Keep Detail (detail source = original) -> output image
 
 ---
 
+## High/Low Frequency Detail Restore (high-frequency detail on a low-frequency base + mask)
+
+<!-- QG-ORIGIN:BEGIN -->
+> **Origin**: Original (`QG_FrequencyDetailRestore`) - based on the approach of ComfyUI_LayerStyle (MIT) "LayerUtility: HLFrequencyDetailRestore"; code written from scratch
+<!-- QG-ORIGIN:END -->
+
+Splits a picture into low frequencies (shapes, colour) and high frequencies (texture, detail): the base picture is low-passed so only shapes and colour stay, then the detail picture's high frequencies are laid on top. Use it to carry one picture's texture onto another, or with a mask to restore only part of the detail.
+
+```
+Base image + Detail image + Keep high 64 / Erase low 32 / Mask blur 16  ->  restored image
+Keep high 0  ->  no detail is laid on (only the low-passed base)
+Erase low 0  ->  base stays sharp; the detail's high frequencies go straight on top
+```
+
+- **Keep high freq**: high-frequency radius in pixels. Detail smaller than this blur radius comes back; larger values keep more fine detail (and more mid frequency); 0 keeps none.
+- **Erase low freq**: low-pass radius in pixels for the base. The base is blurred by this first so its own texture is removed before the detail goes on; 0 leaves the base as it is.
+- **Mask blur**: feather radius for the mask edge; only used when a mask is present.
+- **Mask**: optional. White restores detail, black keeps the original image; when no mask is wired in and the detail picture has an alpha channel, that alpha is used as the mask.
+- A detail picture of another size is resized to the base size first; batches of 1 frame broadcast, other mismatched frame counts raise an error.
+- Output matches the base size; the base's alpha and extra channels pass through unchanged; an unpainted 64x64 all-zero mask raises the usual "paint a mask" error.
+- Pure torch: small radii use gaussian convolution, large radii a three-pass box approximation, so big radii stay fast.
+- The node is a custom-drawn card: three number boxes (Keep high / Erase low / Mask blur, in px) - drag left/right to scrub, click to type, chevrons to step (Shift = fine), or drag a label. The native sliders stay (hidden, not removed), so saving, undo, API export and widget-to-input links keep working.
+
+---
+
 ## Ignore Groups
 
 <!-- QG-ORIGIN:BEGIN -->
@@ -3900,7 +4039,7 @@ This project is released under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) fo
 
 Node extraction sources:
 
-Of the 119 nodes, **0 are ported** and **119 are original** — of those, 70
+Of the 124 nodes, **0 are ported** and **124 are original** — of those, 75
 were inspired by others' ideas but rewritten from scratch, 26 come from the author's own older plugins, and 23 were written from zero.
 The criterion: **original if the code was written in-house; ported if whole blocks were copied** —
 referencing someone else's idea but implementing the code yourself still counts as original (the reference is still credited); only wholesale copying of upstream, changing just names

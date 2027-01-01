@@ -9,8 +9,8 @@
  * widget-to-input 链接保持原样；模式切换时节点高度随实际行数收紧或增高。
  */
 import { app } from "/scripts/app.js";
-import { chainCallback, notifyQgChange, zhPair } from "../shared/index.mjs?v=202612291715";
-import { hideWidget } from "../shared/widget_visibility.mjs?v=202612291715";
+import { chainCallback, notifyQgChange, zhPair } from "../shared/index.mjs?v=202701011340";
+import { hideWidget } from "../shared/widget_visibility.mjs?v=202701011340";
 
 const NODE_TYPE = "QG_AlignImage";
 const STYLE_ID = "qgtools-align-image-css";

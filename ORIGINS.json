@@ -7,8 +7,8 @@
     "ported": "搬运 —— 整段照抄上游代码，只改类名 / 节点 ID / 分类 / 显示名 / 中文文案，逻辑一行没动"
   },
   "counts": {
-    "total": 119,
-    "original": 119,
+    "total": 124,
+    "original": 124,
     "ported": 0
   },
   "upstreams": {
@@ -1631,6 +1631,58 @@
         "relation": "own"
       },
       "note": "2026-12-28 从作者自有插件 ComfyUI-QG-Retouch v0.2.6 合并进来（用户明确确认可直接搬）：核心模板、场景冲突过滤、改文字双输入兼容逻辑原样保留，仅按 QG-tools 规范把 CATEGORY / display_name / description / tooltip 英文化，中文收进 locales/zh/nodeDefs.json。scene 的十个中文场景名作为预设模板数据保留；language 的「中文 / English」走 combo 两套豁免。前端卡片 web/retouch_cards/index.js 同源合并，复用共享隐藏与尺寸模块。自带 71 项契约测试通过。"
+    },
+    {
+      "id": "QG_FrequencyDetailRestore",
+      "display": "高/低频细节恢复",
+      "file": "nodes/qg_frequency_detail_restore.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户截图给出 LayerStyle「图层工具：高/低频细节恢复」（LayerUtility: HLFrequencyDetailRestore，MIT），要求写一个等价节点；代码完全自己实现，只用 torch，不依赖 cv2/PIL，零行复制。参数口径与参考节点一致：keep_high_freq / erase_low_freq / mask_blur（INT 0..1023，默认 64 / 32 / 16，滑条）+ 可选 mask；detail_image 带 alpha 时 alpha 当遮罩（与参考节点一致）。算法：base = blur(image, erase_low_freq)、high = detail_image - blur(detail_image, keep_high_freq)、restored = clamp(base + high, 0, 1)、按遮罩与原图混合（白恢复细节、黑保留原图）。低通小 sigma（≤4）用可分离高斯卷积、大 sigma 用三次箱式近似（O(像素数)，半径 1023 在 64×64 上约 0.05 秒）；与 LayerStyle 原节点 7 组对照 MAD≈0.002~0.003（其 8bit 往返量化差）。附带 tools/_check_qg_frequency_detail_restore.py 57 项（对照 + 退化恒等 / 遮罩 / 批处理 / 极端形状 / 通道 dtype / 语义 / detail alpha），已收进 regress。",
+      "reference": {
+        "plugin": "ComfyUI_LayerStyle",
+        "node": "LayerUtility: HLFrequencyDetailRestore",
+        "license": "MIT",
+        "relation": "idea"
+      }
+    },
+    {
+      "id": "QG_KandinskyWholeUpscale",
+      "display": "Kandinsky SR2 整图超分",
+      "file": "nodes/qg_kandinsky.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点，追加在既有 nodes/qg_kandinsky.py（与 QG_KandinskyUpscale / QG_KandinskyMaskedDual 同一平铺源文件）。用户在既有分块超分节点之外要求新增一个「不含分块」的 kandinsky-imagesr-2.0 超分节点：整张图一次编码、一次 DiT 前向（RoPE 按实际 latent 尺寸构造）、一次解码，不切块也不拼接。算法与既有 engine 共享时间步/VAE/保锐/色彩对齐逻辑，新增 engine.upscale_whole / _upscale_whole_single / _denoise_whole 三个函数与解码档位 fast/bf16/stock；8/16 倍沿用两阶段级联的尺寸计划但每段整图。零第三方代码复制；只依赖 ComfyUI 原生接口与既有子包。"
+    },
+    {
+      "id": "QG_LoadImageList",
+      "display": "加载图像列表",
+      "file": "nodes/qg_load_image_list.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户需求：与 QG_LoadImageFolder（统一缩放成一个 batch）互补的混合尺寸逐张加载。代码完全自己实现，零行复制：不缩放、不拼张量，每张图各自成一个 list 项（is_output_list=True）；复用 QG_LoadImageFolder 的文件夹解析/排序/指纹/UNC 拒绝口径与进度条。输出 images（每项 [1,H,W,C]，EXIF 方向已校正）、masks（每项 [1,H,W]，1 - alpha，无 alpha 全零）、names（同顺序文件名，供 Export Image 的可选 filename 输入按原名保存）、count。混合标量+list 输出的 V3 写法与本包 QG_TiledUpscale 同先例；ComfyUI 执行器会把 list 输出自动逐项喂给下游普通节点。自带 tools/_check_load_image_list.py（离线断言，含导出节点 filename 对接）收进 regress。"
+    },
+    {
+      "id": "QG_ExportImageList",
+      "display": "导出图像列表",
+      "file": "nodes/qg_export_image_list.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "自写节点。用户需求：QG_LoadImageList（混合尺寸逐张 list）+ QG_ExportImage 的 filename 输入之外的 is_input_list 版整表导出——一次调用收到整列图像与文件名列表，整表按原名落盘。代码完全自己实现，零行复制：复用本包 QG_ExportImage 的内部函数（_to_pil / _save_options / _resolve_directory / _claim_named / _claim_name / _clean_name / _expand_template / _next_counter / _unique_file）做编码、目录解析、模板与独占占位；节点层做 is_input_list 拆包（images 顶层 list、4D 项按批拆帧、标量控件 _one）、names 对齐（逐帧 > 按顶层项 > 回退编号）、naming 四模式（keep/prefix/suffix/number）。输出 images（列表直通）与 files（落盘路径列表），ui 回执同 QG_ExportImage 并可追加数量不匹配提示。自带 tools/_check_export_image_list.py（离线 63 项断言）收进 regress。"
+    },
+    {
+      "id": "QG_FolderQueueNext",
+      "display": "逐张队列",
+      "file": "nodes/qg_folder_queue_next.py",
+      "origin": "original",
+      "upstream": null,
+      "note": "参考 Newgolem-gg/ComfyUI-FolderQueue（MIT）单节点 FolderQueueNext 的用法思路，结合 2026-12-31 开发资料包合入。按 QG-tools V3 规范实现：io.ComfyNode + io.Schema（outputs=[]、is_output_node=True、hidden 用 io.Hidden.prompt/unique_id/extra_pnginfo 并从 cls.hidden 取）、全英文 ASCII 的 description / tooltip / 控制台日志（前缀 [QG-tools] Folder Queue:）、中文只出现在 SEARCH_ALIASES；文件夹枚举直接复用本包 qg_load_image_folder._list_images / _resolve_folder，保证计数与加载同源；支持显式 loader_node_id 与自动识别 QG_LoadImageFolder / LoadImageListFromDir*、首轮自动计数并锁定 total、强制 image_load_cap=1、seed_mode=from_index 与 seed_targets、入队结构与本机 server.py 一致（6 元组 + server.number += 1 + loop.call_soon_threadsafe），全程 fail-soft 不影响当前图。自带 tools/_check_folder_queue_next.py（17 项离线断言）收进 regress。",
+      "reference": {
+        "plugin": "ComfyUI-FolderQueue",
+        "node": "FolderQueueNext",
+        "license": "MIT",
+        "relation": "idea"
+      }
     }
   ],
   "sections": [
@@ -2331,6 +2383,36 @@
       "anchor": "## 修图指令构造器",
       "nodes": [
         "QG_RetouchPrompt"
+      ]
+    },
+    {
+      "anchor": "## 高/低频细节恢复",
+      "nodes": [
+        "QG_FrequencyDetailRestore"
+      ]
+    },
+    {
+      "anchor": "## Kandinsky SR2 整图超分",
+      "nodes": [
+        "QG_KandinskyWholeUpscale"
+      ]
+    },
+    {
+      "anchor": "## 加载图像列表（混合尺寸逐张读出）",
+      "nodes": [
+        "QG_LoadImageList"
+      ]
+    },
+    {
+      "anchor": "## 导出图像列表（整表一次保存，按原名落盘）",
+      "nodes": [
+        "QG_ExportImageList"
+      ]
+    },
+    {
+      "anchor": "## 逐张队列（一张图一个 prompt，中间张量逐张释放）",
+      "nodes": [
+        "QG_FolderQueueNext"
       ]
     }
   ],

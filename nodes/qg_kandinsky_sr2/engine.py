@@ -687,6 +687,236 @@ def _upscale_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
     return torch.stack(output, dim=0)
 
 
+# 整图不分块模式的公开解码档位（fast / bf16 / stock）。
+# 分块模式的旧名字也接受，只为调用方便；整图没有拼接环节，pixel/latent 两种旧名等价。
+WHOLE_DECODE_MODES: tuple[str, ...] = ("fast", "bf16", "stock")
+# VAE 空间下采样 8 + DiT patch 2x2 → 整图像素边长需为 16 的倍数。
+WHOLE_PIXEL_MULTIPLE = 16
+_WHOLE_DECODE_TABLE: dict[str, tuple[bool, str | None]] = {
+    "fast": (True, None),
+    "bf16": (True, "bf16"),
+    "stock": (False, None),
+    "fast_pixel_blend": (True, None),
+    "fast_latent_blend": (True, None),
+    "bf16_fused_pixel_blend": (True, "bf16"),
+    "exact_stock_pixel_blend": (False, None),
+}
+
+
+def resolve_whole_decode_mode(decode_mode: str) -> tuple[bool, str | None]:
+    """整图解码档位 → (是否使用快速 VAE 通道, 强制解码精度)；非法值明确报错。"""
+    key = str(decode_mode).strip().lower()
+    if key not in _WHOLE_DECODE_TABLE:
+        raise ValueError(
+            f"不支持的解码模式：{decode_mode}；可选 {list(WHOLE_DECODE_MODES)}")
+    return _WHOLE_DECODE_TABLE[key]
+
+
+def whole_target_size(width: int, height: int, factor: int) -> tuple[int, int]:
+    """整图超分的输出 (宽, 高)：1/2/4 为精确整数倍；8/16 受长边上限约束。"""
+    if factor in (1, 2, 4):
+        return width * factor, height * factor
+    return cascade_output_size(width, height, factor)
+
+
+def whole_pad_size(width: int, height: int) -> tuple[int, int]:
+    """把输出尺寸向右/下补到 WHOLE_PIXEL_MULTIPLE 的倍数（编码前 replicate 填充）。"""
+    m = WHOLE_PIXEL_MULTIPLE
+    return ((width + m - 1) // m) * m, ((height + m - 1) // m) * m
+
+
+def _denoise_whole(loaded: LoadedDenoiser, latent: torch.Tensor,
+                   timestep: float, backend=None) -> torch.Tensor:
+    """整图单次 DiT 前向：RoPE 按整张 latent 的实际 h×w 构造，不做任何分块。
+
+    与 _denoise 的单块路径口径一致；显存不足时给出可操作的提示（改用分块节点）。
+    """
+    patcher = loaded.patcher
+    net = loaded.network
+    device = patcher.load_device
+    compute = getattr(loaded, "compute_dtype", None) or torch.bfloat16
+    lat_h, lat_w = int(latent.shape[-2]), int(latent.shape[-1])
+    if lat_h % 2 or lat_w % 2:
+        raise ValueError(
+            f"整图 latent 尺寸须为偶数（收到 {lat_h}x{lat_w}）："
+            "像素边长需为 16 的倍数（VAE 8 倍下采样 + DiT 2x2 patch）。")
+    comfy.model_management.load_models_gpu([patcher])
+    rope = net.rope_for(lat_h, lat_w, device)
+    row = net.row_of(timestep)
+    if backend is None:
+        backend = getattr(loaded, "backend", None)
+    x = latent.to(device=device, dtype=compute)
+    try:
+        with torch.inference_mode():
+            pred = net(x, row, rope=rope, backend=backend)
+            if compute == torch.float16 and not bool(torch.isfinite(pred).all()):
+                fallback = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+                del pred, x
+                x = latent.to(device=device, dtype=fallback)
+                pred = net(x, row, rope=rope, backend=backend)
+            return latent - timestep * pred.float().cpu()
+    except RuntimeError as exc:
+        if "out of memory" in str(exc).lower():
+            comfy.model_management.soft_empty_cache()
+            raise RuntimeError(
+                "整图不分块超分显存不足：整张图（latent %dx%d）一次性送进 DiT，"
+                "显存占用随输出面积快速增长。请降低输入尺寸或倍率，"
+                "或改用带分块的「Kandinsky SR2 超分」节点。" % (lat_h, lat_w)) from exc
+        raise
+
+
+def _decode_whole(fast: FastVAE | None, vae, corrected: torch.Tensor) -> torch.Tensor:
+    """整图解码：corrected latent [1,C,h,w] → [1,H,W,3]（CPU float32，0..1）。"""
+    with torch.inference_mode():
+        raw = (corrected / VAE_SCALE).to(device=vae.device, dtype=vae.vae_dtype)
+        decoded = _fast_decode(fast, vae, raw)
+        rgb = decoded.float().cpu().clamp(0, 1)
+        if rgb.ndim == 4 and rgb.shape[1] in (3, 4) and rgb.shape[-1] not in (3, 4):
+            rgb = rgb.movedim(1, -1)  # 兜底：BCHW -> BHWC
+        return rgb
+
+
+def _upscale_whole_single(loaded: LoadedDenoiser, vae, images: torch.Tensor,
+                          factor: int, creativity: int, override: Any = "auto",
+                          decode_mode: str = "fast",
+                          sharpen_strength: float = 1.0,
+                          sharpen_sigma: float = 1.5,
+                          color_align_mode: str = "off") -> torch.Tensor:
+    """整图单次超分（不分块）：整张图一次编码、一次 DiT 前向、一次解码。
+
+    与 _upscale_single 的口径一致（1/2/4 倍、1x 保锐与色彩对齐、alpha 透传），
+    区别只是不切块：先把整张图 bicubic 放大到目标尺寸，再按 16 的倍数对称补齐，
+    整张 latent 直接进 DiT（RoPE 按实际尺寸构造），解码后裁回目标尺寸。
+    """
+    if factor not in (1, 2, 4):
+        raise ValueError("单次超分倍率只支持 1、2、4")
+    if not 0 <= creativity <= 8:
+        raise ValueError("创造力必须在 0～8 之间")
+    use_fast, decode_precision = resolve_whole_decode_mode(decode_mode)
+    timestep = resolve_timestep(factor, creativity, override, loaded.baked)
+
+    has_alpha = images.shape[-1] == 4
+    alpha = images[..., 3:4].permute(0, 3, 1, 2).float().cpu() if has_alpha else None
+    source = _as_bchw(images)
+
+    fast: FastVAE | None = None
+    if use_fast:
+        candidate = FastVAE(vae, decode_precision or "auto")
+        if candidate.usable:
+            fast = candidate
+    _prepare_models(loaded, vae, fast)
+
+    output: list[torch.Tensor] = []
+    for i in range(source.shape[0]):
+        comfy.model_management.throw_exception_if_processing_interrupted()
+        src = source[i:i + 1]
+        h, w = int(src.shape[-2]), int(src.shape[-1])
+        target_w, target_h = whole_target_size(w, h, factor)
+        work = src
+        if (target_w, target_h) != (w, h):
+            work = F.interpolate(src, size=(target_h, target_w),
+                                 mode="bicubic", align_corners=False).clamp(0, 1)
+        pad_w, pad_h = whole_pad_size(target_w, target_h)
+        if (pad_w, pad_h) != (target_w, target_h):
+            work = F.pad(work, (0, pad_w - target_w, 0, pad_h - target_h),
+                         mode="replicate")
+        with torch.inference_mode():
+            raw = _fast_encode(fast, vae, work)
+            latent = (raw.float() * VAE_SCALE).cpu()
+        del raw
+        corrected = _denoise_whole(loaded, latent, timestep)
+        del latent
+        rgb = _decode_whole(fast, vae, corrected)   # [1, pad_h, pad_w, 3]
+        del corrected
+        if rgb.shape[1] != target_h or rgb.shape[2] != target_w:
+            rgb = rgb[:, :target_h, :target_w]
+        # 1x 保锐 / 色彩对齐只对 1x 生效（与 _upscale_single 同口径）。
+        if factor == 1 and sharpen_strength > 0:
+            rgb = residual_sharpen(rgb, src, sigma=sharpen_sigma, strength=sharpen_strength)
+        if factor == 1 and color_align_mode != "off":
+            rgb = color_align(rgb, src, color_align_mode)
+        if has_alpha:
+            a = F.interpolate(alpha[i:i + 1], size=(target_h, target_w),
+                              mode="bilinear", align_corners=False)[0]
+            rgb = torch.cat([rgb, a.movedim(0, -1).unsqueeze(0)], dim=-1)
+        output.append(rgb[0])
+    return torch.stack(output, dim=0)
+
+
+def _upscale_whole_cascade(loaded: LoadedDenoiser, vae, images: torch.Tensor,
+                           factor: int, creativity: int, override: Any = "auto",
+                           decode_mode: str = "fast",
+                           refine_creativity: int | None = None) -> torch.Tensor:
+    """8x/16x 两阶段级联（不分块版）：每段都在整图上单次超分，尺寸计划与分块版一致。"""
+    plan = CASCADE_PLANS[factor]
+    out_w, out_h, stage_inputs = _cascade_stage_plan(
+        images.shape[2], images.shape[1], factor)
+    log.info("Kandinsky 整图级联 %dx：目标 %dx%d，%d 阶段", factor, out_w, out_h, len(plan))
+
+    working = images
+    for index, ((stage_factor, stage_creativity), wanted) in enumerate(zip(plan, stage_inputs)):
+        if working.shape[2] != wanted[0] or working.shape[1] != wanted[1]:
+            working = _resize_bhwc(working, wanted)
+        if index > 0 and refine_creativity is not None:
+            stage_c = int(refine_creativity)
+        else:
+            stage_c = creativity if stage_creativity is None else stage_creativity
+        working = _upscale_whole_single(
+            loaded, vae, working, stage_factor, stage_c,
+            "auto" if index else override, decode_mode,
+            sharpen_strength=0.0, sharpen_sigma=1.5, color_align_mode="off")
+    if working.shape[2] != out_w or working.shape[1] != out_h:
+        working = _resize_bhwc(working, (out_w, out_h))
+    return working
+
+
+def upscale_whole(loaded: LoadedDenoiser, vae, images: torch.Tensor,
+                  factor: int, creativity: int,
+                  override: Any = "auto",
+                  decode_mode: str = "fast",
+                  sharpen_strength: float = 1.0,
+                  sharpen_sigma: float = 1.5,
+                  refine_creativity: int | None = None,
+                  color_align_mode: str = "off",
+                  kernels: str | None = None) -> torch.Tensor:
+    """整图超分（不分块）主入口：整张图一次编码、一次 DiT、一次解码。
+
+    1/2/4 单次；8/16 走整图两阶段级联。保锐与色彩对齐只对 1x 生效；
+    refine_creativity 只对 8x/16x 的第二段生效；kernels 透传给融合核档位。
+    """
+    if kernels is not None and hasattr(loaded, "set_kernels"):
+        loaded.set_kernels(kernels)
+    if factor not in SUPPORTED_FACTORS:
+        raise ValueError(f"放大倍率只支持 {SUPPORTED_FACTORS}，收到 {factor}")
+    if not 0 <= creativity <= 8:
+        raise ValueError("创造力必须在 0～8 之间")
+    if factor in CASCADE_PLANS:
+        return _upscale_whole_cascade(loaded, vae, images, factor, creativity,
+                                      override, decode_mode, refine_creativity)
+    return _upscale_whole_single(loaded, vae, images, factor, creativity, override,
+                                 decode_mode, sharpen_strength, sharpen_sigma,
+                                 color_align_mode)
+
+
+def _cascade_stage_plan(width: int, height: int, factor: int):
+    """阶段输入尺寸计划：(out_w, out_h, stage_inputs)。
+
+    从最终目标反推每阶段的输入尺寸：第 i 段输入 = 目标 / (后续所有段倍率之积)，
+    这样每段输出都不会超过目标上限；第一段输入就是原图（保持保真度）。
+    """
+    plan = CASCADE_PLANS[factor]
+    out_w, out_h = cascade_output_size(width, height, factor)
+    target_w, target_h = out_w, out_h
+    stage_inputs: list[tuple[int, int]] = []
+    for sf, _ in reversed(plan):
+        stage_inputs.append((max(1, math.ceil(target_w / sf)),
+                             max(1, math.ceil(target_h / sf))))
+        target_w, target_h = stage_inputs[-1]
+    stage_inputs.reverse()
+    stage_inputs[0] = (width, height)
+    return out_w, out_h, stage_inputs
+
+
 def _upscale_cascade(loaded: LoadedDenoiser, vae, images: torch.Tensor,
                      factor: int, creativity: int, overlap: float,
                      tile_batch: int, override: Any,
@@ -700,21 +930,9 @@ def _upscale_cascade(loaded: LoadedDenoiser, vae, images: torch.Tensor,
     refine_creativity 可显式覆盖（建议 0-4，过高会产生伪细节）。
     """
     plan = CASCADE_PLANS[factor]
-    out_w, out_h = cascade_output_size(images.shape[2], images.shape[1], factor)
+    out_w, out_h, stage_inputs = _cascade_stage_plan(
+        images.shape[2], images.shape[1], factor)
     log.info("Kandinsky 级联 %dx：目标 %dx%d，%d 阶段", factor, out_w, out_h, len(plan))
-
-    # 从最终目标反推每阶段的输入尺寸：第 i 段输入 = 目标 / (后续所有段倍率之积)。
-    # 这样每段输出都不会超过目标上限，避免 16x 产生 16384² 的超大中间张量。
-    size_w, size_h = images.shape[2], images.shape[1]
-    target_w, target_h = out_w, out_h
-    stage_inputs: list[tuple[int, int]] = []
-    for sf, _ in reversed(plan):
-        stage_inputs.append((max(1, math.ceil(target_w / sf)),
-                             max(1, math.ceil(target_h / sf))))
-        target_w, target_h = stage_inputs[-1]
-    stage_inputs.reverse()
-    # 第一段输入就是原图（按计划结果可能与反推值一致，用原图保持保真度）。
-    stage_inputs[0] = (size_w, size_h)
 
     working = images
     for index, ((stage_factor, stage_creativity), wanted) in enumerate(zip(plan, stage_inputs)):

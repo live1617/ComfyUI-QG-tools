@@ -8,10 +8,10 @@
 //                        title: "LoRA Loader settings",
 //                        onChange: (values, key) => rerender(values) });
 
-import { makeScrubInput } from "./scrub_input.mjs?v=202612291715";
-import { BRAND } from "./index.mjs?v=202612291715";
-import { isAppShortcut, keepKeyInField } from "./canvas_passthrough.mjs?v=202612291715";
-import { zh } from "./zh.mjs?v=202612291715";
+import { makeScrubInput } from "./scrub_input.mjs?v=202701011340";
+import { BRAND } from "./index.mjs?v=202701011340";
+import { isAppShortcut, keepKeyInField } from "./canvas_passthrough.mjs?v=202701011340";
+import { zh } from "./zh.mjs?v=202701011340";
 import {
   isOverrideActive,
   isOverrideEntry,
@@ -19,7 +19,7 @@ import {
   overrideEnableValue,
   overrideIsCustom,
   schemaDefaults,
-} from "./node_settings.mjs?v=202612291715";
+} from "./node_settings.mjs?v=202701011340";
 
 const CSS_ID = "qgtools-settings-css";
 
@@ -443,7 +443,10 @@ export function openSettingsMenu({ scope, schema, anchor, title, onChange, initi
           for (const option of entry.options ?? []) {
             if (!entry.optionHints[option]) continue;
             const line = el("div");
-            line.append(el("span", "term", option), el("span", "detail", ` — ${entry.optionHints[option]}`));
+            // 术语用按钮上的显示名（optionLabels），与上面分段按钮一致；
+            // 没给 optionLabels 的仍是原始取值。
+            const term = entry.optionLabels?.[option] ?? option;
+            line.append(el("span", "term", term), el("span", "detail", ` — ${entry.optionHints[option]}`));
             list.append(line);
           }
           body.append(list);

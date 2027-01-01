@@ -431,6 +431,21 @@ export const NODE_ALIASES = {
     QG_RetouchPrompt: [
         "retouch prompt", "retouch prompt builder", "edit prompt", "inpaint prompt", "修图指令", "修图提示词", "修图指令构造器", "提示词", "qg",
     ],
+    QG_FrequencyDetailRestore: [
+        "frequency detail restore", "hl frequency detail restore", "h/l frequency detail restore", "high low frequency", "high-low frequency", "hf detail", "detail restore", "frequency separation", "detail recovery", "texture restore", "高低频", "高/低频细节恢复", "高低频细节恢复", "高频细节", "细节恢复", "细节还原", "qg",
+    ],
+    QG_KandinskyWholeUpscale: [
+        "kandinsky", "imagesr", "sr2", "whole upscale", "no tile", "no tiling", "single pass", "整图超分", "不分块", "整图", "无分块", "超分", "放大", "kandinsky 超分", "qg",
+    ],
+    QG_LoadImageList: [
+        "load image list", "image list", "load folder list", "mixed size images", "folder image list", "load images original size", "batch list", "加载图像列表", "图像列表", "混合尺寸", "逐张加载", "原尺寸加载", "qg",
+    ],
+    QG_ExportImageList: [
+        "export image list", "save image list", "export list", "save list", "batch save", "keep original names", "export images as list", "导出图像列表", "列表导出", "整表导出", "批量保存", "原名保存", "按原名保存", "导出", "保存", "qg",
+    ],
+    QG_FolderQueueNext: [
+        "folder queue", "queue next", "queue next image", "one prompt per image", "sequential batch", "auto queue folder", "逐张队列", "文件夹队列", "自动排队", "循环结束", "qg",
+    ],
 };
 
 export const NODE_ALIAS_COUNT = Object.keys(NODE_ALIASES).length;

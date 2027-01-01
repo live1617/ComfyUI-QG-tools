@@ -231,6 +231,23 @@ def _claim_name(path):
     return True
 
 
+def _claim_named(directory, stem, extension):
+    """按给定主文件名独占占位：先试原名，被占就依次 _001、_002…，绝不覆盖。"""
+    candidate = os.path.join(directory, stem + extension)
+    if _claim_name(candidate):
+        return os.path.basename(candidate), candidate
+    number = 1
+    while number <= 99999:
+        name = "%s_%03d%s" % (stem, number, extension)
+        candidate = os.path.join(directory, name)
+        if _claim_name(candidate):
+            return name, candidate
+        number += 1
+    raise OSError(
+        "[QG-tools] cannot find a free file name for %r in %s" % (stem, directory)
+    )
+
+
 def _to_pil(image, alpha_mode, allow_alpha):
     """把一张 [H,W,C] 的 0-1 张量变成 PIL 图像，按需处理透明通道。"""
     array = image.detach().to(device="cpu").float().numpy()
@@ -293,7 +310,10 @@ class QGExportImage(io.ComfyNode):
         "SaveImage (ComfyUI_00001_.png), and the prefix accepts %date:yyyyMMdd% / "
         "%time:HHmmss% templates plus %INDEX% / %BATCH%. The incoming image batch "
         "also leaves through a passthrough output unchanged, so the node can sit "
-        "in the middle of a chain."
+        "in the middle of a chain. The optional filename input takes one name per "
+        "image: wire the names output of Load Image List into it and each saved "
+        "file keeps its original name (with the chosen format's extension); a name "
+        "already taken gets _001, _002 instead of overwriting."
     )
     SEARCH_ALIASES = [
         "save",
@@ -313,7 +333,7 @@ class QGExportImage(io.ComfyNode):
     ]
 
     @classmethod
-    def validate_inputs(cls, subsampling=None, alpha_mode=None):
+    def validate_inputs(cls, subsampling=None, alpha_mode=None, filename=None):
         # 两个下拉中文遗留值在 LEGACY 表；具名跳过列表校验，值由 execute coerce 换回。
         return True
 
@@ -341,6 +361,10 @@ class QGExportImage(io.ComfyNode):
                     tooltip="Filename prefix -- the name only, no directory. Naming matches ComfyUI's own Save Image node exactly: the output looks like ComfyUI_00001_.png, a five digit counter that skips numbers already taken in the folder. Variables: %date:yyyyMMdd% for the date, %time:HHmmss% for the time, %INDEX% for the position in the batch, %BATCH% for the batch size; the native set %width% %height% %year% %month% %day% %hour% %minute% %second% %batch_num% works too."),
                 io.String.Input("save_path", optional=True, default="",
                     tooltip="Leave empty to write into ComfyUI's output folder. You can also give a subfolder name such as auto/2026, a full absolute path (D:\\pics\\today), a network share (\\\\NAS\\share\\pics), a path holding environment variables (%USERPROFILE%\\Desktop\\pics), or one starting with a tilde (~\\Desktop\\pics). System folders, drive roots and a bare drive letter such as D: are all refused."),
+                # 可选文件名输入：只做连线口。接 Load Image List 的 names（list）后
+                # 执行器会按张展开本节点，每次调用拿到一个文件名；不接线时保持原编号命名。
+                io.String.Input("filename", optional=True, extra_dict={"forceInput": True},
+                    tooltip="Optional. One file name per image, typically wired from Load Image List's names output: the file is saved under that name (extension follows the chosen format) and a taken name gets _001, _002 instead of being overwritten. Directories and the source extension are stripped. Unwired, filename_prefix and the usual counter naming are used."),
             ],
             outputs=[
                 io.Image.Output("images",
@@ -359,6 +383,7 @@ class QGExportImage(io.ComfyNode):
         alpha_mode="on-white",
         filename_prefix=DEFAULT_PREFIX,
         save_path="",
+        filename=None,
     ):
         # V1 装饰器 coerce 三个下拉值，V3 显式保留。
         format = coerce("QG_ExportImage", "format", format)
@@ -393,35 +418,54 @@ class QGExportImage(io.ComfyNode):
         last_prefix = None
         counter = 1
 
-        for index, image in enumerate(batch, start=1):
-            raw_prefix = filename_prefix or DEFAULT_PREFIX
-            height, width = int(image.shape[0]), int(image.shape[1])
-            prefix = _clean_name(
-                _expand_template(raw_prefix, moment, index, total, width, height, index - 1)
+        wanted = str(filename or "").strip()
+        if wanted and total != 1:
+            raise ValueError(
+                "[QG-tools] Export Image: the filename input takes one name per image, "
+                "but this call got %d images. Wire Load Image List's names output to it "
+                "(ComfyUI then runs this node once per image), or leave filename unwired "
+                "to use filename_prefix naming." % total
             )
-            if not prefix:
-                prefix = DEFAULT_PREFIX
 
-            if prefix != last_prefix:
-                counter = _next_counter(directory, prefix)
-                last_prefix = prefix
-
-            # 与原生 SaveImage 完全同形：prefix_00001_.png
+        for index, image in enumerate(batch, start=1):
+            height, width = int(image.shape[0]), int(image.shape[1])
             picture = _to_pil(image, alpha_mode, allow_alpha)
-            attempts = 0
-            while True:
-                filename = "%s_%05d_%s" % (prefix, counter, extension)
-                target = os.path.join(directory, filename)
-                if _claim_name(target):
-                    break
+
+            stem = ""
+            if wanted:
+                # 只留文件名本身：目录、盘符、源扩展名都丢掉；非法字符交给 _clean_name。
+                base = wanted.replace("\\", "/").rsplit("/", 1)[-1]
+                stem = _clean_name(os.path.splitext(base)[0])
+
+            if stem:
+                out_name, target = _claim_named(directory, stem, extension)
+            else:
+                raw_prefix = filename_prefix or DEFAULT_PREFIX
+                prefix = _clean_name(
+                    _expand_template(raw_prefix, moment, index, total, width, height, index - 1)
+                )
+                if not prefix:
+                    prefix = DEFAULT_PREFIX
+
+                if prefix != last_prefix:
+                    counter = _next_counter(directory, prefix)
+                    last_prefix = prefix
+
+                # 与原生 SaveImage 完全同形：prefix_00001_.png
+                attempts = 0
+                while True:
+                    out_name = "%s_%05d_%s" % (prefix, counter, extension)
+                    target = os.path.join(directory, out_name)
+                    if _claim_name(target):
+                        break
+                    counter += 1
+                    attempts += 1
+                    if attempts > 99999:
+                        raise OSError(
+                            "[QG-tools] cannot find a free file name for prefix %r in %s"
+                            % (prefix, directory)
+                        )
                 counter += 1
-                attempts += 1
-                if attempts > 99999:
-                    raise OSError(
-                        "[QG-tools] cannot find a free file name for prefix %r in %s"
-                        % (prefix, directory)
-                    )
-            counter += 1
             try:
                 picture.save(target, **options)
             except Exception:
@@ -436,7 +480,7 @@ class QGExportImage(io.ComfyNode):
             if inside_output:
                 relative = os.path.relpath(directory, output_root).replace("\\", "/")
                 previews.append({
-                    "filename": filename,
+                    "filename": out_name,
                     "subfolder": "" if relative == "." else relative,
                     "type": "output",
                 })
@@ -444,7 +488,7 @@ class QGExportImage(io.ComfyNode):
                 # 自定义目录在 ComfyUI 的 /view 之外，另存一份缩略图供预览。
                 # 存整图会让大图耗时翻倍、磁盘也翻倍，节点上本来也只看得到缩略图。
                 os.makedirs(temp_root, exist_ok=True)
-                stem = os.path.splitext(filename)[0]
+                stem = os.path.splitext(out_name)[0]
                 preview_target = _unique_file(temp_root, "QG_export_" + stem, extension)
                 thumbnail = picture.copy()
                 thumbnail.thumbnail((PREVIEW_MAX_SIDE, PREVIEW_MAX_SIDE), Image.LANCZOS)

@@ -1,6 +1,6 @@
 import { app } from "/scripts/app.js";
-import { sizeFor } from "../shared/node_width.mjs?v=202612291715";
-import { zhPair } from "../shared/zh.mjs?v=202612291715";
+import { sizeFor } from "../shared/node_width.mjs?v=202701011340";
+import { zhPair } from "../shared/zh.mjs?v=202701011340";
 
 /**
  * QG 布局框 —— 自写 canvas 画板前端（经典前端与 Nodes 2.0 通用）。

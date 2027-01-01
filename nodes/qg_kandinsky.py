@@ -14,7 +14,7 @@ from comfy_api.latest import io
 
 from .qg_kandinsky_sr2 import checkpoint, engine
 from .qg_kandinsky_sr2.constants import COMPUTE_DTYPE_CHOICES, DECODE_MODES
-from .qg_kandinsky_sr2.engine import COLOR_ALIGN_MODES
+from .qg_kandinsky_sr2.engine import COLOR_ALIGN_MODES, WHOLE_DECODE_MODES
 from .qg_kandinsky_sr2.fused_triton import KernelBackend
 
 KERNEL_MODES = list(KernelBackend.VALID_MODES)
@@ -244,12 +244,77 @@ class QGKandinskyMaskedDual(io.ComfyNode):
             override=timestep_override, kernels=kernels))
 
 
+class QGKandinskyWholeUpscale(io.ComfyNode):
+    """整图不分块超分：整张图一次编码、一次 DiT、一次解码，不切块也不拼接。"""
+    @classmethod
+    def define_schema(cls):
+        models = _discover_models()
+        vaes = _discover_vaes()
+        return io.Schema(
+            node_id="QG_KandinskyWholeUpscale",
+            display_name="Kandinsky SR2 Whole Upscale",
+            category="QG-tools/Upscale",
+            description="Kandinsky ImageSR 2.0 whole-image super-resolution: the full picture goes through the model in one pass with no tiling (1x native enhancement, 2x/4x single pass, 8x/16x two-pass cascade). Memory grows quickly with output area; use the tiled Kandinsky SR2 Upscale for large pictures.",
+            search_aliases=["kandinsky", "imagesr", "sr2", "upscale", "whole", "no tile", "no tiling", "single pass", "超分", "放大", "整图", "不分块", "整图超分", "kandinsky 超分", "qg"],
+            inputs=[
+                io.Image.Input("image", tooltip="Image to upscale."),
+                io.Combo.Input("model", options=models, default=_default_model(models),
+                               tooltip="Kandinsky ImageSR 2.0 weights from models/diffusion_models."),
+                io.Combo.Input("precision", options=list(COMPUTE_DTYPE_CHOICES), default="auto",
+                               socketless=True,
+                               tooltip="Compute dtype for int8/BF16 weights: auto picks BF16; float16 saves VRAM."),
+                io.Combo.Input("vae", options=vaes, default=_default_vae(vaes),
+                               tooltip="FLUX.1 ae.safetensors from models/vae."),
+                io.Combo.Input("scale_factor", options=["1", "2", "4", "8", "16"], default="4", socketless=True,
+                               tooltip="1x native; 2x/4x single pass; 8x/16x two-pass cascade (long edge capped at 12288)."),
+                io.Int.Input("creativity", default=4, min=0, max=8, step=1, socketless=True,
+                             tooltip="0 most faithful, 4 balanced, 8 most detailed (may hallucinate)."),
+                io.Int.Input("refine_creativity", default=1, min=0, max=4, step=1, socketless=True,
+                             tooltip="8x/16x only: second-stage creativity (default 1 = faithful; higher may add fake detail)."),
+                io.Combo.Input("decode_mode", options=list(WHOLE_DECODE_MODES), default="fast",
+                               socketless=True,
+                               tooltip="VAE decode path: fast = quick fused path; bf16 = force BF16 decode; stock = standard VAE as a reference."),
+                io.Float.Input("sharpen_strength", default=1.0, min=0.0, max=2.0, step=0.05,
+                               socketless=True, tooltip="1x only: high-frequency re-injection strength; 0 disables it."),
+                io.Float.Input("sharpen_sigma", default=1.5, min=0.5, max=3.0, step=0.1,
+                               socketless=True, tooltip="1x only: Gaussian radius used to split low/high frequency."),
+                io.Combo.Input("color_align", options=list(COLOR_ALIGN_MODES), default="off", socketless=True,
+                               tooltip="1x only: align low-frequency color back to the source to suppress cast; off keeps model colors."),
+                io.String.Input("timestep_override", default="auto", socketless=True,
+                                tooltip="Explicit baked timestep (e.g. 0.18) or 'auto' to use the creativity ladder."),
+                io.Combo.Input("kernels", options=KERNEL_MODES, default="auto",
+                               optional=True, socketless=True, tooltip=KERNEL_TOOLTIP),
+            ],
+            outputs=[io.Image.Output("image", tooltip="Upscaled image.")],
+        )
+
+    @classmethod
+    def validate_inputs(cls, model, vae, image):
+        return True
+
+    @classmethod
+    def execute(cls, image, model, vae, scale_factor="4", creativity=4, refine_creativity=1,
+                decode_mode="fast", precision="auto", sharpen_strength=1.0,
+                sharpen_sigma=1.5, timestep_override="auto", color_align="off",
+                kernels="auto"):
+        loaded = _resolve_model(model, precision, kernels)
+        v = _resolve_vae(vae)
+        return io.NodeOutput(engine.upscale_whole(
+            loaded, v, image, int(scale_factor), int(creativity),
+            override=timestep_override, decode_mode=decode_mode,
+            sharpen_strength=float(sharpen_strength), sharpen_sigma=float(sharpen_sigma),
+            refine_creativity=int(refine_creativity), color_align_mode=color_align,
+            kernels=kernels))
+
+
 NODE_CLASS_MAPPINGS = {
     "QG_KandinskyUpscale": QGKandinskyUpscale,
     "QG_KandinskyMaskedDual": QGKandinskyMaskedDual,
+    "QG_KandinskyWholeUpscale": QGKandinskyWholeUpscale,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "QG_KandinskyUpscale": "Kandinsky SR2 Upscale",
     "QG_KandinskyMaskedDual": "Kandinsky SR2 Masked Dual",
+    "QG_KandinskyWholeUpscale": "Kandinsky SR2 Whole Upscale",
 }

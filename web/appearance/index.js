@@ -13,19 +13,19 @@ import {
   shouldRecolor,
   titleInk,
   wearsLegacyScheme,
-} from "../shared/appearance.mjs?v=202612291715";
-import { chainCallback, chainHandler, isQgNode } from "../shared/index.mjs?v=202612291715";
+} from "../shared/appearance.mjs?v=202701011340";
+import { chainCallback, chainHandler, isQgNode } from "../shared/index.mjs?v=202701011340";
 import {
   BADGE_RADIUS,
   badgeCenter,
   helpSections,
   hitsBadge,
   showBadge,
-} from "../shared/help_badge.mjs?v=202612291715";
-import { mountHelpBadge, unmountHelpBadge } from "../shared/help_badge_dom.mjs?v=202612291715";
-import { closeSettingsMenu, openInfoCard } from "../shared/settings_menu.mjs?v=202612291715";
-import { zh, zhOn, zhPair, zhReady, wantsChinese } from "../shared/zh.mjs?v=202612291715";
-import { ZH_NODE_DEFS } from "../shared/zh_node_defs.mjs?v=202612291715";
+} from "../shared/help_badge.mjs?v=202701011340";
+import { mountHelpBadge, unmountHelpBadge } from "../shared/help_badge_dom.mjs?v=202701011340";
+import { closeSettingsMenu, openInfoCard } from "../shared/settings_menu.mjs?v=202701011340";
+import { zh, zhOn, zhPair, zhReady, wantsChinese } from "../shared/zh.mjs?v=202701011340";
+import { ZH_NODE_DEFS } from "../shared/zh_node_defs.mjs?v=202701011340";
 
 const SETTING_ID = "QG.Appearance.NodeColor";
 const CUSTOM_SETTING_ID = "QG.Appearance.CustomColor";
@@ -210,6 +210,10 @@ function applyAccent() {
   root.style.setProperty(ACCENT_VARS[2], accentInk(accent));
   root.style.setProperty("--qg-accent-soft", accentRgba(accent, 0.55));
   root.style.setProperty("--qg-accent-fade", accentRgba(accent, 0.16));
+  // 细描边两档：导出面板的外层内容框(.22)与舞台细框(.34)按方案色取，默认
+  // QG-tools 下与旧硬编码 rgba(0,180,170,α) 完全一致，换湖蓝等方案时同步跟随。
+  root.style.setProperty("--qg-accent-hair", accentRgba(accent, 0.22));
+  root.style.setProperty("--qg-accent-line", accentRgba(accent, 0.34));
   // The canvas guides (snaplines) are drawn on a 2D context, so they cannot
   // inherit a CSS variable on their own: they read this one and cache it, and
   // this event is what invalidates that cache when either switch changes. It is

@@ -21,9 +21,9 @@
  * .mjs?v=<模块串>，避免被 ComfyUI 当独立扩展加载。
  */
 import { app } from "/scripts/app.js";
-import { BRAND, chainCallback, chainHandler, zhPair } from "../shared/index.mjs?v=202612291715";
-import { gearIconSvg } from "../shared/settings_menu.mjs?v=202612291715";
-import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202612291715";
+import { BRAND, chainCallback, chainHandler, zhPair } from "../shared/index.mjs?v=202701011340";
+import { gearIconSvg } from "../shared/settings_menu.mjs?v=202701011340";
+import { vueNodesEnabled } from "../shared/vue_mode.mjs?v=202701011340";
 
 const NODE_TYPE = "QG_Text";
 const LOOK_PROPERTY = "qg_text_look";

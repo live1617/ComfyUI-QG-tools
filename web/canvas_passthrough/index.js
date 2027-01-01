@@ -21,7 +21,7 @@ import {
     panelHost,
     panelKeepsWheel,
     panelRoot,
-} from "../shared/canvas_passthrough.mjs?v=202612291715";
+} from "../shared/canvas_passthrough.mjs?v=202701011340";
 
 const MARK = "__QG_PANEL_WHEEL__";
 

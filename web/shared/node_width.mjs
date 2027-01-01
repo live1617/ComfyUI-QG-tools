@@ -5,7 +5,7 @@
  * （带多行文本框的节点会被撑到 400，普通节点是 270，某些只有两个控件的算出来只有 159）。
  * Python 侧 grep 不到宽度，也没法声明。所以统一在这里钉一遍。
  *
- * 规模：**119 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
+ * 规模：**124 个节点全部在表里**，一个都不漏（`tools/verify_node_sizes.py` 会核对
  * 表里的条目与 `nodes/*.py` 注册的 QG_ 节点一一对应，漏一个、多一个都报红）。
  * 改尺寸只改这一处，别再往节点文件里写数字。
  *
@@ -31,7 +31,7 @@
  * 🔴 只影响新建：存档里已有宽度的节点由 onConfigure 覆盖回来，不动用户手调过的尺寸。
  */
 
-import { chainCallback } from "./index.mjs?v=202612291715";
+import { chainCallback } from "./index.mjs?v=202701011340";
 
 export const SIZES = {
     // ══════════════════════════════════════════════════════════════
@@ -123,7 +123,10 @@ export const SIZES = {
     QG_Slider: { w: 270, minW: 270, h: 58, minH: 58, own: true },  // 经典模式 canvas 自绘 320×58
     QG_Math: { w: 270, minW: 270, h: 156, minH: 60, own: true },  // 表达式行 + 两行变量
     QG_DisplayAny: { w: 270, minW: 250, h: 270, minH: 96, own: true },  // 预览区跟着图片比例
-    QG_ExportImage: { w: 430, minW: 270, h: 645, minH: 22, own: true },  // 概要行布局
+    // 导出图像：常驻黑色预览舞台 + 底栏齿轮弹出 6 行设置浮层（web/export_image，同「图像对比」）。
+    // 默认尺寸与「图像对比」完全对齐；6 行原 widget 收起不占高；
+    // DOM 面板常驻黑框（空态提示 + 运行后预览图 + 尺寸字 / 文件名格式 / 齿轮）。
+    QG_ExportImage: { w: 430, minW: 220, h: 645, minH: 220, own: true },
     QG_ImageCompare: { w: 430, minW: 220, h: 645, minH: 220, own: true },  // 对比台
     // 高度随预览图比例浮动（实测经典 677 / Vue 732，注释旧范围 692~726 已过时），h 只是新建时的名义值
     QG_ImageCropRotatePad: { w: 430, minW: 330, h: 696, minH: 456, own: true },  // 三个并列面板
@@ -140,8 +143,10 @@ export const SIZES = {
     // 保留画板自身的最小绘制宽度，h 是 _fitNodeHeight 在 430 宽下的实测高度。
     QG_LayoutBox: { w: 430, minW: 420, h: 645, own: true },
     QG_RunTimer: { w: 270, minW: 270, h: 90, minH: 90, own: true },  // 计时器深色面板（Capture it 字体），2026-11-23 改 270x90
-    QG_Seed: { w: 320, minW: 300, h: 216, minH: 120, own: true },  // 种子卡片
-    QG_TripleLoader: { w: 430, minW: 140, h: 210, minH: 210, own: true },  // 三联加载器，与 LoRA 加载器等宽
+    // 紧凑档面板只有 70 高（完整 178）：minH 取 70，否则 pinNodeSize 的
+    // minHeight=120 会把紧凑节点卡在 120（高度下不去）。默认（h）仍是完整档。
+    QG_Seed: { w: 320, minW: 300, h: 216, minH: 70, own: true },  // 种子卡片
+    QG_TripleLoader: { w: 430, minW: 140, h: 218, minH: 218, own: true },  // 三联加载器，实测 computeSize 210x218，与 LoRA 加载器等宽
     QG_WorkflowNote: { w: 520, minW: 300, h: 620, minH: 120, own: true },  // 说明卡
     // 便签：没有面板，尺寸就是用户拖的那块矩形。默认 560x120 与类里的 size 一致。
     QG_Note: { w: 560, minW: 120, h: 120, minH: 60, own: true },
@@ -204,9 +209,9 @@ export const SIZES = {
     QG_ImageMaskPreview: { w: 320, minW: 290, h: 248, minH: 248 },
     // 批次取帧：h 已按实测 computeSize=102 回填
     QG_BatchFrame: { w: 270, minW: 240, h: 102, minH: 102 },
-    // 加载图像文件夹：h 是占位值，必须用 tools/_probe_sizes_vs_table.cjs 实测后回填。
-    // 加载图像文件夹：h 已按实测 computeSize=262 回填
-    QG_LoadImageFolder: { w: 300, minW: 260, h: 262, minH: 262 },
+    // 加载图像文件夹：卡片式（web/load_image_folder，5 行：文件夹+选择/尺寸/缩放/张数/子文件夹），
+    // 实测 computeSize=260x280（卡片 166 + 外壳 114）。
+    QG_LoadImageFolder: { w: 320, minW: 260, h: 280, minH: 280, own: true },
     // 图像智能锐化：实测 computeSize=210x130（6 槽 / 4 控件），h 取实测值。
     QG_ImageSmartSharpen: { w: 300, minW: 260, h: 130, minH: 120 },
     // 色阶：实测 computeSize=210x178（8 槽 / 6 控件），h 取实测值。
@@ -264,20 +269,33 @@ export const SIZES = {
     QG_EditLock: { w: 320, minW: 280, h: 160, minH: 142 },
     // 编辑锁定还原：h 为 8199 实测值（computeSize 210x122）。
     QG_EditLockRestore: { w: 320, minW: 280, h: 140, minH: 122 },
-    // 保留细节：预览默认关闭，默认/最小高按内容净高收紧（卡片 148 + 底栏 26 + 间距 6 + 标题/插槽 86 = 266）；
+    // 保留细节：实测 computeSize 210x264（标题/插槽 88 + 卡片净高 148 + DOM wrapper 余量）；
     // 打开预览时前端自动增高到约 352，不会在底部留大片空白。
-    QG_KeepDetail: { w: 320, minW: 280, h: 256, minH: 256 },
+    QG_KeepDetail: { w: 320, minW: 280, h: 264, minH: 264 },
     // 画布尺寸：实测 computeSize=320x531（节点自己按面板净高定高，新建即收敛到 531）。
     QG_CanvasSize: { w: 340, minW: 320, h: 531, minH: 320 },
     // 对齐图像：实测 computeSize=210x188（宽度被 pinNodeWidth 钉成 320）；默认 resize 模式
-    // floorHeight = CHROME_H(96) + 卡片(82) + 6 = 184，卡片按模式自适应加高（crop/pad 220、pad+color 256）。
-    QG_AlignImage: { w: 320, minW: 280, h: 184, minH: 176 },
+    // floorHeight = CHROME_H(96) + 卡片(82) + 6 = 184，按实测回填 188 防裁底；卡片按模式自适应加高（crop/pad 220、pad+color 256）。
+    QG_AlignImage: { w: 320, minW: 280, h: 188, minH: 184 },
     // 忽略多组：空面板根元素 88（外框 16 + 提示区 60 + 底部留白 12），节点高 = 根元素 + 22
     // （DOM 包装内缩 16 + 经典画布行距 6）= 110；1 组时根元素 62 → 节点 84（minH），
     // 随编组数自动增高（5 组：根元素 230 → 节点 252）。改高度公式要同步这里。
     QG_IgnoreGroups: { w: 350, minW: 280, h: 110, minH: 84, own: true },
     // 切块重绘：实测 computeSize 210x450（宽度会被钉成 330），h 取 450 贴合全部 14 个控件。
     QG_TiledRedraw: { w: 330, minW: 280, h: 450, minH: 300 },
+    // 高/低频细节恢复：自绘卡片（web/qg_frequency_detail_restore），3 行数字框；
+    // 卡片净高 112 + 标题/插槽 88 = 200，外加 DOM wrapper 余量实测 computeSize 210x210，按实测回填。
+    QG_FrequencyDetailRestore: { w: 320, minW: 280, h: 210, minH: 210 },
+    // Kandinsky SR2 整图超分：实测 computeSize 210x322（13 输入 + 12 控件 + 1 输出），h 取实测值。
+    QG_KandinskyWholeUpscale: { w: 320, minW: 260, h: 322, minH: 322 },
+    // 加载图像列表：卡片式（web/load_image_list，3 行：文件夹+选择/张数/子文件夹），
+    // 实测 computeSize=260x218（卡片 104 + 外壳 114）。
+    QG_LoadImageList: { w: 320, minW: 260, h: 218, minH: 218, own: true },
+    // 导出图像列表：与「导出图像」同款常驻黑色预览舞台 + 底栏齿轮弹出 7 行设置浮层
+    // （web/export_image_list，共用 shared/export_panel.mjs）；默认尺寸与「图像对比」完全对齐。
+    QG_ExportImageList: { w: 430, minW: 220, h: 645, minH: 220, own: true },
+    // 逐张队列：9 输入 / 0 输出，无前端卡片；实测 computeSize=210x226，h 留 14px 余量。
+    QG_FolderQueueNext: { w: 300, minW: 260, h: 240, minH: 226 },
 };
 
 /** 不在表里的节点用这个（新节点忘了登记也有兜底）。 */

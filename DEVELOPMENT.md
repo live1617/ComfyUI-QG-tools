@@ -56,7 +56,7 @@ ComfyUI-QG-tools/
 
 ComfyUI 的节点默认宽度**不在 Python 里**，是前端按控件类型算的（带多行文本框的会被撑到
 400，普通节点 270，只有两个控件的甚至算成 159），`INPUT_TYPES` 里没法声明，grep 也 grep 不到。
-所以全部 119 个节点在一张表里登记，**改尺寸只改这一处**：
+所以全部 124 个节点在一张表里登记，**改尺寸只改这一处**：
 
 ```js
 export const SIZES = {
@@ -2614,7 +2614,7 @@ ValueError: No mask painted: right-click your picture, choose Open in MaskEditor
 
 ```
 ----------------------------------------------------------------------
-  QG-tools v0.11.5  |  119 nodes loaded  |  13 categories
+  QG-tools v0.11.6  |  124 nodes loaded  |  13 categories
   https://github.com/live1617/ComfyUI-QG-tools
 ----------------------------------------------------------------------
 ```
@@ -3532,3 +3532,300 @@ schema inputs 决定。`_check_mask_crop_align.py` 有 19 处按位置调用 exe
 - **尺寸扩展**：新增「同最大 / 同最小」（按面积统一宽高）与「各自收紧」（只缩不放，支持单节点，目标 = `computeSize()` + 视觉轮廓额外宽高）。尺寸调整后调 `resolveSizeOverlaps` 只推开**原本不重叠、改完才重叠**的相邻节点（固定节点改为反推自身），保留用户原有有意叠放。
 - **已按用户要求撤除（2026-12-29）**：连线彩色聚焦（`web/link_focus/` 整个目录与 `QG.LinkFocus.*` 设置/命令/右键入口）、水平与垂直流式排列（`flowLayout` / `QG.Align.FlowGap` / `graphEdgesWithin`）、贴合组内节点（`fitGroupRect` / `runFitGroup` / `setBounds` 逻辑）、组标题字号补丁（`LGraphGroup.prototype.draw` 包装 / `flags.qg_title_font_size` / `F2` 浮层）。保留工具共 15 项（6 对齐 + 6 尺寸 + 收紧 + 2 等距），不再有 `flow_h` / `flow_v` / `fit_group`。
 - **验证**：`tools/_check_qg_snaplines_p1.py`（含 `_check_qg_snaplines_p1.mjs` 纯几何断言 + 静态不变量）已入 `regress.py:CHECKS`；8199 真机探针 `tools/_probe_qg_snaplines_p1.cjs`（匹配最大/最小、各自收紧、推开新重叠、右键菜单与工具清单无流式/贴组残留）与 `tools/_probe_qg_p1_after_font_removal.cjs`（无 `QG.LinkFocus` 扩展、无 `FlowGap` 设置、F2 不弹、保留工具正常），视觉截图 `reports/qg_snaplines_p1_visual.png`。
+
+## 工作流说明卡跟进（2026-12-29，自写，对齐上游已发布的体验）
+
+按对比结论「三、跟进建议」补齐四类能力，实现全部自写（只参考功能行为，未复制 AusBoss 代码）：
+
+1. **正文上限 2 万 → 20 万字且超限拒绝保存（P0）**：`web/shared/workflow_note.mjs` 导出 `BODY_CAP = 200000` 与 `noteOverflow(raw)`（返回 `{ body: 超出字符数, rows: 超行清单名[] }`）；`normalizeNote()` 仍按 20 万截断当安全底线，但编辑器（表单 `commit` / 切 JSON 页 / 切回表单 / `changed`）一律先查 `noteOverflow` 并拒绝保存，提示超出多少字符、文本原样留在输入框；表单里实时显示「已用 / 200,000 字」，超了变红；`storedBodyOver` 在打开已超限存档时先说明只载入了前 20 万字。JSON 视图里切页不截断正文（`formValue.body = bodyBox.value`）。
+2. **目录别名 + 共享目录（P1）**：`FOLDER_ALIASES = { clip: "text_encoders", unet: "diffusion_models" }`、`resolvedFolder()`、`folderPath()` 按新名字显示（`COMMON_FOLDERS` 去掉 `clip`）；`verifyModels` 先查原名，404 再查别名，缺失提示写明两者都试过。后端 `nodes/qg_workflow_note.py` 新增 `GET /qg-tools/workflow_note/folders`：读 `folder_paths.folder_names_and_paths`，只回传不在默认 `models_dir`、也不在 output/temp/input 以及非模型目录（与前端 `NON_MODEL_FOLDERS` 同步）里的额外搜索路径；卡片在目录标题下用 `.qgtools-note-also` 写「另外也读取：…」。本机实测 `/models/text_encoders` 已合并 `D:/comfyui/models/{text_encoders,clip}`（extra_model_paths），因此共享目录本来就能查到文件，新路由只负责把来源路径写出来。
+3. **唯一副本自动指向 + 设置开关（P1）**：`QG.WorkflowNote.AutoPoint`（默认开，`settings` 数组注册，`autoPointEnabled()` 经 `app.ui.settings.getSettingValue` 读）——文件在子目录且目录里只有一份同基名副本、加载器仍写裸名时，`verifyModels` 直接调用 `pointLoadersAt()` 把 combo / LoRA 栈行指向 `listedSpelling` 的路径并显示已安装；多份副本仍走「使用它」按钮。`pointLoadersAt` 从 `showElsewhere` 里抽出，与按钮共用。
+4. **管道表格 + 彩色标签（P2）**：`parseInline` 支持 `[teal]` / `[green]` / `[amber]` / `[glow]`（只收纯文字，未配对/首尾不一致原样当文本，代码块内不解析）；`parseMarkdown` 支持 `| 表头 |` + `| --- | :---: |` 管道表格（`\|` 转义、列数不齐补齐/截断、对齐三态、无数据行也成立），输出 `{ type: "table", head, rows, align }`；`appendMarkdown` 生成 `table/th/td`，CSS `.qgtools-note-tag.*` 与 `.qgtools-note-body table` 上色。**顺带修列表标记被吃**：ComfyUI 的 Tailwind preflight 把 `list-style` 清成 `none`，截图里有序/无序列表看不到序号和圆点，CSS 显式写回 `ul{list-style:disc}` / `ol{list-style:decimal}`（对应上游 12-26 的同款修复）。
+5. **测试**：新增 `tools/_check_workflow_note_logic.mjs`（15 项离线断言，含 20 万字解析 < 1.5s 冒烟）；`tools/_check_workflow_note.cjs` 真机加 J 段（表格/标签/列表标记/别名/共享目录/自动指向/表单与 JSON 超限拒绝保存）；`_snapshot_workflow_note_logic.mjs` 对旧输入输出除 `COMMON_FOLDERS` 外零差异；`tools/_shot_qg_workflow_note_rich.cjs` 出视觉截图 `reports/qg_workflow_note_rich.png`。
+
+## 工作流说明卡第二轮跟进（2026-12-29，自写）
+
+补齐上一轮「优先级外」的三项，仍为自写：
+
+6. **缺包引导 ComfyUI-Manager**：`buildPackRow` 对缺失探针节点分两路——本插件自己的行（`packIsOwn`：名字或仓库地址命中）或本机 `custom_nodes` 已加载对应目录（`packFolderOf(row, registeredModules())`，数据层有 `loadedPackFolders` / `packFolderOf`）说明是旧版本 → 按钮「更新」；否则「安装」。点击经 `openManager(kind)` 依次尝试 `Comfy.Manager.ShowUpdateAvailablePacks` / `CustomNodesManager.ShowCustomNodesMenu` / `ToggleVisibility` / `Menu.ToggleVisibility`（命令表读 `app.extensionManager.command.commands`，兼容数组 / `{value}` / 对象），成功则用共享 `showToast`（1.58+ 走 `toast.info`；`_audit_frontend_159` 禁止直调 `toast.add`）提示更新/安装后重启；打不开 Manager 且行有仓库地址时退回打开仓库。没有 Manager 时未装过的包仍退回原来的「去获取」链接。两行都保留 ↗ 仓库链接；点按钮不重启、不改图。
+7. **信息磁贴布局（tile）**：`LAYOUTS` 加 `"tile"`，编辑器布局段三段（卡片 / 横幅 / 信息磁贴，`zhPair` 避开新增词典键）；`renderCard` 在 tile + 非空时只画一个 `.qgtools-note-tile` 按钮（图标 + 标题，空标题默认「工作流信息」），图标按 `tileIconKind(note)` 选书本/下载箭头（标题命中 Download models / Models / 下载模型，或只有模型清单时下载箭头），隐藏分区与外部徽章（同横幅）。点按钮 `openReader(state)` 弹阅读弹窗：复用 `renderSections(view, body)`（从 `renderCard` 抽出，卡片与弹窗共用；模型/节点包检查、Use it、自动指向都照常），头部「编辑」「关闭」，点遮罩 / Esc 关闭；`renderCard` / `openEditor` / `onRemoved` 都会关掉旧弹窗。右下角 `.qgtools-note-resize` 抓手（只挂 tile）：拖动改 `node.setSize`（`beforeChange/afterChange` 进撤销史，位置不动）；键盘方向键改（Shift 步长 4，否则 16）；下界取 `computeSize()` 与当前尺寸的较小值（不把老存档小尺寸顶大）。切到 tile 保存时 `applyLayoutSize(state, wasTile)` 把节点收成 `computeSize()` 的高度（宽度保留）；`fitCard` 在 tile 下早退、`holdNodeMinHeight` 在 tile 下不吃旧 `fitHeight`；退出 tile 后 `fitCard` 再撑回内容高度。
+8. **编辑框实时预览**：How-to 下方 `<details class="qgtools-note-mdpreview">`「预览排版」：默认收起不解析；展开后 `appendMarkdown` 用与卡片同一个解析/渲染器实时渲染当前正文，输入走 rAF 合并，正文或强调色 input 都会刷新（预览区 `--accent` 跟 accent 输入）；空正文显示占位小字。样式复用 `.qgtools-note-body` 系列。
+9. **测试**：`_check_workflow_note_logic.mjs` 加到 19 项（`LAYOUTS` / `tileIconKind` / `loadedPackFolders` / `packFolderOf`）；`_check_workflow_note.cjs` 真机加 K 段（切磁贴收高、阅读弹窗与 Esc / 关闭 / 编辑、抓手拖动与方向键、下载图标、切回卡片）、L 段（更新 / 安装按钮文案与提示、命令调用与 toast、无 Manager 降级）、M 段（预览折叠默认收起、展开渲染、改正文与强调色实时更新），C 段断言改为新的缺包引导；新增 `tools/_shot_qg_workflow_note_tile.cjs` 出 `reports/qg_workflow_note_tile_canvas.png` / `qg_workflow_note_tile_reader.png` / `qg_workflow_note_preview.png`。门禁 `js_check` / `verify_i18n` / `scan_frontend_zh` / `_audit_frontend_159` / `verify_v3_contract` 等通过。
+
+
+## 高/低频细节恢复（2026-12-29，自写）
+
+用户发来 LayerStyle「图层工具：高/低频细节恢复」（`LayerUtility: HLFrequencyDetailRestore`，MIT）截图，要求自写一个等价节点。新增 `QG_FrequencyDetailRestore`（显示名 Frequency Detail Restore，中文「高/低频细节恢复」，`QG-tools/Image`），代码全部自己实现、只用 torch、零行复制。
+
+- **参数口径**（与参考节点同名同义，方便替换）：`image` / `detail_image`（IMAGE）+ `keep_high_freq` / `erase_low_freq` / `mask_blur`（INT 0..1023，slider，默认 64 / 32 / 16）+ 可选 `mask`；输出 `image`。`detail_image` 带第 4 通道且未接 mask 时，alpha 当遮罩（同参考节点）。
+- **算法**：`base = blur(image, erase_low_freq)`（0 则不模糊）→ `high = detail_image - blur(detail_image, keep_high_freq)`（0 则 high=0）→ `restored = clamp(base + high, 0, 1)` → 有遮罩时按 `image + (restored - image) * mask` 混合（白恢复细节、黑保留原图，`mask_blur` 羽化遮罩）。等价于参考节点的「线性光合成 base + 高频」。
+- **低通实现**（`_blur`）：sigma ≤ 4 用可分离高斯卷积（replicate 边界）；> 4 用三次箱式模糊近似（核心半径由标准箱式配方算，`cumsum` 差分实现，任意半径 O(像素数)；实测 1023 半径 64×64 约 0.05s）。1px 边、极小图、大半径均兜底不崩。
+- **输入适配**：`detail_image` 尺寸不同 → bicubic 缩放到 image 尺寸并打印 `[QG-tools] ... resized`；mask 尺寸不同 → bilinear；mask 支持 (H,W) / (B,H,W) / (B,1,H,W)；`is_unpainted_mask` 未绘制遮罩报 `NO_MASK_PAINTED`；batch 规则与 QG 一致（1 帧广播，其它不等报 ValueError）；空 batch / 零尺寸原样返回；image 的 alpha 与多余通道原样透传，1 通道与三通道复制口径一致；输出保持 image.dtype；chunk 4 帧 + `raise_if_interrupted()`。
+- **对照与测试**：`tools/_check_qg_frequency_detail_restore.py`（57 项，已入 `regress.py:CHECKS`；regress 里显示 57 通过 / 0 失败）：与 LayerStyle 原节点 7 组对照 MAD 0.002～0.003（差在它的 PIL 8bit 往返量化）+ 退化恒等（keep=0 & erase=0、detail=image 且 keep=erase 精确还原）/ 遮罩（黑=原图、白=无遮罩、0.5 半量、羽化、2D/4D、自动缩放、未绘制报错）/ 批处理 / 极小图与 1023 半径耗时 / 通道 dtype / 语义（噪声真的进来了）/ detail alpha 当遮罩与显式遮罩优先。
+- **登记**：`tools/add_node.frequency_detail_restore.json` 走 `add_node.py --apply`（119→120 节点，ORIGINS/sections/两字典/别名/尺寸表/NODE_ORDER/verify_i18n/package_plugin/regress 一次改完，同步 `sync_origin` / `gen_third_party_notices` / `gen_zh_node_defs`）。尺寸实测 computeSize 210×146 → `SIZES = { w: 300, minW: 260, h: 146, minH: 130 }`。刷新 `reports/qg_object_info.json`（120）并重建 V3 契约基准（120）；`_probe_all_nodes_boot.cjs` 120/120 实例化通过；真机 `/prompt`（EmptyImage×2 → 本节点 → PreviewImage）执行成功；浏览器中文界面标题「高/低频细节恢复」、滑条「保留高频 64 / 擦除低频 32 / 遮罩模糊 16」、截图 `reports/qg_frequency_detail_restore_node_zh.png`。
+- **顺手修 add_node.py 的三处过时规则**（不改会挡住登记或误改）：① README_EN 第 6 组「inspired 数」原按 `n-46` 硬校验（实际 119→70 不成立），改为只 +1 不校验当前值；② `_check_node_contract.py` 的节点数已改成从 ORIGINS.json 现算，删掉针对它的两条硬编码规则；③ `_check_output_tooltips.py` 的 `covered >= 117` 下限先补到 119（登记后自动变 120，与实际覆盖一致）。
+
+
+## 高/低频细节恢复：改用自绘卡片（2026-12-30，自写）
+
+`QG_FrequencyDetailRestore` 的 3 个滑条收进自绘卡片，新增 `web/qg_frequency_detail_restore/index.js`（扩展 `QG.FrequencyDetailCard`），后端 schema 与节点类未动。
+
+- **卡片**：3 行数字框（保留高频 / 擦除低频 / 遮罩模糊，单位 px），直接复用 `web/shared/scrub_input.mjs` 的 `makeScrubInput`（横拖改值、点击输入、右侧箭头步进、Shift 细调），标签也能当拖动柄；底色与 QG 卡片一致（外框 `rgba(0,0,0,.28)` + 控件 `#2d3134` + 主题色描边）。
+- **写回**：`hideWidget` 隐藏 3 个原生滑条（保留 widget 本身），改值走 `commitWidgetValue`，手势结束才 `notifyQgChange()` 记撤销点；`chainCallback` 监听滑条回调，外部改值会同步回卡片。存档 `widgets_values` 仍只有三个数字。
+- **尺寸**：`CARD_H=112`（3×28 行 + 2×6 行距 + 16 内边距）、`CHROME_H=88`、`HEIGHT_SLACK=20`；新建按尺寸表 320×200，低于内容地板只抬不缩；`pinNodeSize` 的宽度会被前端在挂 DOM 控件时拨回 270，所以 `fitHeight` 在 rAF 里把 < minW 的宽度补回 `SIZE.w`（用户拖过的 ≥ minW 的宽度不动）。
+- **测试**：`tools/_probe_qg_frequency_detail_card.cjs` 真机 34/34 通过（卡片样式、3 滑条隐藏、默认值、步进/键入/拖动/标签拖动/越界钳制 1023、外部同步、尺寸夹取、重挂只一张、移除清理、序列化仍为 `[64,32,16]`）；真机中文截图 `reports/qg_frequency_detail_restore_card_zh.png`。尺寸表 `node_width.mjs` 条目改为 `w 320 / minW 280 / h 200 / minH 200`；未 commit、未 bump `?v=`。
+
+
+## Kandinsky SR2 整图超分（不分块）（2026-12-30，自写）
+
+用户要求新增一个「不含分块的 kandinsky-imagesr-2.0 超分节点」。新增 `QG_KandinskyWholeUpscale`（英文显示名 `Kandinsky SR2 Whole Upscale`，中文「Kandinsky SR2 整图超分」，`QG-tools/Upscale`），与已有的分块版 `QG_KandinskyUpscale`、遮罩版 `QG_KandinskyMaskedDual` 并列；节点数 120 → 121。代码全部自写，数学口径与分块版完全同源，只去掉切块 / 羽化 / 拼接。
+
+- **参数**（13 个输入，无 overlap / tile_batch / multi_gpu）：`image` / `model` / `precision` / `vae` / `scale_factor`(1/2/4/8/16，默认 4) / `creativity`(0–8，默认 4) / `refine_creativity`(0–4，默认 1) / `decode_mode`(fast/bf16/stock，默认 fast) / `sharpen_strength`(默认 1.0) / `sharpen_sigma`(默认 1.5) / `color_align`(off/mean-std/lab，默认 off) / `timestep_override`(默认 auto) / 可选 `kernels`(默认 auto)；输出 `image`。
+- **机制**（`nodes/qg_kandinsky_sr2/engine.py` 新增 `upscale_whole` 及纯函数 `resolve_whole_decode_mode` / `whole_target_size` / `whole_pad_size` / `_cascade_stage_plan`，以及 `_denoise_whole` / `_decode_whole` / `_upscale_whole_single` / `_upscale_whole_cascade`）：
+  - 1/2/4 倍输出为精确整数倍（`whole_target_size`）；长宽先向上补齐到 16 的倍数（VAE 8× 下采样 × DiT 2×2 patch，即 latent 偶数边长；右/下 replicate 填充，`whole_pad_size`），解码后裁回目标尺寸。8/16 倍走两阶段级联（与分块版共用抽出的 `_cascade_stage_plan`，长边上限 12288），每段仍是整图一次，`refine_creativity` 只覆盖第二段。
+  - 整张图一次 `_fast_encode` → `_denoise_whole`（`net.rope_for(lat_h, lat_w, device)` 按实际 latent 尺寸构造 RoPE、`net.row_of(timestep)` 取预烘焙调制行，单次前向，向量流 `latent - timestep * pred`）→ `_decode_whole`。RoPE 与调制表都不依赖 1024，因此大于 1024 的整图输出可用，只受显存限制。
+  - 解码三档 `fast`（快速 VAE）/ `bf16`（强制 BF16）/ `stock`（标准 VAE 对照），非 CUDA 环境回落标准路径；旧分块解码名（pixel/latent blend 等）仍被 `_WHOLE_DECODE_TABLE` 接受以兼容。
+  - 1 倍时沿用 `residual_sharpen` / `color_align`；RGBA 输入时 alpha 单独 bilinear 放大并拼回，不影响 RGB。
+  - 显存不足时 `_denoise_whole` 转明确的 `RuntimeError`（整图不分块超分显存不足……请降低输入尺寸或倍率，或改用带分块的「Kandinsky SR2 超分」节点），不静默回退切块。
+- **测试**：
+  - 离线 `tools/_check_qg_kandinsky_whole_upscale.py`（85 通过 / 0 失败，已入 `regress.py:CHECKS`）：schema 与参数透传；纯函数（7 种解码名 + 非法、目标尺寸 1/2/4/8/16/长边上限、补齐、`_cascade_stage_plan`）；小网络 + 假 VAE 端到端——单块情形整图与分块逐像素一致（maxdiff < 1e-5）且整图全程 1 编 1 解、1/2/4 倍奇数尺寸裁回（33×47 等）、批处理、RGBA alpha 透传、1x 保锐/色彩对齐生效、三档解码、8x/16x spy 断言阶段计划、`refine_creativity` 覆盖、非法倍率/创造力、latent 奇数边长报错、OOM 报错指向分块节点、`kernels="exact"` 透传。
+  - 真机 GPU 端到端 `tools/_probe_kandinsky_whole_e2e.py`（显式 fp16 加载 4GB INT8 权重）：4x 64→256（20.0s，PSNR 27.47dB）、2x 128→256（5.4s，28.43dB）、1x 128（4.3s，37.13dB）、4x 128→512（10.1s，28.41dB），全部有限且在 0..1，锐度高于 bicubic；四组对照图存 `reports/qg_kandinsky_whole_*.png`。
+  - 真机 4GB 卡（GTX 1650）4x 256→1024 整图成功：101.0s，峰值显存 3406MB，finite（`reports/qg_kandinsky_whole_4x_256to1024.png`）；同图与分块版（实际只生成 1 块）对照内存中逐像素完全一致（maxdiff 0.0000000）。
+- **登记**：`tools/add_node.kandinsky_whole_upscale.json` 走 `add_node.py --apply`（121 节点，改 14 处 + 生成物，BACKUP 在 `backup/add-node-QG_KandinskyWholeUpscale-20261230-092828/`）；`nodes/_qg_combo_legacy.py` 登记下拉中文后 `gen_combo_zh.py --apply`（59 节点 / 422 条）；顺手修 `add_node.py` 对 `package_plugin.py` REQUIRED 无条件追加导致同一平铺文件重复的问题（已存在则跳过）。尺寸实测 computeSize 210×322 → `SIZES = { w: 320, minW: 260, h: 322, minH: 322 }`；刷新 `reports/qg_object_info.json`（121）并备份后重建 V3 契约基准（121 节点一致，既有 `QG_TripleLoader` / `QG_LoadImage` 差异为环境性选项列表变化）；`_probe_all_nodes_boot.cjs` 121/121 实例化通过；门禁（verify_node_sizes / i18n / bilingual / origin / display_names / categories / combo_coverage / combo_i18n / audit_combo_coverage / audit_zh_pack / declarations / output_tooltips / scan_violations / js_check / scan_frontend_zh / audit_frontend_159 / port）全过；`regress.py --fast` 171 项执行、仅既有 34 项环境性失败。未 commit、未发版、未 bump `?v=`，8188 未动。
+
+## 种子节点完整 / 紧凑外观 + 缓存命中种子回传（2026-12-30，自写，对齐上游体验）
+
+- **来源**：上游 ComfyUI-AusBoss `c37386c`（Seed: add a compact look, picked from the gear）与 `504bc1c`（Seed: know which seed ran on a cached or very quick run）的行为；代码全部自写，不复制上游。
+- **外观**：`web/shared/seed_look.mjs`（新增，纯逻辑：`qg_seed_look` 属性只在紧凑档写入、`nextControl` 模式循环、`controlChip` 双语胶囊）；`web/seed/index.js` 齿轮（数字框内，与上游一致）打开统一设置弹层「种子设置」→「风格：完整 / 紧凑」，`scope: seed_look` 记 localStorage 作为新建节点默认；`onConfigure` 按存档属性覆盖默认（默认紧凑时加载旧完整存档仍是完整）。紧凑档一行：数字 + 模式胶囊（点一下循环 随机→固定→+1→−1）+ 骰子（抽新种子并固定），`fitCompactNumber` 按宽度缩字号，上次运行的种子挂 field.title；节点最小高度 120→70（`node_width.mjs` 的 `QG_Seed.minH`，否则紧凑节点被 `pinNodeSize` 夹在 120）；存档 `widgets_values` 仍是 `[seed, mode]`。
+- **修正**：缓存命中 / 极快运行时 `onExecuted` 不来 →「上次运行 / 用上次」不更新（上游 504bc1c 同类问题）。`web/shared/prompt_scope.mjs` 新增 `createSeedsOfRuns`（排队响应记下 prompt 中 `QG_Seed` 的整数 seed，`execution_cached` 的 `detail.nodes` 或 `executed` 的 `detail.node` 点名后按 `{prompt_id, node, output:{seed:[seed]}}` 只交一次，两种到达顺序都认，最多留 64 个排队）；`web/prompt_scope/index.js` 三处接入（queue 响应、execution_cached、executed），foreign 运行照样 withhold；`web/seed/index.js` 的 `onExecuted` 开头加 `isForeignRun()` 守卫。
+- **设置弹层**：`web/shared/settings_menu.mjs` 的 optionHints 术语改用 `entry.optionLabels?.[option] ?? option`（中文界面显示「完整 / 紧凑」而非 full / compact）；选项项需要 `default` 才能重置后按钮仍亮。
+- **顺带修**：`web/retouch_cards/index.js` 两处绕过 zhPair 的裸中文 DOM 赋值（`_probe_seed_bilingual.cjs` 静态扫描 FAIL）。
+- **版本串**：`bump_module_versions.py 202612301028 --apply`（288 处，web 下旧串 202612291715 残留 0）——本包 `web/shared/*.mjs` 改动需要清缓存，因此本轮 bump 了 `?v=`（未改版本号、未发版）。
+- **测试**：离线 `tools/_check_seed_look.mjs` 52/52（已入 `regress.py:CHECKS`）；真机 `tools/_probe_seed_look.cjs` 35/35（已入 `SERVER_NEEDED` 与 `CHECKS`）：默认完整、中文/英文设置弹窗、切紧凑（类名/隐藏/卡片 50 高/节点 216→108/localStorage）、长数字缩字号、骰子与胶囊循环、新节点沿用默认、存档往返、重置、缓存命中（777→888→777 时 `execution_cached` 触发、「上次运行 777」「用上次」可用）。全局门禁全过（verify_i18n / i18n_reverse 仅既有 8 条旧死键 / origin / categories / combo_coverage / combo_i18n / bilingual / node_sizes 369 / declarations 121 / output_tooltips / audit_zh_pack / scan_violations / scan_frontend_zh / js_check 113 / audit_frontend_159 / port）；`regress.py --fast` 172 项执行、35 项失败 = 既有 34 项环境性 + `_check_qg_kandinsky_whole_upscale.py` 并发下 10 条 NaN（单跑 85/85 通过）。既有种子探针 `_check_seed_history.mjs` 48/48、`_check_audit4_widgets.cjs`、`_probe_seed_accent.cjs`、`_probe_seed_bilingual.cjs`（修完裸中文后）、`_probe_number_look.cjs` 12/12、`probe_vue_panel_fit.cjs` 25/25 全过。截图 `reports/seed_look_{full,menu,compact}_zh.png`。未 commit、未发版，8188 未动。
+
+**补记（11:50）**：紧凑行骰子图标改用系统彩色骰子字符 `🎲`（与 AusBoss 种子节点同款，去掉原来的自绘 SVG `DICE_ICON`，`.qgtools-seed-dice` 15px 与上游一致）；`?v=` 再次 bump 为 `202612301150`（288 处，清 `seed/index.js` 缓存）。重跑 `js_check` 113/0、`scan_frontend_zh`、`_check_seed_look.mjs` 52/52、`_probe_seed_look.cjs` 35/35，截图 `reports/seed_look_compact_zh.png` 已更新（彩色骰子正常）。仍为未 commit、未发版，8188 未动。
+
+## QG_LoadImageList（混合尺寸逐张列表）+ 导出图像 filename 输入（2026-12-30，自写）
+
+- **需求**：用户要「混合尺寸逐张」链路：新增 `QG_LoadImageList`，加一个文件名输出，对接到导出图像节点（`QG_ExportImage`）的文件名输入，按原名回写。代码全部自写，零行复制。
+- **新节点 `nodes/qg_load_image_list.py`**（`QG-tools/Loop`，显示名 Load Image List，中文「加载图像列表」）：
+  - 不缩放、不拼张量；`is_output_list=True` 输出 `images`（每项 `[1,H,W,C]`，各自原始尺寸，EXIF 方向已校正）、`masks`（每项 `[1,H,W]`，1 − alpha，无 alpha 全零）、`names`（同顺序文件名，不含目录）；`count` 为普通标量 INT。混合标量 + list 输出与 `QG_TiledUpscale` 同先例。
+  - 输入 `folder / image_load_cap / start_index / include_subfolders`；复用 `qg_load_image_folder` 的 `_resolve_folder / _list_images / _folder_fingerprint` 与 `stable_file_fingerprint`，排序、UNC 拒绝、错误口径一致；没有宽高输入。
+  - 下游普通节点由 ComfyUI 执行器自动按项展开（`_async_map_node_over_list` 的 `slice_dict` / `merge_result_data`），中间链一进一出即可用混合尺寸。
+- **`QG_ExportImage` 新增 `filename` 可选输入**（`extra_dict={"forceInput": True}`，放在 optional 末尾）：
+  - 接 `QG_LoadImageList.names` 后执行器把本节点按张展开，每次调用收到一张图 + 一个名字；`_claim_named()` 以原名独占占位（`_claim_name` 的 O_EXCL 语义），重名依次 `_001`、`_002`，不覆盖已有文件；扩展名跟随 `format`（a_green.jpg → PNG 成 a_green.png）。
+  - 只留文件名本身：先 `replace("\\","/").rsplit("/",1)[-1]` 再去源扩展名，`_clean_name` 处理非法字符与尾部点/空格（`../../x/trav.png` 落 `output/trav.png`，`C://temp//evil.png` 落 `evil.webp`）；空名/纯点号回退前缀编号。
+  - 一次调用（batch）多于 1 张却带了 filename → `ValueError` 明确报错并点名 filename（提示接 Load Image List 或断开 filename）。
+  - 未接线（None/空）行为与旧版完全一致：`ComfyUI_00001_.png` 编号、`%INDEX%/%BATCH%`、直通输出、alpha 处理都不变。新增输入只在 optional 末尾，6 个既有 widget 顺序不变，旧存档 `widgets_values` 不错位。
+  - `validate_inputs` 签名补 `filename=None`；DESCRIPTION 补 filename 说明；zh `locales/zh/nodeDefs.json` 与汉化主档 `ComfyUI-Global-Translation/.../ComfyUI-QG-tools.json`（CRLF）补 `filename` = 文件名；`gen_zh_node_defs.py --apply`（122）。README 中英导出章节补 bullet + 输入表格行。
+- **登记**：`tools/add_node.qg_load_image_list.json` 走 `add_node.py --apply`（121→122 节点，原创 122，14 个文件：README/EN 数字、中文分组表、DEVELOPMENT 数字、pyproject、SIZES 占位、输出 tooltip 计数、ORIGINS/两字典/别名/NODE_ORDER/verify_i18n/package_plugin/regress、中文包/CT、sync_origin/gen_third_party_notices/gen_zh_node_defs 生成物）。`web/shared/node_width.mjs` 实测 `computeSize=210x190`（8 槽 / 4 控件）回填 `{ w: 300, minW: 260, h: 190, minH: 190 }`。刷新 `reports/qg_object_info.json`（122）并重建 `qg_object_info.v3-baseline.json`（旧基准备份 `qg_object_info.v3-baseline.pre-20261230-loadlist.bak.json`）。`?v=` bump 为 `202612301530`（288 处，shared mjs 有变动；旧串残留 0）。
+- **测试**：离线 `tools/_check_load_image_list.py` 46/46（契约/OUTPUT_IS_LIST/混合尺寸原样/顺序/遮罩/文件名/cap/start/子文件夹/错误/指纹/调色板透明 + Export filename 全分支 + 输入顺序守卫）；已由 add_node 加入 regress `CHECKS`。真机 `tools/_check_load_image_list_live.py` 24/24（/object_info 输出 is_list、LoadImageList → 核心 ImageInvert → ExportImage(filename=names) 混合尺寸 4 张原名 PNG、尺寸 30x50/40x20/64x64/32x32、ImageInvert 生效、再跑同名 _001、不接 filename 仍 qglive_0000x_.jpg、EmptyImage batch2 + 单 filename 报错）；加入 regress `SERVER_NEEDED` 与真机块。既有回归：`_check_export_passthrough.py` 14/14、`_check_export_panel_zh.cjs` 全过、`_probe_all_nodes_boot.cjs` 122/122、`_probe_sizes_vs_table.cjs QG_LoadImageList` PASS、`_check_zh_node_defs.py` 122。截图 `reports/qg_load_image_list_node_zh.png`（中文界面：加载图像列表 4 输出 / 导出图像新增「文件名」槽已连线；QM 导出节点大小 270×645 与 SIZES 一致）。`probe_export_naming.py` 因旧式 importlib 无包上下文报相对导入 ImportError（既有脚本问题，未在本轮改动范围）。
+- **门禁**：`_check_declarations` 122、`verify_i18n` 通过、`verify_node_sizes` 122/372、`verify_display_names`、`verify_bilingual` 122、`_check_output_tooltips` 122、`_check_node_contract`（含快照 122）、`verify_categories`、`scan_violations`、`verify_origin`（原创 122 / 搬运 0）、`audit_zh_pack`、`check_nodedefs_coverage` 122、`verify_combo_coverage/i18n`、`verify_v3_contract`（重建后 122 一致）、`js_check` 113/0、`scan_frontend_zh`、`_audit_frontend_159` PASS、`verify_port`（顺手修掉 `web/seed/index.js` 上轮留下的注释含 AusBoss 触发 ausboss 残留扫描，改为「上游种子节点同款」后通过）。`verify_i18n_reverse` 仅既有 8 条旧死键。`regress.py --fast`：173 项执行、34 失败（全是既有环境性 v3_offline 清单，本轮新增 `_check_load_image_list.py` 46/46 OK；kandinsky_whole_upscale 并发下本轮 85/0 通过）。
+- **未做**：未 commit、未发版、未改版本号；8188 未动；临时 8199 已停；`reports/qg_object_info.v3-baseline.pre-20261230-loadlist.bak.json` 留作回滚。
+
+
+## QG_LoadImageFolder / QG_LoadImageList 卡片化 + 「选择文件夹」按钮（2026-12-30，自写）
+
+- **需求**（用户原话）：「两个都加上选择文件夹按钮」；「把这两个节点都改成卡片样式」。
+  即两个文件夹节点都改成 shared/widget_card 的卡片面板，文件夹一行带「选择文件夹」按钮。
+- **后端目录浏览路由**：新建 `nodes/_qg_folder_browse.py`（`_` 开头，不被 `__init__.py` 当节点加载；由
+  `qg_load_image_folder.py` 顶部导入并调 `register_folder_browse_routes()`，`qg_load_image_list.py` 从它 import 随加载）。
+  `GET /qg-tools/folder_browse/list?path=...` → `{ok, path, parent, dirs:[{name,path}], truncated, limit:2000, roots, quick}`；
+  纯函数 `_browse_payload(raw)` 供离线测试。归一：空路径 → `folder_paths.get_input_directory()`（退回 home / 盘符根）、
+  `~` 展开、光写盘符（`D:`）当 `D:/`、反斜杠与尾斜杠归一为正斜杠；拒绝 UNC（`//` 与 `\\`）；
+  不存在 / 给的是文件 → `folder does not exist`（400）；权限错误单独文案；子目录按 casefold 排序、截断 2000 条；
+  `os.scandir` 放 `asyncio.to_thread`；错误走 `safe_route_error`（不带服务器路径）。`roots` Windows 盘符 / POSIX `/`；
+  `quick` 是 input / output / home 三项（前端本地化标签）。只列目录名，不列文件。
+- **共享弹窗**：`web/shared/folder_browse.mjs`（`openFolderBrowser({start,onPick})` / `closeFolderBrowser()`）：
+  挂 body 的 fixed 遮罩 + 卡片式对话框（z-index 10002）；标题、路径输入框（回车跳转）、↑ 上一级、盘符 + 输入 / 输出 /
+  主目录 chips、子目录列表（单击进入，title 为完整路径；空目录 / 读取中 / 截断提示）、当前路径、取消 / 选择此文件夹；
+  Esc / 取消 / × / 点遮罩关闭；路径失败显示「打不开这个文件夹 · <error>」并保持弹窗；文案全 `zhPair`（挂载时求值）；
+  `keepKeyInField` 防画布快捷键；单例（再开先关旧的）；`api.fetchApi` 自动走 `/api` 前缀。
+- **前端入口**：`web/load_image_folder/index.js`（5 行：文件夹 + 选择按钮 / 尺寸 pair(width,height) 带 px / 缩放 segment
+  （中文标签直接取 `combo_zh.mjs` 的 COMBO_ZH，与下拉汉化同词）/ 张数 pair(image_load_cap,start_index) / 子文件夹 switch）
+  与 `web/load_image_list/index.js`（3 行：文件夹 + 选择按钮 / 张数 / 子文件夹）；两者用 `mountWidgetCard`（row.button），
+  原 widget 由 `hideWidget` 隐藏（7 / 4 个 `widgets_values` 顺序与值不变）；`onNodeCreated` + `onAdded` 挂载
+  （guard `__qgFolderCard` 与 disposed）；选中路径用 `commitWidgetValue` 写回 + `notifyQgChange()`（卡片经 callback 链自动刷新）。
+  暴露 `window.__qgLoadImageFolder/__qgLoadImageList = { version: 1, browse(node) }`。
+- **宽度坑**：`mountWidgetCard` 首次 refresh 在节点还没有宽度时退回 `minWidth`，新建出来是 270（不是表的 w；
+  `QG_RetouchPrompt` 等既有卡片节点同样如此）。两个入口 mount 后按 `sizeFor(NODE_CLASS).w` 补 `setSize`
+  （读档时 onConfigure 的存档尺寸盖回，用户拖过的宽不受影响）。
+- **尺寸表**：`web/shared/node_width.mjs` 两条改为卡片尺寸：`QG_LoadImageFolder { w: 320, minW: 260, h: 280, minH: 280, own: true }`、
+  `QG_LoadImageList { w: 320, minW: 260, h: 218, minH: 218, own: true }`（实测 computeSize 260x280 / 260x218；
+  卡片高 166 / 104 + 外壳 114）。两入口都用 `sizeFor`，无硬编码宽。
+- **文档**：README.md / README_EN.md 两章节各加「卡片与选择文件夹」bullet；`?v=` bump 到 `202612301600`（300 处，旧串 0）。
+- **测试**：离线 `tools/_check_folder_browse.py` 32/32（列目录 / 排序 / 正斜杠 / 盘符根 parent=None / 空目录 / 尾斜杠反斜杠归一 / 默认目录 / `~`、
+  不存在/文件/UNC 错误且文案不带路径、响应字段、register 可重入、节点导入即注册、无子进程/环境/urllib）；入 regress `CHECKS`。
+  真机 `tools/_probe_load_folder_cards.cjs` 45/45（中文卡片 5/3 行、按钮、卡片高 166/104、节点 320x280 / 320x218、
+  widgets_values 7 / 4 项不变；弹窗：默认 input 目录、chips、回车跳转 tools、不列文件、进 tmp、上一级、选择写回并同步输入框、
+  graphToPrompt 的 folder 正确、Esc / 取消 / 点遮罩关闭不改值、不存在路径提示；路由 200 / 400 / 空 path；
+  英文界面标签与弹窗全英文无中文；经典渲染模式 Comfy.VueNodes.Enabled=false 下卡片与弹窗仍可用）；入 regress `SERVER_NEEDED` 与真机块。
+  截图 `reports/qg_load_folder_cards_zh.png`、`reports/qg_load_folder_browse_zh.png`。
+- **门禁**：`js_check` 116/0（新增 3 个前端文件）、`scan_frontend_zh` 通过、`_audit_frontend_159` PASS、`verify_node_sizes` 122/372、
+  `_probe_sizes_vs_table` 两节点 PASS（260x280 / 260x218）、`_probe_all_nodes_boot` 122/122、`_check_load_image_list_live` 24/24、
+  `_check_declarations` 122、`verify_v3_contract` 一致、`verify_display_names`、`verify_bilingual`、`_check_output_tooltips` 4/0、
+  `_check_node_contract` 122、`verify_origin` 122/0、`verify_categories`、`scan_violations` 0、`audit_zh_pack`、`check_nodedefs_coverage` 122、
+  `verify_combo_coverage` / `verify_combo_i18n`（59 / 422）、`_check_export_passthrough` 14/0、`_check_zh_node_defs` 122、`verify_port` 全部通过。
+  `regress.py --fast`：执行 174 项、失败 34 项（与上一轮同一批既有环境项：33 个 `*_v3_offline` / `_check_any_switch` 等 + `_check_match_colour`、
+  `_check_audit_2`、`_check_stitch_inpaint`，与本轮改动无关）；新增 `_check_folder_browse.py` 32/32 OK。
+- **未做**：未 commit、未发版、未改版本号；8188 未动（需重启才加载新路由与前端）；临时 8199 已停；未做 `QG_ExportImageList`。
+
+## QG_ExportImageList 整表导出（is_input_list，2026-12-30，自写）
+
+需求：「QG_ExportImageList 也一起做了」（此前只讨论未做；is_input_list 版，一次调用整表原名保存）。
+
+- 节点 `nodes/qg_export_image_list.py`：`is_input_list=True`，一次调用收整张 `images` 列表 + `names` 列表，逐帧编码整表写出。输入 `images`、`names`（optional forceInput）、`format`、`quality`、`subsampling`、`alpha_mode`、`naming`（keep/prefix/suffix/number）、`filename_prefix`、`save_path`；输出 `images`（is_output_list 直通）与 `files`（is_output_list，落盘绝对路径）；`is_output_node=True`，`fingerprint_inputs` 返回 time.time()。
+- 复用 `qg_export_image` 内部函数（`_to_pil/_save_options/_resolve_directory/_claim_named/_claim_name/_clean_name/_expand_template/_next_counter/_unique_file`），目录报错文案把 `Export Image:` 换成 `Export Image List:`；命名清理 / 同名 `_001` / 编号计数 / `%INDEX%`/`%BATCH%` 模板 / temp 缩略图预览（`QG_export_list_` 前缀）与导出图像同口径。
+- `_flatten_frames`（4D 项按批拆帧、3D 单帧、嵌套递归）、`_assign_names`（逐帧 > 顶层项共享 > 回退编号 + 提示）、`_collect_names`（None 跳过、空串保留 → 该帧回退编号）。
+- 注册：`_qg_combo_legacy.py` 新增（subsampling/alpha_mode/naming 中文，format 不翻 → `verify_combo_coverage.py:EXEMPT` + `_qg_audit_common.py:NO_TRANSLATE`）；`gen_combo_zh --apply` 60 节点/432；`tools/add_node.export_image_list.json --apply`（122→123，原创 123，14 文件，备份 `backup/add-node-QG_ExportImageList-20261230-163653`）；SIZES 实测 computeSize=210x222（槽 11/控件 7）回填 `320/260/222/222`；`?v=202612301645`（300 处）；快照 123；V3 基线重建 123（备份 pre-20261230-exportlist）；README/README_EN 加章节与分组表；`_check_output_tooltips` 下限随 add_node +1。
+- 注意：Vue 渲染下新节点槽位顺序 `images, format…filename_prefix, names, save_path`（optional 的 names 在控件后，槽位索引 7）；新建节点宽在 Vue 模式下为 270（标准节点相同，Kandinsky/ImageSmartSharpen 也一样；SIZES.w=320 只在经典模式生效）。
+- 测试：离线 `tools/_check_export_image_list.py` 63/63；真机 `tools/_check_export_image_list_live.py` 32/32（/prompt：原名整表写出、同名 _001、prefix/number、数量不匹配回退+text 提示、未接 names 编号；ui.images 4 项 + text 4 行证明一次调用）；均登记 regress。门禁：declarations 123、i18n、audit_zh_pack、display_names、node_sizes 375、bilingual、output_tooltips 4/0、node_contract 123、categories、violations 0、origin 123/0、combo_coverage、combo_i18n 60/432、v3_contract 123、zh_node_defs 123、nodedefs_coverage 0 缺、js_check 116/0、frontend_159、scan_frontend_zh、verify_port、_check_lora_shared 32 项、`_probe_all_nodes_boot.cjs` 123/123；`regress --fast` 执行 175 项、SKIP 76 项、失败 34 项（与上一轮同一批既有环境项：`_check_any_switch.py`、`_check_match_colour.py`、`_check_audit_2.py`、`_check_stitch_inpaint.py` 与 30 个 `*_v3_offline` 类），无新增失败；新增 `_check_export_image_list.py` 63/63 OK。未 commit、未发版、8188 未动（临时 8199 已停）。
+
+## QG_ExportImageList 卡片化（2026-12-30，自写）
+
+需求：「这个能做成卡片样式吗？」（接上一轮新增的导出图像列表）。
+
+- 新增 `web/export_image_list/index.js`：`mountWidgetCard` 7 行——格式（JPEG/PNG/WEBP 分段）、质量（数字框 1–100，PNG 时 mute）、色度（4:4:4/4:2:2/4:2:0 分段，非 JPEG mute，完整中文说明在 title）、透明（白底/黑底/保留 分段，title 取 combo_zh）、命名（保持/前缀/后缀/编号 分段）、前缀（文本）、保存到（文本 + 「选择文件夹」按钮）。用不上的行 mute 保留高度（卡片恒 228）。
+- 「选择文件夹」复用 `shared/folder_browse.mjs`：`save_path` 为绝对路径时从该目录起步，否则默认目录；写回 `save_path`（commitWidgetValue + graph dirty + notifyQgChange）。
+- 值仍由原 7 个 widget 承载，隐藏不删 → widgets_values 7 项顺序/API/连线槽不变。
+- `node_width.mjs`：`QG_ExportImageList` 改 `{ w: 320, minW: 260, h: 342, minH: 342, own: true }`（卡片 228 + 外壳 114；Vue computeSize 260x302）；`?v=202612301730`（305 处，旧串仅剩文档记录）。
+- 测试：新 `tools/_probe_export_list_card.cjs` 54/54（卡片结构/默认值/序列化、格式切换 mute、命名分段、前缀文本、弹窗写回/绝对路径起步/相对路径默认目录/Esc、graphToPrompt、英文、经典、Vue+经典执行后卡片 7 行不被撑坏）；登记 `regress.py`（SERVER_NEEDED + 真机块）。截图 `reports/qg_export_image_list_card_zh.png`。
+- 门禁：js_check 117/0、scan_frontend_zh、_audit_frontend_159 PASS、verify_node_sizes 123 条/375 项、verify_port、_check_lora_shared 32 项、`_probe_sizes_vs_table` 三卡片节点 PASS、`_probe_all_nodes_boot` 123/123；`regress --fast` 执行 175 项、SKIP 77 项（含本探针，快速模式跳过真机项）、失败 34 项（与上一轮同一批既有环境项，无新增）。未 commit、未发版、8188 未动（临时 8199 已停）。
+
+## QG_ExportImageList 卡片化后复查与修复（2026-12-30，自写）
+
+用户「检查一遍有没有bug」。
+
+- 复查项：前后端逐行核对并真机实测——读档宽度（存 430x420 读回 430x420，不被 mount 补宽改回 320）；quality scrub 元数据（前端 widget options.step=10，scrubSteps 细步长取 step/10=1，拖动按 1 步进）；英文界面命名 4 段每段 41px 无溢出；`_qg_folder_browse` UNC 正反斜杠都被拦；PNG 时 quality 行 mute 用共享组件 CSS pointer-events；naming=number 且 names 数量不匹配仍给提示（文案「因此改用编号」不算错）。
+- 修复：`web/shared/folder_browse.mjs` 初始起点目录不存在时弹窗空白（无 chips、无列表、路径框空）。现在 `load(path, retryDefault)` 返回 `"ok"|"fail"|"stale"`，首次加载（`load(start, true)`）失败自动 `await load("")` 回退默认目录（chips / 列表 / pick 可用），把「打不开这个文件夹 · <原因>」以 `.qgtools-fb-note` 钉在列表顶部；`stale` 防回退结果覆盖用户随后发出的新加载。手输路径回车失败行为不变。三个节点（两个加载 + 导出列表）共用弹窗，一并受益。
+- `?v=` bump 到 `202612301800`（305 处，旧串只剩两份文档记录）。
+- 测试：`tools/_probe_export_list_card.cjs` 增 3 条断言（不存在绝对路径回退默认目录 + 提示 + Esc 不改值）→ 57/57；`_probe_load_folder_cards.cjs` 45/45 回归；`_check_export_image_list.py` 63/63、`_check_folder_browse.py` 32/32；门禁 js_check 117/0、scan_frontend_zh、_audit_frontend_159、verify_node_sizes 375、verify_port、_check_lora_shared 32 全过。
+- 未 commit、未发版、8188 未动（临时 8199 已停）。
+
+
+## QG_ExportImage 卡片化（2026-12-30，自写）
+
+用户「这个也改成卡片模式」（配旧「概要行 + 齿轮面板」截图）。
+
+- 前端 `web/export_image/index.js` 整篇重写（976 → 223 行）：6 行共享卡片 —— 格式（segment JPEG/PNG/WEBP）/ 质量（scrub，PNG 时 mute）/ 色度（segment 4:4:4/4:2:2/4:2:0，非 JPEG mute）/ 透明（segment 白底/黑底/保留）/ 前缀（text，占位 ComfyUI）/ 保存到（text + 「选择文件夹」按钮，复用 `folder_browse.mjs`）；净删概要行、标题栏 canvas 齿轮、`.qgtools-exp-pop` 浮动面板、Vue DOM 概要行（`__qgExportSummary`）与标题栏齿轮注入、`shareBottomRow` 预览协调。
+- 保留兼容：`migratePrefix`（`onConfigure` 里老存档前缀 "QG" → "ComfyUI"，`properties.__qgPrefixMigrated` 一次性）；`normalize`（JPEG 下 `alpha_mode` 为 `keep-alpha` 立即回 `on-white`，挂 format / alpha_mode 的 widget callback 链）；隐藏不删、`widgets_values` 仍 6 项同序。
+- `window.__qgExportImage` 改为 `{ version: 2, browse }`（旧的 summary/open/close/gear 已移除）。
+- 尺寸：`web/shared/node_width.mjs` 改 `QG_ExportImage: { w: 320, minW: 260, h: 311, minH: 311, own: true }`（卡片 197 + 外壳 114 = 311；实测 computeSize 260x271，槽 9 / 控件 7）；`?v=` bump 到 `202612301930`（303 处）。
+- 测试：新增 `tools/_probe_export_card.cjs` 66/66（中文 6 行 / 默认选中 / 序列化、PNG/WEBP 切换 mute、JPEG 下点保留回白底、PNG 选保留后切 JPEG 自动回白底、前缀文本、弹窗写回与绝对路径起步 / 相对走默认目录 / 不存在绝对路径回退、老存档前缀迁移四条（含读档 JPEG+keep-alpha 落回白底）、graphToPrompt、英文、经典模式、执行后卡片与预览），登记 regress.py（SERVER_NEEDED + 真机块）。
+- 注意：真机探针要模拟用户提交执行得用 `app.queuePrompt(0, 1)` —— 裸 `fetch /prompt` 不是前端发起的执行，`executed` 事件认领不到输出（`app.nodeOutputs` 为空），预览 widget 不会挂上（列表探针只用裸 /prompt 因为它不检查预览）。
+- 执行后预览：经典模式自动追加 `$$canvas-image-preview`（y 在卡片下方），卡片保持 197 / 6 行；Vue 模式不挂该 widget（`surfaces.vueNode: "never"`），卡片同样不变。
+- 旧面板 / 齿轮 / 概要行探针（probe_export_*.py、probe_gear_click.py、_check_export_panel_zh.cjs 等）依赖旧接口，卡片化后不再适用（均不在 regress.py 中）。
+- 未 commit、未发版、8188 未动（临时 8199 验证后已停）。
+
+## 导出图像：默认收起 + 设置浮层面板 + 预览细边框（2026-12-30，自写）
+
+需求：「底部右侧增加设置按钮，把上面6行收进去，预览图像增加框」；用户确认三项：浮层面板、默认收起、细边框。
+
+- `web/export_image/index.js` 整篇重写（state version 3）：6 个原 widget 挂载时 `hideWidget()` 收起（`widgets_values` 6 项同序、隐藏不删），删掉 DOM 卡片 widget。
+- 齿轮设置按钮（19×19 小方块 + 12px SVG 齿轮，同「加载图像」右下角 `.qgtools-load-gear` 样式；`title`/`aria-label` 导出图像设置 / Export settings；面板开着加 `.on` 青边高亮）：Vue 挂节点外壳 `.lg-node`（外壳打 `data-qg-export="1"`，absolute right 22 / bottom 13 / z 6，避开右下缩放手柄）；经典挂 body 的 fixed 按钮，由叠在 `canvas.onDrawForeground` 的全局钩子 `syncAllClassicButtons()` 每帧换算位置与缩放；节点移出视口 / 折叠隐藏，Vue 折叠时摘按钮清标记。
+- 浮层面板 `.qgtools-export-panel`（body，fixed，z 10000，宽 300）：标题 + × + 6 行（复用 `.qgtools-card-*` 样式与 `ensureCardCss`，质量行 `makeScrubInput`，save_path 带「选择文件夹」）。关闭：× / 再点按钮 / 点面板外（豁免文件夹弹窗）/ Esc（文件夹弹窗开着先不关面板）。
+- 600ms `sweep()` 巡检 + `onRenderModeSwitch` 收浮层；`onRemoved → disposeNode` 清面板与按钮；`pinNewNodeWidth()` 防前端把新建节点宽度异步拨回 270。
+- Vue 节点高度跟随 `watchVueShell(..., fitNodeToPanelHeight)`：执行后预览出现节点随外壳长高（320×286）。
+- 预览细边框：Vue CSS `outline 1px solid rgba(139,163,161,.6) / outline-offset -1px / radius 4px`（img `width/height:auto; max-width/max-height:100%; margin:auto`，按原比例居中）；经典包 `$$canvas-image-preview` 的 `drawWidget`，在外扩 1px 处画 roundRect（前端 drawImage 走微任务会盖内描边）。
+- `window.__qgExportImage = { version: 3, browse, open, close, toggle, panelOpen }`。
+- `web/shared/node_width.mjs`：`QG_ExportImage: { w: 320, minW: 260, h: 150, minH: 110, own: true }`；`?v=` bump `202612302100`（309 处，`bump_module_versions.py --apply`）。
+- 测试：`tools/_probe_export_card.cjs` 重写 92/92（新增齿轮 SVG/title/.on 三条）；`_probe_sizes_vs_table.cjs QG_ExportImage` PASS（computeSize 210x54，SIZES 320x150，槽 9 / 控件 6）；`_probe_all_nodes_boot.cjs` 123/123；门禁 js_check 117/0、scan_frontend_zh、_audit_frontend_159 PASS、verify_node_sizes 123/375、verify_port、_check_lora_shared 32 全过。截图 `reports/qg_export_image_settings_zh.png`（Vue 收起）、`reports/qg_export_image_settings_panel_zh.png`（面板打开）、`reports/qg_export_image_settings_classic_zh.png`（经典）。
+- 未 commit、未发版、8188 未动（临时 8199 验证后已停）。
+
+## 导出图像预览框改为「加载图像」同款棋盘格舞台（2026-12-30，自写）
+
+用户发加载图像与导出图像对比图问「这个框呢」：加载图像预览区是棋盘格底 + 1px 圆角边框、图片四周留边；此前导出图像只是贴图片轮廓画细 outline（贴边、几乎看不出）。改为同款棋盘格舞台。
+
+- Vue：`ensureCss()` 给 `.lg-node[data-qg-export="1"] .image-preview` 加 `margin:6px 8px 34px; padding:6px; border:1px solid #2a3437; border-radius:6px; background:#0b0f10 repeating-conic-gradient(#151a1c 0 25%,#0b0f10 0 50%) 0 0/16px 16px; overflow:hidden`；保留前端 `min-height:220px`（改 0 会让舞台塌成 45px）；img 去 outline，按原比例居中露棋盘格边；底部 34px 深色底栏给尺寸文字 + 齿轮。
+- 经典：`framePreviewWidget` 自画棋盘格舞台（`STAGE_PAD=8`、`STAGE_BAR=34`）：在 `h0-34` 区域 clip 圆角画 16px 棋盘格，临时把 `info.width` 减 16、`widget.y += 8`、`computedHeight = stageH - 16` 传给原 `drawWidget`，finally 还原并画 1px 圆角边框；微任务图片落在内缩区内不盖边框，底栏 34px 让齿轮不压棋盘格；`widget.__qgExportStage = true` 供探针检查。
+- `BTN_BOTTOM` 13→8；`?v=` bump `202612302115`（309 处）。
+- 测试：`tools/_probe_export_card.cjs` 92/92（新增舞台 CSS / 留边居中 / 经典舞台标记断言）；三张 `reports/qg_export_image_settings*_zh.png` 重拍。
+
+## 导出图像补齐外层浅青卡片框 + 尺寸文字/齿轮归位（2026-12-30，自写）
+
+用户「棋盘格外是不是还有一个框」→ 补外层浅青卡片框（同「加载图像」`.qgtools-load-panel`）；随后红圈两处「这两个处理一下」→ 尺寸字移出棋盘格、齿轮收回外框内。
+
+- Vue：`.lg-node-content` 加 `margin:0 8px 6px; border:1px solid rgba(0,180,170,.22); border-radius:8px; background:rgba(0,0,0,.28)`；`.image-preview` 改 `overflow:visible`，其内前端尺寸字 `> div.pt-2` 改 `position:absolute; left:14px; bottom:-28px; text-align:left; color:#9fb8b6`，落到底栏左。`BTN_RIGHT=14`、`VUE_BTN_BOTTOM=26`（避开父 `.bg-node` 的 12px padding-bottom，齿轮全在外框内）。
+- 经典：`onDrawForeground` 叠加 `drawClassicOuterFrames(ctx)` 画同色 1px 圆角外框（`node.__qgExportOuterFrame`）；棋盘格舞台 `STAGE_MARGIN=8` 左右内缩；擦掉前端舞台底部尺寸字（28px 棋盘格条，图片微任务后画不受影响），底栏左自绘 `${nw} × ${nh}`；`CLASSIC_BTN_BOTTOM=8`。
+- `?v=` bump `202612302200` → `202612302215`（309 处）；`tools/_probe_export_card.cjs` 97/97；三张 `reports/qg_export_image_settings*_zh.png` 重拍。
+
+## 尺寸表实测回填与全节点审计（2026-12-30，自写）
+
+按任务列表核对尺寸表与节点实际尺寸、全节点静态与运行时审计、修复确认缺陷并复验。
+
+- 全量 `_probe_sizes_vs_table.cjs` 发现 4 处 SIZES.h < computeSize：`QG_AlignImage` 184→188（minH 176→184）、`QG_FrequencyDetailRestore` 200→210（minH 200→210）、`QG_KeepDetail` 256→264（minH 256→264）、`QG_TripleLoader` 210→218（minH 210→218）。改 `web/shared/node_width.mjs` 并同步注释；`?v=` bump `202612302250`（309 处）。
+- 静态审计全绿：`_audit_nodes_spec.py` 123/0、js_check 117/0、combo 3690/0、_audit_frontend_159 PASS、verify_node_sizes 375、verify_i18n、verify_combo_coverage、verify_port、_check_lora_shared 32、_check_output_tooltips 4/4；`audit_all_nodes.py` BUG 0 / RISK 1（存量强度值误报）。
+- 运行时审计：`_probe_all_nodes_boot.cjs` 123/123；`probe_audit_all_nodes.cjs` 38 节点双模式 FAIL 0；`_probe_export_card.cjs` 97/97；`_probe_sizes_vs_table.cjs` 回填后 123/123 PASS。
+- 未 commit、未发版、8188 未动。
+
+## 导出图像预览面板改为「图像对比」同款常驻黑框（2026-12-30~31，自写）
+
+用户「我要的框呢？按这样改」「舞台外再加一个框，然后节点尺寸默认对齐图像对比节点」「修复一下 / 这里显示名称和格式」。此前依赖前端自带预览区，未运行时空白；改为自绘 DOM 面板 widget（version 4）。
+
+- `web/export_image/index.js`：DOM 面板 `qgtools_export_panel` = 外层浅青 1px 圆角 8 暗底框 + 内层纯黑舞台（同「图像对比」`rgba(0,180,170,.34)` 1px 圆角 6 + inset 微光，`object-fit:contain`）+ 底栏（左尺寸 / 中 `文件名 · 格式` / 右齿轮）；`suppressCoreImagePreview` 抑制前端原生预览，Vue/经典共用同一套 DOM，移除两模式按钮与 canvas 自绘框。
+- 空态居中「运行一次，载入导出预览」，执行后清空提示并填 `ui.images[0]`；底栏中间取 `ui.text` 最后一行 basename + `format` widget；`syncOutputs()` 250ms 比对 `app.nodeOutputs` 的 images/text 引用，创建时记基线，避免新建节点复用旧 id 误显旧输出。
+- 尺寸与「图像对比」对齐：`SIZES { w:430, minW:220, h:645, minH:220 }` + `DEFAULT_NODE_SIZE` 同公式；`?v=` bump `202612310035`（311 处）。
+- 测试：`tools/_probe_export_card.cjs` 重写 92/92；四张 `reports/qg_export_image_settings*_zh.png` 重拍。门禁全绿；`regress --fast` 无新增失败。
+
+## QG_ExportImageList 改为导出图像同款预览面板 + 抽取共享模块（2026-12-31，自写）
+
+用户发截图「这个也按导出图像的样式改」→ 把导出图像列表从 7 行常驻卡片改成与导出图像完全一致的「常驻黑色预览舞台 + 底栏齿轮 + 设置浮层」，并把两节点共用逻辑抽到共享前端模块。
+
+- 新增 `web/shared/export_panel.mjs`（`makeController(config)`）：统一外框/黑框/底栏/齿轮 SVG 样式、7/6 行浮层构建、muted、JPEG 保透明回白底、文件夹弹窗、输出同步（`onExecuted` + `onNodeOutputsUpdated` + 250ms `syncOutputs` 基线比对）、新建宽高与删除清理；`lastWritten` 统一拆行取最后落盘文件名，滤掉 `[QG-tools]` 提示行，兼容 `QG_ExportImageList` 的 `text[0]` 多行路径。
+- `web/export_image/index.js` 与 `web/export_image_list/index.js` 改为薄配置：各自只给 widgets 顺序、行定义、标题、调试入口（`__qgExportImage` / `__qgExportImageList`）；导出图像列表继续多一行「命名」，原 7 个 widget 与 widgets_values 顺序不变，node state 用 `__qgExportListUi`，DOM widget `qgtools_export_list_panel`；齿轮 title 中文「导出图像列表设置」/ 英文「Export Image List settings」。
+- `SIZES QG_ExportImageList` 改 `{ w:430, minW:220, h:645, minH:220, own:true }`，默认尺寸与「图像对比」/ 导出图像完全对齐；`?v=` bump `202612310035` → `202612310100`（311 处，118 个前端文件 js_check 0 失败）。
+- 测试：`tools/_probe_export_list_card.cjs` 重写 89/89、`tools/_probe_export_card.cjs` 92/92；`_probe_sizes_vs_table.cjs` 两节点均 computeSize 220x246 vs SIZES 430x645 PASS；`_probe_all_nodes_boot.cjs` 123/123；静态门禁全绿。截图 `reports/qg_export_image_list_settings_zh.png`、`qg_export_image_list_panel_zh.png`。
+- 未 commit、未发版；8188 未动（需重启生效）；临时 8199 验证后停。
+
+## QG_FolderQueueNext 逐张队列合入（2026-12-31，参考上游思路自写实现）
+
+用户确认合入 2026-12-31 逐张队列开发资料包（参考 Newgolem-gg/ComfyUI-FolderQueue，MIT，FolderQueueNext），按「加节点规范」补齐全部登记点。
+
+- 新增 `nodes/qg_folder_queue_next.py`（SHA256 eb5fd939…，与资料包 to_integrate 逐字一致）：V3 `io.ComfyNode`、`outputs=[]`、`is_output_node=True`、hidden 从 `cls.hidden` 取；`images` forceInput 接最终保存节点输出；文件夹枚举直接复用 `qg_load_image_folder._list_images / _resolve_folder`；首轮 `total=0` 自动计数并锁进队列；强制 `image_load_cap=1`；`loader_node_id` 可指定并带回退提示；`seed_mode=from_index` + `seed_targets`；入队结构同 server.py（6 元组 + server.number += 1 + loop.call_soon_threadsafe）；全程 fail-soft。description / tooltip / 控制台日志全英文 ASCII，中文仅 SEARCH_ALIASES。
+- `tools/add_node.py --spec tools/add_node.folder_queue_next.json --apply` 完成 14 个登记文件 + 3 个生成物：README / README_EN / DEVELOPMENT / pyproject / node_width / node_aliases / ORIGINS（reference 标注 MIT 参考思路）/ nodeDefs.json / 汉化主档 / verify_i18n.NODES / sync_translation_pack.NODE_ORDER / package_plugin.REQUIRED / regress.CHECKS / _check_output_tooltips，并自动刷新 NODE-ORIGINS.md、THIRD-PARTY-NOTICES.md、nodeDefs。节点数 123 → 124（原创 124，版本号不动）。
+- 手工补齐：`verify_combo_coverage.py:EXEMPT` 与 `_qg_audit_common.py:NO_TRANSLATE` 两套豁免（`seed_mode` 的 keep / from_index 是模式 key，中文说明在 tooltip）；`tools/_check_folder_queue_next.py` 离线 17/17（直接加载正式目录源文件，不依赖 prototype 副本与 stub helper）并收进 regress；`SIZES QG_FolderQueueNext` 按实测 computeSize=210x226 回填 `{ w:300, minW:260, h:240, minH:226 }`；`?v=` bump `202612310100` → `202612311023`（312 处）；刷新 `reports/qg_object_info.json`（124）与 `qg_object_info.v3-baseline.json`（124）。
+- 验证：静态门禁 22 项全绿（verify_combo_coverage / _audit_combo_coverage / verify_i18n / verify_origin / verify_node_sizes 378 / _audit_nodes_spec / _check_output_tooltips / _check_node_contract / verify_categories / scan_violations / verify_v3_contract 124 / js_check 118-0 / scan_frontend_zh / _audit_frontend_159 / verify_port / _check_lora_shared 32 / verify_display_names / verify_bilingual / audit_zh_pack / _check_declarations）；8199 真机 `_probe_all_nodes_boot.cjs` 124/124、`_probe_sizes_vs_table.cjs` PASS；端到端 `QG_LoadImageFolder(cap=1)` → `QG_ExportImage` → `QG_FolderQueueNext(from_index)` 3 张图逐张续排，3 条 history、3 个落盘文件，start_index 0→1→2、total 锁 3、seed 999→1001→1002、末轮 done 3/3 停止；`regress.py --fast` 176 项执行 / 78 SKIP / 34 项既有环境失败，新增检查项 OK。
+- 未 commit、未发版；8188 未动（需重启生效）；临时 8199 已停。
+
+## 最近修改审查缺陷修复（2026-12-31，BUG-1/3/4 + 低风险边界项）
+
+按 `reports/recent_changes_bug_audit_20261231.md` 的建议顺序修复，不改造主环境 server.py、不动 8188。
+
+- **BUG-1（P1）** `nodes/qg_folder_queue_next.py`：新增 `_queue_node_id(prompt, unique_id)`，按精确 id / 子图尾段 / `class_type == NODE_TYPE` 定位队列节点自身；找不到时 fail-soft 返回 `queue node not found` 且不入队，避免 loader 推进而自身 start_index 不动造成无限续排。
+- **BUG-3（P2）** 同文件新增 `_resolve_linked_value(prompt, value)`，解析 loader 上游字符串常量连线 `['9', 0]`（含 `[literal_path, 0]` 形态）；`_folder_from_loader` 返回 `(folder, recursive, linked_unresolved)`，无法解析时写 warning 并在 UI 回执提示 `unknown total (set folder)`，引导填写队列节点自身的 `folder` 覆盖参数。
+- **BUG-4（P2）** `web/shared/export_panel.mjs`：`img error` 恢复中心「预览加载失败 / Preview unavailable」提示；`showPreview` 用 `getAttribute('src')` 比较 URL，同一坏 URL 重复显示时按 `complete/naturalWidth` 主动同步舞台，避免纯黑无字。
+- **低风险边界项**：设置浮层 `activePanel` 提升为共享 `sharedPanel`，两个导出节点齿轮互斥、不残留高亮；`web/shared/folder_browse.mjs` 导出 `isAbsolutePath`，加载文件夹/加载图像列表/导出面板统一仅用绝对路径作弹窗起点；`FakeServer.client_id=None` 只反映桩未进入 `PromptExecutor.acquire_turn()`；复核 `execution.py:758/830/836` 确认执行期 `server.client_id` 会被赋为当前 run 的 `client_id`，故保留透传能力（23/23）；`InterruptProcessingException` 继承 BaseException，`except Exception` 不会吞中断，无需改动；多 loader 全推进 start_index 属既有设计，保持不变。
+- 验证：`_check_folder_queue_next.py` 23/23（新增 6 项覆盖 BUG-1/3/BUG-2）、`_probe_export_card.cjs` 95/95（新增错误态与浮层互斥 3 项）、`_probe_export_list_card.cjs` 89/89；真机复现脚本 BUG_A/REPEAT/TWO_PANELS/REL_BROWSE 均转为 NO/正常；20 项静态门禁全绿；`regress --fast` 175 项 / SKIP 79 / 34 项既有环境失败，与基线一致；`?v=` bump `202612311023` → `202612311120`（312 处）。
+- 未 commit、未发版；8188 未动（需重启生效）；临时 8199 已停。
+
+## 新增 Lake Blue 湖蓝配色方案（2026-12-31）
+
+- `web/shared/appearance.mjs` 的 `NODE_COLOR_SCHEMES` 末尾新增第 15 条 `Lake Blue`：`title #152c32` / `body #1f3337` / `accent #2fa8c6`（色相 192°，介于 Teal 170° 与 Slate 207° 之间）。下拉共 16 项（15 内置 + Custom），默认方案仍为 QG-tools。
+- 守规范：title 暗于 body、同色相低饱和 tinted neutral；accent↔body WCAG 对比度 4.75:1（≥4.5），accent 上深墨 `#04201d` 6.13:1，title 白字 14.60:1；除 Theme default 借品牌青外，accent 与其余 13 套互不重复。
+- `tools/_probe_accent_scheme.cjs` 的 `NEW_ACCENTS` 与 `SCHEME_PAIRS` 补 `Lake Blue` 断言；`verify_appearance.py` 菜单项数按 `options.length + 1` 动态取值无需改。
+- `?v=` bump `202612311120` → `202612311430`（312 处）；提案色卡 `reports/qg_lake_blue_palette.html` 中更亮的 `#12a8dc` 为初版提案，正式入库按本表 accent 标度统一为 `#2fa8c6`。
+- **湖蓝色相订正（同日）**：用户指出 `#2fa8c6`（H=192°/S=62%）实机观感偏灰青，不是湖蓝。将 `Lake Blue` 改为 `title #0f2635` / `body #193344`（H=204° 蓝调中性）/ `accent #0ea5e9`（H=199°/S=89%，accent↔body WCAG 4.74:1，白字标题 15.57:1）；同步 `_probe_accent_scheme.cjs` 与湖蓝导出探针断言，`?v=` bump `202612311600` → `202612311700`（312 处）。
+- **定稿为标准湖蓝 `#1E90FF`（同日）**：用户对 `#0ea5e9` 仍不认可，明确给出「标准湖蓝 `#1E90FF`（30,144,255）」。据此定稿 `accent #1e90ff`（H=210°）；同步两处探针、`?v=` bump `202612311700` → `202612311730`（312 处）、候选色卡 `reports/qg_lake_blue_candidates.html`。
+- **节点底色改为湖蓝（同日）**：用户指出「你改的是强调色」——前几轮只改了 `accent`，`title`/`body` 仍是近黑深蓝，节点整体观感不是湖蓝。将 `Lake Blue` 的 `title`/`body` 由 `#0a1e33`/`#122740` 改为同色相可见湖蓝 `#1769b8` / `#123c66`；`?v=` bump `202612311730` → `202612311800`（312 处）。
+- **最终定稿 `#0b87b8`（同日）**：用户发色块指定 `#0b87b8`。定稿 `Lake Blue = title #0b87b8` / `body #0b2130`（同组深蓝）/ `accent #0b87b8`（标题栏与强调色统一为该湖蓝，accent↔body 4.06:1）；同步两处探针与两份色卡，`?v=` bump `202612311800` → `202612311830`（312 处）。
+- **导出面板接入方案色**（同日跟进）：用户截图指出切 Lake Blue 后导出节点细框/齿轮/底栏仍青绿。根因是 `shared/export_panel.mjs` 的青绿硬编码未接 `--qg-accent`。`appearance/index.js:applyAccent()` 新增 `--qg-accent-hair`（α=.22）与 `--qg-accent-line`（α=.34）两档细框变量，默认 QG-tools 下与旧 `rgba(0,180,170,α)` 逐值一致；`export_panel.mjs` 的外层框/舞台框/齿轮 hover/on 改读变量，偏青中性文字改协调灰蓝。`?v=` 再 bump `202612311430` → `202612311600`（312 处）；两个导出探针的硬编码青绿断言改为读当前方案变量（运行态实时采样，避免页面重载后缓存过期）。验证：`_probe_export_card.cjs` 95/95、`_probe_export_list_card.cjs` 89/89、`_probe_accent_scheme.cjs` 全过；截图 `reports/qg_lake_blue_export_card_zh.png`、`qg_lake_blue_export_settings_zh.png`。
+
+## 还原 QG_LoadImage 至 v0.11.5 发布版（2027-01-01）
+- 用户要求「把加载图像节点还原上次发布的那一版本」。精确恢复 `nodes/qg_load_image.py`、`web/load_image/index.js`、`web/shared/transform_editor.mjs` 至 `2a5e2fa`（v0.11.5），底栏恢复「裁剪 / 清除裁剪 / 编辑遮罩」内嵌裁剪层，撤掉 13 个 transform 参数与「编辑」窗口。
+- 同步移除 `locales/zh/nodeDefs.json` 与 `web/shared/zh_node_defs.mjs` 中 13 项中文、两套 combo 豁免、两份 object_info 快照的 13 个输入、`_check_load_image.py` 第 13 节、`probe_load_image.cjs` 新断言、两个专属探针与 `regress.py` 登记；`_probe_load_crop.cjs` 第 8 节按钮文案改回「裁剪」/「编辑遮罩」。
+- `?v=` 统一 bump 至 `202701011035`；其余工作树改动（Lake Blue、导出面板、逐张队列、卡片化等）全部保留。
+## 把矩形裁剪直接集成进「编辑遮罩」（2027-01-01）
+- 用户选择「仅矩形裁剪 + 移除底栏独立裁剪入口」：先备份工作树至 `backup/qg_tools_before_crop_in_mask_20270101_1116`（46MB，diff 校验一致）。
+- `web/shared/mask_editor.mjs`：`openMaskEditor` 新增 `enableCrop` / `initialCrop`；新增「裁剪 / 应用裁剪 / 恢复整图」按钮（C 切工具、Enter 应用），在 `view` 画布上框选/拖角/移动裁剪框（框外压暗、尺寸实时标注）。应用裁剪把 `ed.picture` 与 `ed.base` / `baseLayers` / `fillLayers` 按 `crop_bounds` 同口径裁成新画布，清空笔画历史并保留快照供「恢复整图」；裁后落新笔自动作废快照。保存时若仍在裁剪工具且有非全图框，先应用再存，完全复用既有保存链路。核心 LoadImage 右键菜单不传 `enableCrop`，行为不变。
+- `web/load_image/index.js`：移除底栏「裁剪 / 清除裁剪」、内嵌裁剪层、比例条及全部裁剪拖拽代码；底栏只留「编辑遮罩」，打开时透传 `enableCrop: true` 与旧 `crop` widget 作为初始裁剪框；保存遮罩时复位 `crop` 参数避免二次裁剪；旧工作流的 `crop` 仍保留只读预览。
+- `?v=` bump `202701011035` → `202701011205`（312 处）；`_probe_load_crop.cjs` 由新探针 `_probe_crop_in_mask.cjs` 取代并登记 `regress.py`，`probe_load_image.cjs` 底栏断言同步。
+- 验证：新探针 14/14 全过（框选 20%~70% → 应用得 1280×1706 → 画遮罩 → 保存写回 `qg-painted-*` 并复位 crop → `/prompt` 输出 1280×1706 → 恢复整图）；`probe_load_image.cjs` 仅既有 3 项本机大竖图/第三方插件失败；静态门禁 7 项全绿。截图 `reports/crop_in_mask_editor_zh.png`。8199 已停，8188 需重启，未 commit / 发版。
+- **裁剪交互优化（同日）**：用户截图指出裁剪模式仍显示画笔圆圈、操作不便。`mask_editor.mjs` 裁剪模式改为 `cursor: crosshair` + 不画笔尖圈、隐藏底栏笔参数；裁剪框扩到 8 个把手（四角 + 四边中点）并带悬停高亮与方向光标，支持 Shift 正方形、单击不误清选框、双击选框 / Enter 直接应用；「恢复整图」先清待应用选框，无选框时才撤销已应用裁剪。`?v=` bump `202701011205` → `202701011215`（312 处）。`_probe_crop_in_mask.cjs` 扩至 18/18 全过，新增截图 `reports/crop_mode_no_brush_zh.png`。
+- **切工具自动应用裁剪（同日）**：`setTool()` 在从 `crop` 切往涂抹/擦除/画框时，若仍有非全图选框先调用 `applyCrop()`，再切到目标工具；裁剪提示同步「切换工具即应用」。`?v=` bump `202701011215` → `202701011220`（312 处）；探针新增点「擦除」与按 B 两条自动应用断言，18/18 全过。
+- **切换工具画面尺寸稳定（同日）**：用户反馈裁剪与画笔来回切换时画面一大一小。原因是裁剪模式 `foot.hidden` 撤掉底栏使画布行增高、`relayout()` 重算 `fit`。改为 `foot` 保留占位、仅对其子元素设 `visibility:hidden` 并把底栏背景/边框融进画布底色，画布行与 `fit` 全程不变。`?v=` bump `202701011220` → `202701011225`（312 处）；探针新增裁剪↔涂抹来回切换 `fit.scale`/`stageH`/`footH` 一致断言，19/19 全过。
+- **画框光标统一为裁剪十字（同日）**：先放大过自绘十字，用户要求「跟裁剪的十字光标一样就行」。`drawCursor()` 去掉画框自绘十字，`syncCropCursor()` 在 `frame` 模式下直接设 `view.style.cursor = "crosshair"`，与裁剪默认光标完全一致；草稿框与尺寸标注不变。`?v=` bump `202701011230` → `202701011235`（312 处）；探针断言画框 `cursor === "crosshair"` 且画布无自绘光标像素，20/20 全过，截图 `reports/frame_cursor_zh.png`。
+- **画笔大小与漂移优化（同日，联网调研后）**：上网核对 MDN/W3C 指针坐标与笔刷资料后改 `mask_editor.mjs`：① 笔宽滑条改对数刻度 0..1000（2~600px，2~50px 占约 56% 行程），读数显示真实 px，方向键按 `steppedBrushSize` 步进；Alt+右键调笔的 `perPixel` 改为 `1/(fit.scale*zoom)`，缩放后手感一致。② `toPicture()` 与 `ed.pointer` 统一改从无 transform 的 `stage` rect + 显式 pan/zoom 反算，不再读 `will-change:transform` 的 frame rect，消除缩放帧的偶发偏移；落笔时锁 `activeFit`，画到一半窗口 resize 也不换坐标系；`pointermove` 用 `getCoalescedEvents()` 逐点补笔，`pointerup` 补末点。`?v=` bump `202701011235` → `202701011245`（312 处）。新增正式探针 `tools/_probe_brush_precision.cjs` 并登记 `regress.py`，11/11 全过（3 组 zoom/pan 落点误差 0.00px、画中 fit 突变误差 0.00px、合并事件 5 点）；原裁剪探针 20/20 仍全过。截图 `reports/brush_precision_zh.png`。
+- **裁剪取整倍数（同日）**：`mask_editor.mjs` 工具行新增「取整倍数」数字框（默认 8，1 = 不取整，候选 1/8/16/32/64/128，范围 1..1024，仅裁剪模式启用并记忆到 localStorage）。`snapCrop()` 让裁剪框的宽高与左上/右下边界同时吸附到 n 的倍数，框选/拖把手/改倍数时实时重吸附，应用裁剪再兜底取整；旧工作流 `initialCrop` 不强制吸附以保留原尺寸。`?v=` bump `202701011245` → `202701011255`（312 处）；新增正式探针 `tools/_probe_crop_multiple.cjs` 并登记 `regress.py`，10/10 全过（64 倍数下四边与宽高整除、改 16 即时重吸附、1 = 不取整、裁后画布与 `/prompt` 同尺寸、重开沿用记忆），截图 `reports/crop_multiple_box_zh.png`；`_probe_crop_in_mask.cjs` 20/20 回归通过。
+- **单边取整不带动对边（同日）**：用户要求测试「调整一边，另一边会不会因为取整而裁剪」。真机探针发现对边贴画幅下边界（3413 非 64 倍数）时，旧的 `snapCrop` 会把下边往里裁到 3392。改为 `updateCropDrag()` 把手拖拽按「动边 ↔ 对边的跨度」吸附到倍数，对边像素严格钉死；整体移动按倍数走整格；`snapCrop()` 改为四边各自吸网格且贴画幅边界优先钉边界（用于新拉框与改倍数重吸附）；`applyCrop()` 去掉二次取整，避免应用时再挪边。`?v=` bump `202701011255` → `202701011300`（312 处）；新增正式探针 `tools/_probe_crop_edge_snap.cjs` 并登记 `regress.py`，13/13 全过（n/s/e/w 与四角对边不动、贴底 3413 不被裁、拖上边后跨度 2688 仍整除 64），截图 `reports/crop_edge_snap_zh.png`。
+- **仅调高度不裁宽度（同日，验证无需改代码）**：用户追问「调整高度，宽度会不会因为取整而裁剪」。真机探针 `tools/_probe_crop_height_width.cjs` 登记 `regress.py`，11/11 全过：64 倍数下拖 n/s 边宽度与左右边不变；宽度 501（非 64 倍数，模拟旧工作流 `initialCrop`）调高度后仍 501；画布裁成非 64 倍数宽 501 且左右贴画幅边界时调高度仍 501（不被吸到 448）；应用裁剪后画布宽度与调高度前一致。截图 `reports/crop_height_width_zh.png`。
+- **Lake Blue 节点背景也改湖蓝（同日）**：用户要求「湖蓝配色的节点背景也改成湖蓝」，先试 `title/body/accent` 全 `#0b87b8`，反馈「暗一点，现在和标题融合在一起了」，遂把 body 压暗一档到同色相湖蓝 `#0a5778`（H=197°、L=25.5% vs 标题 38.2%），最终 `Lake Blue = title #0b87b8 / body #0a5778 / accent #0b87b8`。同步 `web/shared/appearance.mjs` 注释与 `_probe_accent_scheme.cjs` 的 `SCHEME_PAIRS`；`?v=` bump `202701011300` → `202701011310`（312 处）；真机 `_probe_accent_scheme.cjs` 全过、湖蓝导出面板专项 7/7、静态门禁全绿，截图 `reports/lake_blue_node_body_zh.png`。
